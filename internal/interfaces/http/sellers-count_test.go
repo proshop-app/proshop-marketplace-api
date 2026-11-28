@@ -136,7 +136,8 @@ func TestSellersCancellationIsNotLogged(t *testing.T) {
 	cancel()
 	request := httptest.NewRequest(http.MethodGet, "/offers", nil).WithContext(ctx)
 	cards := []appcatalog.OfferCard{{Offer: ports.OfferDocument{ModelKey: "model"}}}
-	if handler.populateSellers(request, cards) || logs.Len() != 0 || counter.Calls != 0 {
+	diagnostics := appcatalog.SellerCountsView(ctx, handler.sellers, cards)
+	if catalogSellersReady(request, diagnostics) || logs.Len() != 0 || counter.Calls != 0 {
 		t.Fatal(logs.String(), counter.Calls)
 	}
 }

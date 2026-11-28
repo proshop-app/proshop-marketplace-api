@@ -160,7 +160,8 @@ func TestCartAndCheckoutServerBreakdown(t *testing.T) {
 		Discounts: []cart.Discount{{Amount: money.FromKopecks(1234)}},
 	}
 	state := cart.State{Lines: []cart.Line{line}}
-	body, err := toCartJSON(state)
+	view, err := appcart.Snapshot(state)
+	body := cartResponse(view)
 	if err != nil || body.Total != 35801 || body.BaseTotal != 37035 || body.Discount != 1234 ||
 		body.Lines[0].DiscountPercent != 3 || body.Groups[0].Total != 35801 || body.Groups[0].Discount != 1234 {
 		t.Fatalf("корзина: %+v, %v", body, err)
@@ -195,12 +196,12 @@ func TestCartAndCheckoutServerBreakdown(t *testing.T) {
 	if err != nil || !strings.Contains(string(raw), `"currentPrices":[{"productId":"p1","price":123.46}]`) {
 		t.Fatalf("изменения цены: %s, %v", raw, err)
 	}
-	_, _, percent, err := lineBreakdown(money.FromKopecks(200), 1, money.FromKopecks(199))
+	_, _, percent, err := cart.PriceBreakdown(money.FromKopecks(200), 1, money.FromKopecks(199))
 	if err != nil || percent != 1 {
 		t.Fatalf("округление 0.5%%: %d, %v", percent, err)
 	}
 	overflow := cart.State{Lines: []cart.Line{{Price: money.FromKopecks(math.MaxInt64), Quantity: 2}}}
-	if _, err := toCartJSON(overflow); err == nil {
+	if _, err := appcart.Snapshot(overflow); err == nil {
 		t.Fatal("не поймано переполнение количества")
 	}
 }

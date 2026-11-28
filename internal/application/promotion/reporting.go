@@ -166,62 +166,17 @@ func (s *Service) Overview(ctx context.Context, from, to string) (Overview, erro
 		if err != nil {
 			return err
 		}
-		revenue := map[string]money.Money{}
-		traffic := map[string]TrafficDay{}
-
-		for _, c := range all {
-			result.TotalCampaigns += c.Count
-			if c.Status == promotion.Active {
-				result.ActiveCampaigns += c.Count
-			}
-			if c.Status == promotion.Review {
-				result.ReviewQueue += c.Count
-			}
-			if c.Status == promotion.Active || c.Status == promotion.Finished {
-				days, err := reportDays(c.Period.From, c.Period.To, s.config.Location)
-				if err != nil {
-					return err
-				}
-				for i, day := range days {
-					key := day.Format(time.DateOnly)
-					if key < from || key > to {
-						continue
-					}
-					value := c.Price.Kopecks() / int64(len(days))
-					if int64(i) < c.Price.Kopecks()%int64(len(days)) {
-						value++
-					}
-					portion, err := money.FromKopecks(value).MulRatio(int64(c.Count), 1)
-					if err != nil {
-						return err
-					}
-					revenue[key], err = revenue[key].Add(portion)
-					if err != nil {
-						return err
-					}
-				}
-			}
+		revenue, err := s.projectRevenue(&result, all, from, to)
+		if err != nil {
+			return err
 		}
 		rows, err := tx.Promotion().Traffic(ctx, from, to)
 		if err != nil {
 			return err
 		}
-		for _, row := range rows {
-			traffic[row.Day] = TrafficDay{Day: row.Day, Impressions: row.Impressions, Clicks: row.Clicks}
+		if err := appendDailyReport(&result, dates, revenue, rows); err != nil {
+			return err
 		}
-		total := money.Money{}
-		for _, date := range dates {
-			day := date.Format(time.DateOnly)
-			total, err = total.Add(revenue[day])
-			if err != nil {
-				return err
-			}
-			result.RevenueByDay = append(result.RevenueByDay, RevenueDay{Day: day, Kopecks: revenue[day].Kopecks()})
-			row := traffic[day]
-			row.Day = day
-			result.TrafficByDay = append(result.TrafficByDay, row)
-		}
-		result.RevenueKopecks = total.Kopecks()
 		for _, p := range placements {
 			row := placementFill(p, all, dates)
 			result.Placements = append(result.Placements, row)
@@ -231,6 +186,76 @@ func (s *Service) Overview(ctx context.Context, from, to string) (Overview, erro
 		return nil
 	})
 	return result, err
+}
+
+func (s *Service) projectRevenue(
+	result *Overview,
+	all []promotion.ReportGroup,
+	from, to string,
+) (map[string]money.Money, error) {
+	revenue := map[string]money.Money{}
+
+	for _, c := range all {
+		result.TotalCampaigns += c.Count
+		if c.Status == promotion.Active {
+			result.ActiveCampaigns += c.Count
+		}
+		if c.Status == promotion.Review {
+			result.ReviewQueue += c.Count
+		}
+		if c.Status == promotion.Active || c.Status == promotion.Finished {
+			days, err := reportDays(c.Period.From, c.Period.To, s.config.Location)
+			if err != nil {
+				return nil, err
+			}
+			for i, day := range days {
+				key := day.Format(time.DateOnly)
+				if key < from || key > to {
+					continue
+				}
+				value := c.Price.Kopecks() / int64(len(days))
+				if int64(i) < c.Price.Kopecks()%int64(len(days)) {
+					value++
+				}
+				portion, err := money.FromKopecks(value).MulRatio(int64(c.Count), 1)
+				if err != nil {
+					return nil, err
+				}
+				revenue[key], err = revenue[key].Add(portion)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return revenue, nil
+}
+
+func appendDailyReport(
+	result *Overview,
+	dates []time.Time,
+	revenue map[string]money.Money,
+	rows []promotion.Counter,
+) error {
+	traffic := make(map[string]TrafficDay, len(rows))
+	for _, row := range rows {
+		traffic[row.Day] = TrafficDay{Day: row.Day, Impressions: row.Impressions, Clicks: row.Clicks}
+	}
+	total := money.Money{}
+	for _, date := range dates {
+		day := date.Format(time.DateOnly)
+		next, err := total.Add(revenue[day])
+		if err != nil {
+			return err
+		}
+		total = next
+		result.RevenueByDay = append(result.RevenueByDay, RevenueDay{Day: day, Kopecks: revenue[day].Kopecks()})
+		row := traffic[day]
+		row.Day = day
+		result.TrafficByDay = append(result.TrafficByDay, row)
+	}
+	result.RevenueKopecks = total.Kopecks()
+	return nil
 }
 
 func placementFill(p promotion.PlacementState, all []promotion.ReportGroup, dates []time.Time) PlacementFill {

@@ -6,13 +6,12 @@ import (
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 )
 
-func (h *catalogHandlers) populateSellers(r *http.Request, cards []appcatalog.OfferCard) bool {
-	err := appcatalog.PopulateSellers(r.Context(), h.sellers, cards)
-	if r.Context().Err() != nil {
+func catalogSellersReady(r *http.Request, diagnostics appcatalog.SellerCountView) bool {
+	if diagnostics.Canceled {
 		return false
 	}
-	if err != nil {
-		loggerFrom(r.Context()).Warn("каталог: подсчёт магазинов недоступен", "error", err)
+	if diagnostics.Warning != nil {
+		loggerFrom(r.Context()).Warn("каталог: подсчёт магазинов недоступен", "error", diagnostics.Warning)
 	}
 	return true
 }

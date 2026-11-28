@@ -222,16 +222,12 @@ func (h *operatorHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
 		Topic:    r.URL.Query().Get("type"),
 		Reason:   r.URL.Query().Get("reason"),
 	}
-	for name, target := range map[string]*int{"limit": &f.Limit, "offset": &f.Offset} {
-		if raw := r.URL.Query().Get(name); raw != "" {
-			value, err := strconv.Atoi(raw)
-			if err != nil {
-				writeError(w, r, ErrInvalidQuery)
-				return
-			}
-			*target = value
-		}
+	limit, offset, err := parsePage(r.URL.Query(), 0, false)
+	if err != nil {
+		writeError(w, r, err)
+		return
 	}
+	f.Limit, f.Offset = limit, offset
 	page, err := h.events.List(r.Context(), principalFrom(r), f)
 	if err != nil {
 		writeError(w, r, err)

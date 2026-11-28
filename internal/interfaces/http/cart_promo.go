@@ -8,21 +8,6 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-type cartPromoJSON struct {
-	Code     string  `json:"code"`
-	Valid    bool    `json:"valid"`
-	Discount rubles  `json:"discount"`
-	Message  *string `json:"message"`
-}
-
-type cartGroupJSON struct {
-	TenantID  string         `json:"tenantId"`
-	Total     rubles         `json:"total"`
-	BaseTotal rubles         `json:"baseTotal"`
-	Discount  rubles         `json:"discount"`
-	PromoCode *cartPromoJSON `json:"promoCode"`
-}
-
 type promoCodeJSON struct {
 	Code string `json:"code"`
 }
@@ -44,18 +29,6 @@ func (h *cartHandlers) promo(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	state, err := h.carts.SetPromo(r.Context(), BuyerID(r.Context()), tenant, body.Code)
-	h.respond(w, r, state, err)
-}
-
-func cartPromoResponse(promo *cart.PromoCode) *cartPromoJSON {
-	if promo == nil {
-		return nil
-	}
-	return &cartPromoJSON{
-		Code:     promo.Code,
-		Valid:    promo.Valid,
-		Discount: rubles(promo.Discount.Kopecks()),
-		Message:  promo.Message,
-	}
+	view, err := h.carts.SetPromoView(r.Context(), BuyerID(r.Context()), tenant, body.Code)
+	h.respond(w, r, view, err)
 }

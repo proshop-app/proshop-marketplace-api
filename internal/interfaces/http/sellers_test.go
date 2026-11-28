@@ -69,15 +69,22 @@ func TestSellerResponsesBatchAndNull(t *testing.T) {
 		clock,
 		appcheckout.Config{},
 	)
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/cart", nil)
+	request.Header.Set("X-Marketplace-Money-Unit", "RUB")
+	assertCartSellerBatch(t, carts, uow, request)
+	assertCheckoutSellerBatch(t, checkouts, uow, request)
+}
+
+func assertCartSellerBatch(t *testing.T, carts *appcart.Service, uow *sellerCountingUOW, request *http.Request) {
+	t.Helper()
 	state := cart.State{Lines: []cart.Line{
 		{Offer: ids.OfferID{Tenant: "t1", Product: "p1"}, Quantity: 1},
 		{Offer: ids.OfferID{Tenant: "t1", Product: "p2"}, Quantity: 1},
 		{Offer: ids.OfferID{Tenant: "missing", Product: "p1"}, Quantity: 1},
 	}}
-	request := httptest.NewRequest(http.MethodGet, "/api/v1/cart", nil)
-	request.Header.Set("X-Marketplace-Money-Unit", "RUB")
 	response := httptest.NewRecorder()
-	(&cartHandlers{carts: carts}).respond(response, request, state, nil)
+	view, err := carts.PrepareCartView(request.Context(), state, nil)
+	(&cartHandlers{carts: carts}).respond(response, request, view, err)
 	var body struct {
 		Lines []map[string]json.RawMessage `json:"lines"`
 	}
@@ -94,6 +101,15 @@ func TestSellerResponsesBatchAndNull(t *testing.T) {
 	if string(body.Lines[2]["seller"]) != "null" || uow.calls != 1 || uow.tenants != 2 {
 		t.Fatal(response.Body.String(), uow.calls, uow.tenants)
 	}
+}
+
+func assertCheckoutSellerBatch(
+	t *testing.T,
+	checkouts *appcheckout.Service,
+	uow *sellerCountingUOW,
+	request *http.Request,
+) {
+	t.Helper()
 	states := []checkout.State{
 		{Groups: []checkout.Group{
 			{TenantID: "t1", Tracking: &checkout.Tracking{Carrier: "carrier", URL: "https://example.test/track"}},
@@ -105,14 +121,23 @@ func TestSellerResponsesBatchAndNull(t *testing.T) {
 	for _, mode := range []string{"checkout", "orders", "delivery_changed"} {
 		t.Run(mode, func(t *testing.T) {
 			uow.calls = 0
-			response = httptest.NewRecorder()
+			response := httptest.NewRecorder()
 			switch mode {
 			case "orders":
-				h.respondList(response, request, appcheckout.ListPage[checkout.State]{Items: states}, false)
+				page := appcheckout.ListPage[checkout.State]{Items: states}
+				view, err := checkouts.OrderListSnapshot(request.Context(), page, false, encodeCheckout)
+				writeOrderList(response, request, view, err)
 			case "delivery_changed":
-				h.respond(response, request, http.StatusOK, states[0], checkout.ErrDeliveryChanged)
+				view, err := checkouts.PrepareCheckoutView(
+					request.Context(),
+					"",
+					states[0],
+					checkout.ErrDeliveryChanged,
+				)
+				h.respond(response, request, http.StatusOK, view, err)
 			default:
-				h.respond(response, request, http.StatusOK, states[0], nil)
+				view, err := checkouts.PrepareCheckoutView(request.Context(), "", states[0], nil)
+				h.respond(response, request, http.StatusOK, view, err)
 			}
 			var result map[string]json.RawMessage
 			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {

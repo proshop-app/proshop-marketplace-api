@@ -7,9 +7,7 @@ import (
 
 	appdelivery "github.com/proshop-app/proshop-marketplace/internal/application/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
-	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
 type carrierJSON struct {
@@ -84,9 +82,9 @@ func pickupResponse(points []delivery.PickupPoint) []pickupPointJSON {
 
 // checkoutPickupPoints не читает реестр всех магазинов и ограничивает размер ответа карте.
 func (h *deliveryHandlers) checkoutPickupPoints(w http.ResponseWriter, r *http.Request) {
-	id, err := ids.ParseUUID(r.PathValue("checkoutId"))
+	id, err := checkoutPathID(r)
 	if err != nil {
-		writeError(w, r, checkout.ErrNotFound)
+		writeError(w, r, err)
 		return
 	}
 	query, err := pickupQuery(r)

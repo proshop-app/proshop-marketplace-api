@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 )
 
@@ -14,7 +15,8 @@ func TestCheckoutResponseUsesEffectivePaymentDeadline(t *testing.T) {
 			ExpiresAt:        due,
 			PaymentHeldUntil: held,
 		}
-		response, err := checkoutGroupResponse(group)
+		view, err := appcheckout.GroupSnapshot(group)
+		response := checkoutGroupResponse(view)
 		want := due
 		if !held.IsZero() {
 			want = held

@@ -117,18 +117,12 @@ func (h *participantHandlers) list(w http.ResponseWriter, r *http.Request) {
 		page.Queue = value
 	}
 
-	for name, target := range map[string]*int{"limit": &page.Limit, "offset": &page.Offset} {
-		if raw := r.URL.Query().Get(name); raw != "" {
-			value, err := strconv.Atoi(raw)
-			if err != nil {
-				writeError(w, r, ErrInvalidQuery.WithMessage(name+" — целое число"))
-
-				return
-			}
-
-			*target = value
-		}
+	limit, offset, err := parsePage(r.URL.Query(), page.Limit, false)
+	if err != nil {
+		writeError(w, r, err)
+		return
 	}
+	page.Limit, page.Offset = limit, offset
 
 	list, err := h.service.List(r.Context(), page)
 	if err != nil {

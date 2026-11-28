@@ -8,7 +8,6 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
-
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
@@ -54,11 +53,7 @@ type errorDetail struct {
 
 // writeError отвечает ошибкой по таблице; внутренние ошибки не раскрываются клиенту.
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
-	writeErrorWithCheckout(w, r, err, nil)
-}
-
-func writeErrorWithCheckout(w http.ResponseWriter, r *http.Request, err error, state *checkoutJSON) {
-	writeErrorWithState(w, r, err, state, nil)
+	writeErrorWithState(w, r, err, nil, nil)
 }
 
 func writeErrorWithEvent(w http.ResponseWriter, r *http.Request, err error, state *parkedEventJSON) {

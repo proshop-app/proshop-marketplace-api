@@ -57,24 +57,7 @@ func TestUnreadableCheckoutListHTTP(t *testing.T) {
 	}
 	store.FailCheckoutRead(id, "t1", errors.New("приватная ошибка разбора"))
 
-	call := func(handler http.HandlerFunc, query string, buyer ids.UUID) (int, checkoutReadResponse) {
-		t.Helper()
-		request := httptest.NewRequest(http.MethodGet, "/"+query, nil)
-		request.SetPathValue("checkoutId", string(id))
-		request = request.WithContext(context.WithValue(request.Context(), keyBuyer, buyer))
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, request)
-		var body checkoutReadResponse
-		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(recorder.Body.String(), "приватная ошибка разбора") {
-			t.Fatal("ответ содержит внутреннюю ошибку")
-		}
-		return recorder.Code, body
-	}
-
-	code, panel := call(handlers.operatorList, "?stuck=true", "")
+	code, panel := callCheckoutRead(t, handlers.operatorList, "?stuck=true", "", id)
 	if code != http.StatusOK || len(panel.Items) != 0 || panel.Next == "" || len(panel.Issues) != 1 {
 		t.Fatalf("панель не показала признак ошибки: %d %+v", code, panel)
 	}
@@ -82,24 +65,24 @@ func TestUnreadableCheckoutListHTTP(t *testing.T) {
 	if issue.CheckoutID != id || issue.TenantID != "t1" || issue.Reason != checkout.ReadGroup {
 		t.Fatalf("неожиданные данные о покупке: %+v", issue)
 	}
-	code, next := call(handlers.operatorList, "?stuck=true&after="+url.QueryEscape(panel.Next), "")
+	code, next := callCheckoutRead(t, handlers.operatorList, "?stuck=true&after="+url.QueryEscape(panel.Next), "", id)
 	if code != http.StatusOK || next.Next != "" || len(next.Issues) != 0 {
 		t.Fatalf("курсор повторил уже прочитанную покупку: %d %+v", code, next)
 	}
-	code, old := call(handlers.operatorList, "?stuck=true&after="+string(id), "")
+	code, old := callCheckoutRead(t, handlers.operatorList, "?stuck=true&after="+string(id), "", id)
 	if code != http.StatusBadRequest || old.Error.Code != ErrInvalidQuery.Key() {
 		t.Fatalf("курсор зависших из одного ID: %d %+v", code, old)
 	}
-	code, cabinet := call(handlers.orders, "", owner)
+	code, cabinet := callCheckoutRead(t, handlers.orders, "", owner, id)
 	if code != http.StatusOK || cabinet.Next != string(id) || len(cabinet.Items) != 0 || len(cabinet.Issues) != 0 {
 		t.Fatalf("кабинет показал повреждённую покупку или потерял курсор: %d %+v", code, cabinet)
 	}
-	code, one := call(handlers.get, "", owner)
+	code, one := callCheckoutRead(t, handlers.get, "", owner, id)
 	if code != http.StatusInternalServerError || one.Error.Code != checkout.ErrUnreadable.Key() ||
 		one.Error.Message != checkout.ErrUnreadable.Message() {
 		t.Fatalf("ответ на чтение одной покупки: %d %+v", code, one)
 	}
-	code, foreign := call(handlers.get, "", other)
+	code, foreign := callCheckoutRead(t, handlers.get, "", other, id)
 	if code != http.StatusNotFound || foreign.Error.Code != checkout.ErrNotFound.Key() {
 		t.Fatalf("ответ на чтение чужой покупки: %d %+v", code, foreign)
 	}
@@ -107,20 +90,41 @@ func TestUnreadableCheckoutListHTTP(t *testing.T) {
 		directory: appdelivery.NewService(store, nil, nil, appdelivery.Config{}),
 		checkouts: service,
 	}
-	code, points := call(delivery.checkoutPickupPoints, "?carrier=cdek&city=City", owner)
+	code, points := callCheckoutRead(t, delivery.checkoutPickupPoints, "?carrier=cdek&city=City", owner, id)
 	if code != http.StatusInternalServerError || points.Error.Code != checkout.ErrUnreadable.Key() {
 		t.Fatalf("ответ на чтение пунктов выдачи покупки: %d %+v", code, points)
 	}
-	code, foreign = call(delivery.checkoutPickupPoints, "?carrier=cdek&city=City", other)
+	code, foreign = callCheckoutRead(t, delivery.checkoutPickupPoints, "?carrier=cdek&city=City", other, id)
 	if code != http.StatusNotFound || foreign.Error.Code != checkout.ErrNotFound.Key() {
 		t.Fatalf("ответ на чтение пунктов выдачи чужой покупки: %d %+v", code, foreign)
 	}
 }
 
+func callCheckoutRead(
+	t *testing.T,
+	handler http.HandlerFunc,
+	query string,
+	buyer, id ids.UUID,
+) (int, checkoutReadResponse) {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodGet, "/"+query, nil)
+	request.SetPathValue("checkoutId", string(id))
+	request = request.WithContext(context.WithValue(request.Context(), keyBuyer, buyer))
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	var body checkoutReadResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(recorder.Body.String(), "приватная ошибка разбора") {
+		t.Fatal("ответ содержит внутреннюю ошибку")
+	}
+	return recorder.Code, body
+}
+
 func TestCheckoutListSkipsInvalidSnapshotHTTP(t *testing.T) {
 	store := fake.NewStore()
 	service := appcheckout.NewService(store, nil, nil, nil, nil, nil, appcheckout.Config{})
-	handlers := &checkoutHandlers{checkouts: service}
 	items := []checkout.State{
 		{ID: "healthy-before"},
 		{
@@ -144,7 +148,8 @@ func TestCheckoutListSkipsInvalidSnapshotHTTP(t *testing.T) {
 		}
 		request := httptest.NewRequest(http.MethodGet, "/", nil)
 		recorder := httptest.NewRecorder()
-		handlers.respondList(recorder, request, page, operator)
+		view, err := service.OrderListSnapshot(request.Context(), page, operator, encodeCheckout)
+		writeOrderList(recorder, request, view, err)
 		var body checkoutReadResponse
 		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)

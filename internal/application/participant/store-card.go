@@ -15,27 +15,15 @@ const (
 	storeMaxLimit     = 100
 )
 
-// StoreCategory — счётчик корневой категории магазина.
-type StoreCategory = ports.StoreCategory
-
-// StoreSummary — внутренняя статистика магазина.
+// StoreSummary используется построителем сводки в store-summary.go.
 type StoreSummary = ports.StoreSummary
 
-// ShopHeader — публичный профиль с учётом постмодерации.
-type ShopHeader = ports.ShopHeader
-
-// ShopCategory — категория отбора либо крупнейшая категория магазина.
-type ShopCategory = ports.ShopCategory
-
-// ShopCard — карточка магазина в публичном списке.
-type ShopCard = ports.ShopCard
-
-// ShopPage — страница магазинов с общим числом результатов.
-type ShopPage = ports.ShopPage
+// StoreCategory используется при сборке пути категории в store-summary.go.
+type StoreCategory = ports.StoreCategory
 
 // StoreSummary читает статистику даже для ещё не подключённого кандидата.
-func (s *Service) StoreSummary(ctx context.Context, tenant ids.TenantID) (StoreSummary, error) {
-	var summary StoreSummary
+func (s *Service) StoreSummary(ctx context.Context, tenant ids.TenantID) (ports.StoreSummary, error) {
+	var summary ports.StoreSummary
 	err := s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		record, err := tx.StoreCards().Get(ctx, tenant)
 		if errors.Is(err, participant.ErrNotFound) {
@@ -43,8 +31,8 @@ func (s *Service) StoreSummary(ctx context.Context, tenant ids.TenantID) (StoreS
 			if participantErr != nil {
 				return participantErr
 			}
-			summary = StoreSummary{
-				Categories: []StoreCategory{},
+			summary = ports.StoreSummary{
+				Categories: []ports.StoreCategory{},
 				Products:   []ports.ShopCardProduct{},
 				Hidden:     append([]participant.CardHidden{}, p.State().StoreCard.Hidden...),
 			}
@@ -56,8 +44,8 @@ func (s *Service) StoreSummary(ctx context.Context, tenant ids.TenantID) (StoreS
 	return summary, err
 }
 
-func shopHeader(p *participant.Participant, profile participant.Profile, summary StoreSummary) ShopHeader {
-	return ShopHeader{
+func shopHeader(p *participant.Participant, profile participant.Profile, summary ports.StoreSummary) ports.ShopHeader {
+	return ports.ShopHeader{
 		Rating:     summary.Rating,
 		TenantID:   p.TenantID(),
 		Slug:       p.Slug(),
@@ -110,7 +98,7 @@ func (s *Service) RefreshStoreCard(ctx context.Context, task ports.Task) error {
 
 		profile := p.PublicProfile()
 		h := shopHeader(p, profile, summary)
-		card := ShopCard{
+		card := ports.ShopCard{
 			Products:       summary.Products,
 			Rating:         h.Rating,
 			TenantID:       h.TenantID,
@@ -125,7 +113,7 @@ func (s *Service) RefreshStoreCard(ctx context.Context, task ports.Task) error {
 		}
 		if len(h.Categories) > 0 {
 			c := h.Categories[0]
-			card.Category = &ShopCategory{ID: c.ID, Name: c.Name}
+			card.Category = &ports.ShopCategory{ID: c.ID, Name: c.Name}
 		}
 		pagePublic := visible && summary.VisibleOffers > 0
 		return cards.Save(ctx, ports.StoreRecord{
@@ -141,8 +129,8 @@ func (s *Service) RefreshStoreCard(ctx context.Context, task ports.Task) error {
 }
 
 // Shop читает готовую публичную шапку.
-func (s *Service) Shop(ctx context.Context, slug string) (ShopHeader, error) {
-	var result ShopHeader
+func (s *Service) Shop(ctx context.Context, slug string) (ports.ShopHeader, error) {
+	var result ports.ShopHeader
 	err := s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		var err error
 		result, err = tx.StoreCards().Shop(ctx, slug)
@@ -152,13 +140,13 @@ func (s *Service) Shop(ctx context.Context, slug string) (ShopHeader, error) {
 }
 
 // Shops читает страницу готовых сводок, отбор и сортировка выполняются хранилищем.
-func (s *Service) Shops(ctx context.Context, category string, limit, offset int) (ShopPage, error) {
+func (s *Service) Shops(ctx context.Context, category string, limit, offset int) (ports.ShopPage, error) {
 	if limit <= 0 {
 		limit = storeDefaultLimit
 	}
 	limit = min(limit, storeMaxLimit)
 	offset = max(offset, 0)
-	var result ShopPage
+	var result ports.ShopPage
 	err := s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		var err error
 		result, err = tx.StoreCards().List(ctx, category, limit, offset)
@@ -178,11 +166,11 @@ func (s *Service) ShopDirectory(ctx context.Context, previous int64) (ports.Shop
 	return result, err
 }
 
-func categoryPaths(nodes []taxonomy.Category) map[string][]StoreCategory {
-	result := map[string][]StoreCategory{}
-	var visit func(taxonomy.Category, []StoreCategory)
-	visit = func(n taxonomy.Category, parents []StoreCategory) {
-		path := append(append([]StoreCategory{}, parents...), StoreCategory{ID: n.ID, Name: n.Name})
+func categoryPaths(nodes []taxonomy.Category) map[string][]ports.StoreCategory {
+	result := map[string][]ports.StoreCategory{}
+	var visit func(taxonomy.Category, []ports.StoreCategory)
+	visit = func(n taxonomy.Category, parents []ports.StoreCategory) {
+		path := append(append([]ports.StoreCategory{}, parents...), ports.StoreCategory{ID: n.ID, Name: n.Name})
 		result[n.ID] = path
 		for _, child := range n.Children {
 			visit(child, path)
@@ -195,8 +183,8 @@ func categoryPaths(nodes []taxonomy.Category) map[string][]StoreCategory {
 }
 
 // StorePageSummary возвращает сводку только магазина с доступной страницей.
-func (s *Service) StorePageSummary(ctx context.Context, tenant ids.TenantID) (StoreSummary, error) {
-	var summary StoreSummary
+func (s *Service) StorePageSummary(ctx context.Context, tenant ids.TenantID) (ports.StoreSummary, error) {
+	var summary ports.StoreSummary
 	err := s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		record, err := tx.StoreCards().Get(ctx, tenant)
 		if err != nil {

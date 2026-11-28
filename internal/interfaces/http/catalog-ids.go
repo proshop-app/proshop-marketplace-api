@@ -21,7 +21,7 @@ func (h *catalogHandlers) listIDs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	cards, err := h.queries.Offers(r.Context(), offerIDs)
+	cards, diagnostics, err := h.queries.OffersView(r.Context(), offerIDs, h.sellers)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -33,7 +33,7 @@ func (h *catalogHandlers) listIDs(w http.ResponseWriter, r *http.Request) {
 		TotalRelation: "eq",
 		Limit:         len(offerIDs),
 	}
-	if !h.populateSellers(r, cards) {
+	if !catalogSellersReady(r, diagnostics) {
 		return
 	}
 	for _, card := range cards {
