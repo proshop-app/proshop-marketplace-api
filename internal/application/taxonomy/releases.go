@@ -56,54 +56,11 @@ func (s *Service) changeRelease(
 		if err != nil || !changed {
 			return err
 		}
-		next := release.Definition()
-		if release.DictionaryBindings == nil {
-			next.DictionaryBindings = current.DictionaryBindings
-		}
-		if rollback {
-			next = latest.Previous
-			if len(next.Schemas) == 0 {
-				return taxonomy.ErrConflict.WithMessage("откат к старому формату снимка запрещён")
-			}
-		}
-		next.Version = current.Version + 1
-		if err := next.Validate(); err != nil {
-			return err
-		}
-		if next.FacetKeys == nil {
-			next, err = next.CompileFacets(false)
-			if err != nil {
-				return err
-			}
-		}
-		if !rollback {
-			if err := resolveDictionaries(ctx, tx.Reference(), &next); err != nil {
-				return err
-			}
-		}
-		checkEvolution := next.CheckEvolution
-		if release.ReplaceCategories && !rollback {
-			checkEvolution = next.CheckCategoryReplacementEvolution
-		}
-		if rollback {
-			checkEvolution = next.CheckRollbackEvolution
-		}
-		if err := checkEvolution(current); err != nil {
-			return err
-		}
-		if err := repository.Save(ctx, next, current.Version); err != nil {
-			return err
-		}
-		if rollback {
-			err = repository.MarkRollback(ctx, release.Version, next.Version)
-		} else {
-			err = repository.RecordRelease(ctx, release, next.Version, current)
-		}
+		next, err := prepareRelease(ctx, tx, release, current, latest, rollback)
 		if err != nil {
 			return err
 		}
-		categories := taxonomy.AffectedCategories(current, next)
-		if err := repository.QueueRevalidation(ctx, next.Version, categories); err != nil {
+		if err := publishRelease(ctx, repository, release, current, next, rollback); err != nil {
 			return err
 		}
 		result.SnapshotVersion = next.Version
@@ -111,4 +68,75 @@ func (s *Service) changeRelease(
 		return nil
 	})
 	return result, err
+}
+
+func prepareRelease(
+	ctx context.Context,
+	tx ports.Tx,
+	release taxonomy.Release,
+	current taxonomy.Definition,
+	latest *taxonomy.ReleaseRecord,
+	rollback bool,
+) (taxonomy.Definition, error) {
+	next := release.Definition()
+	if release.DictionaryBindings == nil {
+		next.DictionaryBindings = current.DictionaryBindings
+	}
+	if rollback {
+		next = latest.Previous
+		if len(next.Schemas) == 0 {
+			return taxonomy.Definition{}, taxonomy.ErrConflict.WithMessage("откат к старому формату снимка запрещён")
+		}
+	}
+	next.Version = current.Version + 1
+	if err := next.Validate(); err != nil {
+		return taxonomy.Definition{}, err
+	}
+	if next.FacetKeys == nil {
+		compiled, err := next.CompileFacets(false)
+		if err != nil {
+			return taxonomy.Definition{}, err
+		}
+		next = compiled
+	}
+	if !rollback {
+		if err := resolveDictionaries(ctx, tx.Reference(), &next); err != nil {
+			return taxonomy.Definition{}, err
+		}
+	}
+	checkEvolution := next.CheckEvolution
+	if release.ReplaceCategories && !rollback {
+		checkEvolution = next.CheckCategoryReplacementEvolution
+	}
+	if rollback {
+		checkEvolution = next.CheckRollbackEvolution
+	}
+	if err := checkEvolution(current); err != nil {
+		return taxonomy.Definition{}, err
+	}
+	return next, nil
+}
+
+func publishRelease(
+	ctx context.Context,
+	repository taxonomy.Repository,
+	release taxonomy.Release,
+	current taxonomy.Definition,
+	next taxonomy.Definition,
+	rollback bool,
+) error {
+	if err := repository.Save(ctx, next, current.Version); err != nil {
+		return err
+	}
+	var err error
+	if rollback {
+		err = repository.MarkRollback(ctx, release.Version, next.Version)
+	} else {
+		err = repository.RecordRelease(ctx, release, next.Version, current)
+	}
+	if err != nil {
+		return err
+	}
+	categories := taxonomy.AffectedCategories(current, next)
+	return repository.QueueRevalidation(ctx, next.Version, categories)
 }
