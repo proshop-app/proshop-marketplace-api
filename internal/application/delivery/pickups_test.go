@@ -1,8 +1,11 @@
 package delivery_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -21,6 +24,24 @@ type waitingContext struct {
 	context.Context
 	waiting chan struct{}
 	once    sync.Once
+}
+
+type pickupCacheFailure struct {
+	raw       []byte
+	readErr   error
+	writeErr  error
+	readCalls int
+	writes    []time.Duration
+}
+
+func (c *pickupCacheFailure) Get(context.Context, string) ([]byte, bool, error) {
+	c.readCalls++
+	return c.raw, c.raw != nil, c.readErr
+}
+
+func (c *pickupCacheFailure) Set(_ context.Context, _ string, _ []byte, ttl time.Duration) error {
+	c.writes = append(c.writes, ttl)
+	return c.writeErr
 }
 
 func (c *waitingContext) Done() <-chan struct{} {
@@ -83,6 +104,74 @@ func answer() ports.PickupPoints {
 		Items: []delivery.PickupPoint{
 			{Carrier: "cdek", Code: "p1", City: "Город", RegionCode: "RU-AD", Address: "Адрес"},
 		},
+	}
+}
+
+func TestFailedCleanupIsObservable(t *testing.T) {
+	read := errors.New("отказ чтения Redis")
+	write := errors.New("отказ записи Redis")
+	for _, tc := range []struct {
+		name        string
+		cache       pickupCacheFailure
+		sellerFails bool
+		wantLog     string
+	}{
+		{name: "промах"},
+		{name: "запись истекла", cache: pickupCacheFailure{raw: []byte(`{"expiresAt":"2000-01-01T00:00:00Z"}`)}},
+		{name: "Redis недоступен", cache: pickupCacheFailure{readErr: read}, wantLog: read.Error()},
+		{
+			name:    "запись повреждена",
+			cache:   pickupCacheFailure{raw: []byte("{")},
+			wantLog: "unexpected end of JSON input",
+		},
+		{name: "не записан каталог", cache: pickupCacheFailure{writeErr: write}, wantLog: write.Error()},
+		{
+			name:        "не записан отказ магазина",
+			cache:       pickupCacheFailure{writeErr: write},
+			sellerFails: true,
+			wantLog:     write.Error(),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertPickupCacheFallback(t, &tc.cache, tc.sellerFails, tc.wantLog)
+		})
+	}
+}
+
+func assertPickupCacheFallback(t *testing.T, cache *pickupCacheFailure, sellerFails bool, wantLog string) {
+	t.Helper()
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	_, platform, store := setup(t, 1)
+	platform.SetPickupPoints("t1", answer())
+	ttl := time.Hour
+	if sellerFails {
+		platform.Fail("t1", errors.New("магазин недоступен"))
+		ttl = 5 * time.Second
+	}
+	service := app.NewService(store, platform, cache, app.Config{
+		Attempts:     1,
+		TTL:          time.Hour,
+		QuoteTimeout: time.Second,
+	})
+	for range 2 {
+		points, err := service.Search(context.Background(), "cdek", "Город")
+		if sellerFails {
+			if !errors.Is(err, app.ErrSellerUnreachable) {
+				t.Fatalf("ошибка магазина: %v", err)
+			}
+		} else if err != nil || len(points) != 1 {
+			t.Fatalf("каталог магазина: %v, ошибка: %v", points, err)
+		}
+	}
+	if cache.readCalls != 1 || len(cache.writes) != 1 || cache.writes[0] != ttl || len(platform.PickupCalls()) != 1 {
+		t.Fatalf("чтений: %d, записи: %v, магазины: %v", cache.readCalls, cache.writes, platform.PickupCalls())
+	}
+	if wantLog == "" && log.Len() != 0 || wantLog != "" && strings.Count(log.String(), wantLog) != 1 {
+		t.Fatalf("журнал кэша: %s", &log)
 	}
 }
 

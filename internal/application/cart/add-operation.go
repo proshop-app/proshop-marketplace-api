@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -90,7 +91,15 @@ func (s *Service) releaseAdd(ctx context.Context, operation cart.AddOperation) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), addReleaseTimeout)
 	defer cancel()
 
-	_ = s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+	err := s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		return tx.Carts().ReleaseAdd(ctx, operation)
 	})
+	if err != nil {
+		slog.WarnContext(
+			ctx,
+			"не удалось снять резерв добавления в корзину",
+			slog.String("buyerId", string(operation.BuyerID)),
+			slog.Any("error", err),
+		)
+	}
 }

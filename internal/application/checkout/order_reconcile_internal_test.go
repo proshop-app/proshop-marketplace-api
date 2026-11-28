@@ -5,15 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
+	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -35,10 +35,53 @@ type stubStatuses struct {
 	limit     int
 	rejected  ids.TenantID
 	notBefore time.Time
+	panicSize map[ids.TenantID]int
 	// healthyStarted и answerGate удерживают волну здоровых магазинов в полёте.
 	healthyStarted chan struct{}
 	answerGate     <-chan struct{}
 	calls          []shopCall
+}
+
+func TestFailedCleanupIsObservable(t *testing.T) {
+	t.Run("первый круг", func(t *testing.T) {
+		service, platform := reconcileService(&stubStatuses{
+			panicSize: map[ids.TenantID]int{shopName(0): 1, shopName(1): 1},
+		})
+		ctx := context.Background()
+		run := newReconcileRun()
+		service.reconcilePage(ctx, reconcileEntries(3, 1), run)
+		// Магазин из упавшего рейса может иметь заказы на следующей странице.
+		service.reconcilePage(ctx, reconcileEntries(1, 2), run)
+		result, err := service.finishReconcile(ctx, run, platform.clock.Now())
+		if err != nil || result.Checked != 3 || len(result.Failed) != 2 || len(platform.log()) != 4 {
+			t.Fatalf("итог: %+v, ошибка: %v, вызовы: %v", result, err, platform.log())
+		}
+		assertWorkerPanic(t, result.Failed, shopName(0))
+		assertWorkerPanic(t, result.Failed, shopName(1))
+	})
+	t.Run("повторный круг", func(t *testing.T) {
+		service, platform := reconcileService(&stubStatuses{
+			limit:     ReconcileBatch - 1,
+			panicSize: map[ids.TenantID]int{shopName(0): ReconcileBatch / 2},
+		})
+		ctx := context.Background()
+		run := newReconcileRun()
+		service.reconcilePage(ctx, reconcileEntries(1, ReconcileBatch), run)
+		result, err := service.finishReconcile(ctx, run, platform.clock.Now())
+		if err != nil || result.Checked != 0 || len(result.Failed) != 1 ||
+			!slices.Equal(platform.sizes(), []int{ReconcileBatch, ReconcileBatch / 2}) {
+			t.Fatalf("итог: %+v, ошибка: %v, вызовы: %v", result, err, platform.log())
+		}
+		assertWorkerPanic(t, result.Failed, shopName(0))
+	})
+}
+
+func assertWorkerPanic(t *testing.T, failed map[ids.TenantID]error, tenant ids.TenantID) {
+	t.Helper()
+	err := failed[tenant]
+	if !errors.Is(err, errs.ErrPanic) || !strings.Contains(err.Error(), "отказ работника "+string(tenant)) {
+		t.Fatalf("магазин %s: %v", tenant, err)
+	}
 }
 
 func TestReconcileShopsKeepsShopTogether(t *testing.T) {
@@ -182,12 +225,12 @@ func TestReconcileSamplesAnotherWaveAfterFastTimeouts(t *testing.T) {
 	run := newReconcileRun()
 	run.scheduled = reconcileSilentShops
 	run.silent = reconcileSilentShops
-	var group errgroup.Group
-	if service.serverDown(&group, run) {
+	wave := newReconcileWave()
+	if service.serverDown(wave, run) {
 		t.Fatal("быстрые отказы сократили выборку до следующей волны магазинов")
 	}
 	run.scheduled += reconcileWorkers
-	if !service.serverDown(&group, run) || !errors.Is(run.stopped(), ErrPlatformSilent) {
+	if !service.serverDown(wave, run) || !errors.Is(run.stopped(), ErrPlatformSilent) {
 		t.Fatal("после дополнительной волны без ответов проход должен остановиться")
 	}
 }
@@ -282,6 +325,8 @@ func (p *stubStatuses) OrderStatuses(
 	p.calls = append(p.calls, shopCall{tenant: tenant, size: len(orderIDs)})
 	p.mu.Unlock()
 	switch {
+	case p.panicSize[tenant] == len(orderIDs):
+		panic("отказ работника " + string(tenant))
 	case p.hung[tenant], p.limit > 0 && len(orderIDs) > p.limit:
 		return nil, ports.ErrPlatformTimeout.Wrap(context.DeadlineExceeded)
 	case tenant == p.rejected && p.clock.Now().Before(p.notBefore):

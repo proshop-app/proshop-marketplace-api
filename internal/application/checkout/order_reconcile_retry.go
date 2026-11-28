@@ -7,8 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
@@ -49,6 +47,8 @@ type reconcileRun struct {
 	mu        sync.Mutex
 	result    ReconcileResult
 	postponed map[ids.TenantID]*pendingShop
+	// Ошибка работника относится к пачкам этой страницы, поэтому не закрывает магазин для следующих страниц.
+	workerFailures map[ids.TenantID]error
 	// scheduled считает магазины первого круга в потоке, который их запускает.
 	scheduled int
 	// silent — истёкшие сроки чтения; answers — ответы магазинов за первый круг.
@@ -56,6 +56,11 @@ type reconcileRun struct {
 	answers int
 	// serverDown — сервер магазинов недоступен: остальные магазины получат тот же отказ.
 	serverDown error
+}
+
+type reconcileWave struct {
+	slots   chan struct{}
+	workers sync.WaitGroup
 }
 
 func newReconcileRun() *reconcileRun {
@@ -75,10 +80,11 @@ func (s *Service) finishReconcile(ctx context.Context, run *reconcileRun, starte
 		s.retryPostponed(ctx, run, started)
 	}
 	run.skipPostponed()
+	result := run.resultWithWorkerFailures()
 	if cause := run.stopped(); cause != nil {
-		return run.result, ErrReconcileServerDown.Wrap(cause)
+		return result, ErrReconcileServerDown.Wrap(cause)
 	}
-	return run.result, ctx.Err()
+	return result, ctx.Err()
 }
 
 // retryPostponed — повторные круги по отложенным магазинам, после всех остальных. Пауз в строю нет:
@@ -108,15 +114,63 @@ func (s *Service) retryPostponed(ctx context.Context, run *reconcileRun, started
 
 // reconcileReady сверяет готовые к повтору магазины параллельно.
 func (s *Service) reconcileReady(ctx context.Context, shops []pendingShop, run *reconcileRun) {
-	var group errgroup.Group
-	group.SetLimit(reconcileWorkers)
+	wave := newReconcileWave()
 	for _, shop := range shops {
-		group.Go(safego.Guard("checkout.reconcile-retry", func() error {
+		s.startReconcileWorker(ctx, wave, "checkout.reconcile-retry", shop, run)
+	}
+	wave.workers.Wait()
+}
+
+func newReconcileWave() *reconcileWave {
+	return &reconcileWave{slots: make(chan struct{}, reconcileWorkers)}
+}
+
+func (s *Service) startReconcileWorker(
+	ctx context.Context,
+	wave *reconcileWave,
+	name string,
+	shop pendingShop,
+	run *reconcileRun,
+) {
+	wave.slots <- struct{}{}
+	wave.workers.Add(1)
+	safego.Run(
+		name,
+		func() error {
 			s.reconcileShop(ctx, shop, run)
 			return nil
-		}))
+		},
+		func(err error) {
+			defer wave.workers.Done()
+			defer func() { <-wave.slots }()
+			if err != nil {
+				run.recordWorkerFailure(shop.tenant, err)
+			}
+		},
+	)
+}
+
+func (r *reconcileRun) recordWorkerFailure(tenant ids.TenantID, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.workerFailures == nil {
+		r.workerFailures = make(map[ids.TenantID]error)
 	}
-	_ = group.Wait()
+	if previous := r.workerFailures[tenant]; previous != nil {
+		err = errors.Join(previous, err)
+	}
+	r.workerFailures[tenant] = err
+}
+
+// Итог собирается после остановки всех работников, когда список пропущенных магазинов больше не нужен.
+func (r *reconcileRun) resultWithWorkerFailures() ReconcileResult {
+	for tenant, cause := range r.workerFailures {
+		if previous := r.result.Failed[tenant]; previous != nil {
+			cause = errors.Join(cause, previous)
+		}
+		r.result.Failed[tenant] = cause
+	}
+	return r.result
 }
 
 // postpone решает судьбу магазина после отказа. Размыкатель сервера — прервать проход. Истёк срок

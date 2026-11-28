@@ -7,12 +7,9 @@ import (
 	"log/slog"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
-	"github.com/proshop-app/proshop-marketplace/pkg/safego"
 )
 
 // Размеры суточной сверки: потолок пачки задан договором с сервером магазина.
@@ -74,7 +71,7 @@ func (s *Service) ReconcileOrders(ctx context.Context) (ReconcileResult, error) 
 			return err
 		})
 		if err != nil {
-			return run.result, err
+			return run.resultWithWorkerFailures(), err
 		}
 		more := len(entries) == reconcilePage
 		if more {
@@ -124,10 +121,9 @@ func readableReconcileEntries(
 // большой или недоступный магазин занимает одно место и не задерживает остальные. Заказы магазина,
 // уже отложенного на повторный круг, к нему и добавляются; пропущенного — не сверяются.
 func (s *Service) reconcilePage(ctx context.Context, entries []checkout.ReconcileEntry, run *reconcileRun) {
-	var group errgroup.Group
-	group.SetLimit(reconcileWorkers)
+	wave := newReconcileWave()
 	for _, entries := range reconcileShops(entries) {
-		if s.serverDown(&group, run) {
+		if s.serverDown(wave, run) {
 			break
 		}
 		shop := pendingShop{tenant: entries[0].TenantID, entries: entries, size: ReconcileBatch}
@@ -135,18 +131,15 @@ func (s *Service) reconcilePage(ctx context.Context, entries []checkout.Reconcil
 			continue
 		}
 		run.scheduled++
-		group.Go(safego.Guard("checkout.reconcile", func() error {
-			s.reconcileShop(ctx, shop, run)
-			return nil
-		}))
+		s.startReconcileWorker(ctx, wave, "checkout.reconcile", shop, run)
 	}
-	_ = group.Wait()
+	wave.workers.Wait()
 }
 
 // serverDown решает сразу, не дожидаясь конца круга: набралось молчание без единого ответа — проход
 // дожидается уже начатых вызовов и проверяет ещё раз. Ответил хоть один — сервер жив (скопление
 // зависших магазинов подряд), проход идёт дальше; нет — сервер лежит, проход прерывается.
-func (s *Service) serverDown(group *errgroup.Group, run *reconcileRun) bool {
+func (s *Service) serverDown(wave *reconcileWave, run *reconcileRun) bool {
 	if run.stopped() != nil {
 		return true
 	}
@@ -154,7 +147,7 @@ func (s *Service) serverDown(group *errgroup.Group, run *reconcileRun) bool {
 	if run.scheduled < reconcileSilentShops+reconcileWorkers || !run.serverSilent() {
 		return false
 	}
-	_ = group.Wait()
+	wave.workers.Wait()
 	if run.serverSilent() {
 		run.stop(ErrPlatformSilent)
 		return true

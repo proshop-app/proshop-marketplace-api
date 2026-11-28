@@ -1,15 +1,74 @@
 package cart_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
 	appcart "github.com/proshop-app/proshop-marketplace/internal/application/cart"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
+	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
 )
+
+type failedAddRelease struct {
+	ports.UnitOfWork
+	cause error
+	calls int
+}
+
+type addReleaseTx struct {
+	ports.Tx
+	release *failedAddRelease
+}
+
+type addReleaseRepository struct {
+	cart.Repository
+	release *failedAddRelease
+}
+
+func (r *failedAddRelease) Do(ctx context.Context, fn func(context.Context, ports.Tx) error) error {
+	return r.UnitOfWork.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		return fn(ctx, addReleaseTx{Tx: tx, release: r})
+	})
+}
+
+func (tx addReleaseTx) Carts() cart.Repository {
+	return addReleaseRepository{Repository: tx.Tx.Carts(), release: tx.release}
+}
+
+func (r addReleaseRepository) ReleaseAdd(context.Context, cart.AddOperation) error {
+	r.release.calls++
+	return r.release.cause
+}
+
+func TestFailedCleanupIsObservable(t *testing.T) {
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	e := setup(t)
+	uow := &failedAddRelease{UnitOfWork: e.store, cause: errors.New("отказ снятия резерва корзины")}
+	service := appcart.NewService(uow, e.platform, &fake.IDs{}, e.clock, time.Hour, "test-cart-key")
+	key := service.NewAddKey(buyerID)
+	e.platform.CallHook = func(context.Context, string) error { return errors.New("нет связи") }
+	ctx := context.Background()
+	_, err := service.AddOnce(ctx, buyerID, p1, 1, key)
+	if !errors.Is(err, appcart.ErrSellerUnreachable) || uow.calls != 1 {
+		t.Fatalf("ошибка добавления: %v, снятий резерва: %d", err, uow.calls)
+	}
+	if _, err := service.AddOnce(ctx, buyerID, p1, 1, key); !errors.Is(err, cart.ErrAddInProgress) {
+		t.Fatalf("резерв остался за первой попыткой: %v", err)
+	}
+	if !strings.Contains(log.String(), uow.cause.Error()) {
+		t.Fatalf("журнал снятия резерва: %s", &log)
+	}
+}
 
 func TestCartAddKeyAcrossReplicas(t *testing.T) {
 	e := setup(t)

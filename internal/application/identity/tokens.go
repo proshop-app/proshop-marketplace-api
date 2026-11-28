@@ -4,6 +4,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -60,8 +61,7 @@ func (s *Tokens) Open(ctx context.Context, id string) (ports.IdentityAccess, err
 	}
 
 	if err := s.identities.Bind(ctx, bundle.Claims.Subject, id); err != nil {
-		_ = s.hub.Revoke(ctx, bundle.Refresh)
-
+		s.revokeRefresh(ctx, bundle.Refresh)
 		return ports.IdentityAccess{}, err
 	}
 
@@ -69,8 +69,7 @@ func (s *Tokens) Open(ctx context.Context, id string) (ports.IdentityAccess, err
 	hash := identity.HashToken(key)
 	encrypted, err := s.cipher.Seal(bundle.Refresh, hash)
 	if err != nil {
-		_ = s.hub.Revoke(ctx, bundle.Refresh)
-
+		s.revokeRefresh(ctx, bundle.Refresh)
 		return ports.IdentityAccess{}, err
 	}
 
@@ -82,8 +81,7 @@ func (s *Tokens) Open(ctx context.Context, id string) (ports.IdentityAccess, err
 		ExpiresAt: end,
 	}
 	if err := s.refreshes.Save(ctx, hash, record); err != nil {
-		_ = s.hub.Revoke(ctx, bundle.Refresh)
-
+		s.revokeRefresh(ctx, bundle.Refresh)
 		return ports.IdentityAccess{}, err
 	}
 
@@ -183,8 +181,7 @@ func (s *Tokens) exchange(ctx context.Context, key string, expected string) (por
 	// После отправки обмена запись можно только завершить либо закрыть:
 	// неопределённый исход никогда не разрешает повтор прежнего refresh.
 	if !s.clock.Now().Before(record.ExpiresAt) || (expected != "" && record.LocalID != expected) {
-		_, _ = s.refreshes.Delete(ctx, hash)
-
+		s.discardRefresh(ctx, hash)
 		return ports.IdentityAccess{}, identity.ErrUnauthorized
 	}
 
@@ -207,23 +204,20 @@ func (s *Tokens) exchange(ctx context.Context, key string, expected string) (por
 	bundle, err := s.hub.Refresh(ctx, plain, record.Subject)
 	if err != nil {
 		s.invalidateAfterExchange(ctx, hash)
-
-		return ports.IdentityAccess{}, identity.ErrUnauthorized
+		return ports.IdentityAccess{}, identity.ErrUnauthorized.Wrap(err)
 	}
 
 	record.Encrypted, err = s.cipher.Seal(bundle.Refresh, hash)
 	if err != nil {
-		_ = s.hub.Revoke(ctx, bundle.Refresh)
+		s.revokeRefresh(ctx, bundle.Refresh)
 		s.invalidateAfterExchange(ctx, hash)
-
-		return ports.IdentityAccess{}, identity.ErrUnauthorized
+		return ports.IdentityAccess{}, identity.ErrUnauthorized.Wrap(err)
 	}
 
 	if err := s.refreshes.Finish(ctx, hash, owner, record); err != nil {
-		_ = s.hub.Revoke(ctx, bundle.Refresh)
+		s.revokeRefresh(ctx, bundle.Refresh)
 		s.invalidateAfterExchange(ctx, hash)
-
-		return ports.IdentityAccess{}, identity.ErrUnauthorized
+		return ports.IdentityAccess{}, identity.ErrUnauthorized.Wrap(err)
 	}
 
 	return accessOf(bundle, key, record.LocalID, record.ExpiresAt), nil
@@ -267,7 +261,9 @@ func (s *Tokens) releaseBeforeExchange(ctx context.Context, hash, owner string, 
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshCleanupTimeout)
 	defer cancel()
 
-	_ = s.refreshes.Finish(cleanup, hash, owner, record)
+	if err := s.refreshes.Finish(cleanup, hash, owner, record); err != nil {
+		slog.WarnContext(cleanup, "не удалось освободить refresh до обмена", slog.Any("error", err))
+	}
 }
 
 // Неопределённый обмен требует нового входа, даже если HTTP-запрос уже отменён.
@@ -275,5 +271,17 @@ func (s *Tokens) invalidateAfterExchange(ctx context.Context, hash string) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshCleanupTimeout)
 	defer cancel()
 
-	_, _ = s.refreshes.Delete(cleanup, hash)
+	s.discardRefresh(cleanup, hash)
+}
+
+func (s *Tokens) discardRefresh(ctx context.Context, hash string) {
+	if _, err := s.refreshes.Delete(ctx, hash); err != nil && !errors.Is(err, identity.ErrUnauthorized) {
+		slog.WarnContext(ctx, "не удалось удалить локальный refresh", slog.Any("error", err))
+	}
+}
+
+func (s *Tokens) revokeRefresh(ctx context.Context, refresh string) {
+	if err := s.hub.Revoke(ctx, refresh); err != nil {
+		slog.WarnContext(ctx, "не удалось отозвать refresh в хабе", slog.Any("error", err))
+	}
 }
