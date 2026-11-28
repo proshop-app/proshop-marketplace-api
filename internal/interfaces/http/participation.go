@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -47,12 +46,7 @@ func (h *participantHandlers) participation(w http.ResponseWriter, r *http.Reque
 		writeError(w, r, err)
 		return
 	}
-	var view appparticipant.View
-	if r.Method == http.MethodPost {
-		view, err = h.service.Submit(r.Context(), id)
-	} else {
-		view, err = h.service.Get(r.Context(), id)
-	}
+	view, err := h.service.ParticipationView(r.Context(), id, r.Method == http.MethodPost)
 	if err != nil {
 		writeError(w, r, err)
 		return

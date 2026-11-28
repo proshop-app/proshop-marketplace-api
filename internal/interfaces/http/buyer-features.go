@@ -1,10 +1,7 @@
 package http
 
 import (
-	"encoding/json"
 	"net/http"
-	"strconv"
-	"strings"
 
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
@@ -67,45 +64,12 @@ func (h *buyerFeatureHandlers) profile(w http.ResponseWriter, r *http.Request) {
 
 func (h *buyerFeatureHandlers) patchProfile(w http.ResponseWriter, r *http.Request) {
 	id := BuyerID(r.Context())
-	var patch map[string]json.RawMessage
+	var patch appbuyer.ProfilePatch
 	if err := readJSON(w, r, &patch); err != nil {
 		writeError(w, r, err)
 		return
 	}
-	if patch == nil {
-		writeError(w, r, buyer.ErrInvalidProfile)
-		return
-	}
-	result, err := h.service.Patch(r.Context(), id, func(state buyer.ProfileState) (buyer.ProfileState, error) {
-		for key, raw := range patch {
-			var target any
-			switch key {
-			case "name":
-				target = &state.Name
-			case "region":
-				// Разбор в старый указатель дописал бы прежние поля: ПВЗ с тем же кодом
-				// совпал бы с сохранённым и прошёл без проверки справочника.
-				state.Region = nil
-				target = &state.Region
-			case "pickupPoint":
-				state.PickupPoint = nil
-				target = &state.PickupPoint
-			case "notifications":
-				target = &state.Notifications
-			default:
-				return state, buyer.ErrInvalidProfile
-			}
-			if (key == "name" || key == "notifications") && string(raw) == "null" {
-				return state, buyer.ErrInvalidProfile
-			}
-			decoder := json.NewDecoder(strings.NewReader(string(raw)))
-			decoder.DisallowUnknownFields()
-			if err := decoder.Decode(target); err != nil {
-				return state, buyer.ErrInvalidProfile
-			}
-		}
-		return state, nil
-	})
+	result, err := h.service.PatchProfile(r.Context(), id, patch)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -123,16 +87,10 @@ func (h *buyerFeatureHandlers) region(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *buyerFeatureHandlers) favorites(w http.ResponseWriter, r *http.Request) {
-	limit, offset := 20, 0
-	for key, target := range map[string]*int{"limit": &limit, "offset": &offset} {
-		if raw := r.URL.Query().Get(key); raw != "" {
-			value, err := strconv.Atoi(raw)
-			if err != nil || value < 0 {
-				writeError(w, r, ErrInvalidQuery)
-				return
-			}
-			*target = value
-		}
+	limit, offset, err := parsePage(r.URL.Query(), 20, true)
+	if err != nil {
+		writeError(w, r, err)
+		return
 	}
 	if limit < 1 || limit > buyer.FavoritesLimit {
 		writeError(w, r, ErrInvalidQuery)

@@ -91,17 +91,16 @@ func (h *participantHandlers) moderateCard(w http.ResponseWriter, r *http.Reques
 
 func (h *participantHandlers) shop(w http.ResponseWriter, r *http.Request) {
 	w.Header().Add("Vary", "Cookie, Authorization")
-	header, err := h.service.Shop(r.Context(), r.PathValue("slug"))
+	id := BuyerID(r.Context())
+	view, err := h.service.ShopView(r.Context(), r.PathValue("slug"), id, h.buyerFeatures)
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
-	result := shopHeaderJSON{ShopHeader: header}
-	id := BuyerID(r.Context())
-	result.Subscribers, result.Subscribed, err = h.buyerFeatures.Subscribers(r.Context(), header.TenantID, id)
-	if err != nil {
-		writeError(w, r, err)
-		return
+	result := shopHeaderJSON{
+		ShopHeader:  view.ShopHeader,
+		Subscribers: view.Subscribers,
+		Subscribed:  view.Subscribed,
 	}
 
 	if id != "" {
@@ -113,16 +112,10 @@ func (h *participantHandlers) shop(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *participantHandlers) shops(w http.ResponseWriter, r *http.Request) {
-	limit, offset := shopDefaultLimit, 0
-	for key, target := range map[string]*int{"limit": &limit, "offset": &offset} {
-		if raw := r.URL.Query().Get(key); raw != "" {
-			value, err := strconv.Atoi(raw)
-			if err != nil || value < 0 {
-				writeError(w, r, ErrInvalidQuery)
-				return
-			}
-			*target = value
-		}
+	limit, offset, err := parsePage(r.URL.Query(), shopDefaultLimit, true)
+	if err != nil {
+		writeError(w, r, err)
+		return
 	}
 	result, err := h.service.Shops(r.Context(), r.URL.Query().Get("category"), limit, offset)
 	if err != nil {

@@ -62,11 +62,6 @@ type httpMetrics struct {
 	panics        *prometheus.CounterVec
 }
 
-// RequestID — идентификатор запроса из контекста.
-func RequestID(ctx context.Context) string {
-	return requestid.From(ctx)
-}
-
 func loggerFrom(ctx context.Context) *slog.Logger {
 	if logger, ok := ctx.Value(keyLogger).(*slog.Logger); ok {
 		return logger

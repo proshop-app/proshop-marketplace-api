@@ -72,12 +72,12 @@ func (h *catalogHandlers) recommendations(w http.ResponseWriter, r *http.Request
 		writeError(w, r, appcatalog.ErrInvalidQuery.WithMessage("offerId допустим только для context=offer"))
 		return
 	}
-	result, err := h.queries.Recommend(r.Context(), request)
+	result, diagnostics, err := h.queries.RecommendView(r.Context(), request, h.sellers)
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
-	if !h.populateSellers(r, result.Items) {
+	if !catalogSellersReady(r, diagnostics) {
 		return
 	}
 	body := recommendationsJSON{Items: []offerJSON{}, Reason: result.Reason}

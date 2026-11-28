@@ -42,9 +42,46 @@ func (s *Service) Sponsored(ctx context.Context, query ports.OfferQuery) ([]Spon
 		query = normalized
 	}
 	code := "category_slot"
-	relevant := map[string]ports.OfferDocument{}
 	if query.Text != "" {
 		code = "search_slot"
+	}
+	relevant, err := s.sponsoredRelevance(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	err = s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		selection, err := s.sponsoredSelection(code, query.CategoryID, relevant)
+		if err != nil {
+			return err
+		}
+		all, err := tx.Promotion().Select(ctx, selection)
+		if err != nil {
+			return err
+		}
+		states, err := campaignOffers(ctx, tx, all)
+		if err != nil {
+			return err
+		}
+		candidates, docs := sponsoredCandidates(code, query.CategoryID, all, states, relevant)
+		for _, c := range promotion.Rotate(candidates, s.config.Random) {
+			result = append(result, Sponsored{
+				Position:    c.Position,
+				PromotionID: c.ID,
+				ERID:        c.Marking.ERID,
+				Offer:       docs[c.ID],
+			})
+		}
+		return nil
+	})
+	return result, err
+}
+
+func (s *Service) sponsoredRelevance(
+	ctx context.Context,
+	query ports.OfferQuery,
+) (map[string]ports.OfferDocument, error) {
+	relevant := map[string]ports.OfferDocument{}
+	if query.Text != "" {
 		query.Offset, query.Limit = 0, s.config.SearchDepth
 		// Рекламному подбору нужны только карточки: фасеты и гистограмма не читаются.
 		facets := []ports.FacetCode{}
@@ -58,60 +95,57 @@ func (s *Service) Sponsored(ctx context.Context, query ports.OfferQuery) ([]Spon
 			relevant[doc.ID] = doc
 		}
 	}
-	err := s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		day := s.clock.Now().In(s.config.Location).Format(time.DateOnly)
-		filter := promotion.Filter{Status: promotion.Active, PlacementCode: code, From: day, To: day}
-		selection := promotion.Selection{Filter: filter, CategoryID: query.CategoryID}
+	return relevant, nil
+}
+
+func (s *Service) sponsoredSelection(
+	code, category string,
+	relevant map[string]ports.OfferDocument,
+) (promotion.Selection, error) {
+	day := s.clock.Now().In(s.config.Location).Format(time.DateOnly)
+	filter := promotion.Filter{Status: promotion.Active, PlacementCode: code, From: day, To: day}
+	selection := promotion.Selection{Filter: filter, CategoryID: category}
+	if code == "search_slot" {
+		selection.CategoryID = ""
+		selection.Offers = make([]ids.OfferID, 0, len(relevant))
+		for id := range relevant {
+			offer, err := ids.ParseOfferID(id)
+			if err != nil {
+				return promotion.Selection{}, err
+			}
+			selection.Offers = append(selection.Offers, offer)
+		}
+	}
+	return selection, nil
+}
+
+func sponsoredCandidates(
+	code, category string,
+	all []promotion.CampaignState,
+	states map[ids.OfferID]ports.OfferState,
+	relevant map[string]ports.OfferDocument,
+) ([]promotion.CampaignState, map[ids.UUID]ports.OfferDocument) {
+	candidates := []promotion.CampaignState{}
+	docs := map[ids.UUID]ports.OfferDocument{}
+	for _, c := range all {
+		if code == "category_slot" && c.Target.CategoryID != category {
+			continue
+		}
+		if _, ok := relevant[c.Target.OfferID.String()]; code == "search_slot" && !ok {
+			continue
+		}
+		doc, ok := campaignOffer(states[c.Target.OfferID], c)
+		if !ok {
+			continue
+		}
 		if code == "search_slot" {
-			selection.CategoryID = ""
-			selection.Offers = make([]ids.OfferID, 0, len(relevant))
-			for id := range relevant {
-				offer, err := ids.ParseOfferID(id)
-				if err != nil {
-					return err
-				}
-				selection.Offers = append(selection.Offers, offer)
-			}
+			priced := relevant[c.Target.OfferID.String()]
+			doc.Price, doc.BasePrice = priced.Price, priced.BasePrice
 		}
-		all, err := tx.Promotion().Select(ctx, selection)
-		if err != nil {
-			return err
-		}
-		states, err := campaignOffers(ctx, tx, all)
-		if err != nil {
-			return err
-		}
-		candidates := []promotion.CampaignState{}
-		docs := map[ids.UUID]ports.OfferDocument{}
-		for _, c := range all {
-			if code == "category_slot" && c.Target.CategoryID != query.CategoryID {
-				continue
-			}
-			if _, ok := relevant[c.Target.OfferID.String()]; code == "search_slot" && !ok {
-				continue
-			}
-			doc, ok := campaignOffer(states[c.Target.OfferID], c)
-			if !ok {
-				continue
-			}
-			if code == "search_slot" {
-				priced := relevant[c.Target.OfferID.String()]
-				doc.Price, doc.BasePrice = priced.Price, priced.BasePrice
-			}
-			candidates = append(candidates, c)
-			docs[c.ID] = doc
-		}
-		for _, c := range promotion.Rotate(candidates, s.config.Random) {
-			result = append(result, Sponsored{
-				Position:    c.Position,
-				PromotionID: c.ID,
-				ERID:        c.Marking.ERID,
-				Offer:       docs[c.ID],
-			})
-		}
-		return nil
-	})
-	return result, err
+		candidates = append(candidates, c)
+		docs[c.ID] = doc
+	}
+	return candidates, docs
 }
 
 func currentOffer(ctx context.Context, tx ports.Tx, c promotion.CampaignState) (ports.OfferDocument, bool, error) {

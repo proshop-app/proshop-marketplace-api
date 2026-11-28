@@ -131,3 +131,11 @@ func testPayableCashier(t *testing.T, partial bool) {
 		t.Fatal(err)
 	}
 }
+
+func toCheckoutJSON(state checkout.State) (checkoutJSON, error) {
+	view, err := appcheckout.Snapshot(state)
+	if err != nil {
+		return checkoutJSON{}, err
+	}
+	return checkoutResponse(view), nil
+}

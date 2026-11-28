@@ -12,20 +12,20 @@ type returnRequestJSON struct {
 }
 
 func (h *checkoutHandlers) cancelGroupOrder(w http.ResponseWriter, r *http.Request) {
-	id, err := ids.ParseUUID(r.PathValue("checkoutId"))
+	id, err := checkoutPathID(r)
 	if err != nil {
-		writeError(w, r, checkout.ErrNotFound)
+		writeError(w, r, err)
 		return
 	}
 	tenant := ids.TenantID(r.PathValue("tenantId"))
-	state, err := h.checkouts.CancelPaidOrder(r.Context(), BuyerID(r.Context()), id, tenant)
-	h.respond(w, r, http.StatusOK, state, err)
+	result, err := h.checkouts.CancelPaidOrderView(r.Context(), BuyerID(r.Context()), id, tenant)
+	h.respond(w, r, http.StatusOK, result, err)
 }
 
 func (h *checkoutHandlers) requestReturn(w http.ResponseWriter, r *http.Request) {
-	id, err := ids.ParseUUID(r.PathValue("checkoutId"))
+	id, err := checkoutPathID(r)
 	if err != nil {
-		writeError(w, r, checkout.ErrNotFound)
+		writeError(w, r, err)
 		return
 	}
 	var body returnRequestJSON
@@ -34,6 +34,6 @@ func (h *checkoutHandlers) requestReturn(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	tenant := ids.TenantID(r.PathValue("tenantId"))
-	state, err := h.checkouts.RequestReturn(r.Context(), BuyerID(r.Context()), id, tenant, body.Reason)
-	h.respond(w, r, http.StatusOK, state, err)
+	result, err := h.checkouts.RequestReturnView(r.Context(), BuyerID(r.Context()), id, tenant, body.Reason)
+	h.respond(w, r, http.StatusOK, result, err)
 }

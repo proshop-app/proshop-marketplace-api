@@ -29,14 +29,15 @@ func (h *participantHandlers) decision(w http.ResponseWriter, r *http.Request) {
 		Reason:   body.Reason,
 		Note:     strings.TrimSpace(body.Note),
 	}
+	action := appparticipant.DisableParticipant
+	switch {
+	case r.Method == http.MethodPut:
+		action = appparticipant.SetParticipantTrust
+	case strings.HasSuffix(r.URL.Path, "/enable"):
+		action = appparticipant.EnableParticipant
+	}
 	h.withTenant(w, r, func(id ids.TenantID) (appparticipant.View, error) {
-		if r.Method == http.MethodPut {
-			return h.service.SetTrust(r.Context(), id, body.Trust, decision)
-		}
-		if strings.HasSuffix(r.URL.Path, "/enable") {
-			return h.service.Enable(r.Context(), id, decision)
-		}
-		return h.service.Disable(r.Context(), id, decision)
+		return h.service.ApplyDecision(r.Context(), id, action, body.Trust, decision)
 	})
 }
 

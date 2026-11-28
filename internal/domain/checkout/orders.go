@@ -1,14 +1,12 @@
 package checkout
 
 import (
-	"net/url"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
@@ -327,176 +325,6 @@ func (c *Checkout) group(tenant ids.TenantID) *Group {
 		}
 	}
 	return nil
-}
-
-func (c *Checkout) rollup() {
-	if (c.Status() == StatusDraft || c.Status() == StatusConfirmed) && !c.HasPaidGroups() {
-		return
-	}
-	paid, cancelled, pending := 0, 0, 0
-	for _, g := range c.state.Groups {
-		if g.Paid() {
-			paid++
-			continue
-		}
-		switch g.EffectiveStatus() {
-		case GroupCancellationRequested, GroupRejected, GroupCancelled,
-			GroupPriceChanged, GroupDeliveryUnavailable, GroupUnconfirmed:
-			cancelled++
-		case GroupCreating, GroupSellerUnreachable, GroupCreationExpired:
-			pending++
-		}
-	}
-	switch {
-	case paid > 0 && paid+cancelled == len(c.state.Groups):
-		c.state.Status = StatusPaid
-	case paid > 0:
-		c.state.Status = StatusPartiallyPaid
-	case cancelled == len(c.state.Groups):
-		c.state.Status = StatusCancelled
-	case pending > 0:
-		c.state.Status = StatusCreatingOrders
-	default:
-		c.state.Status = StatusAwaitingPayment
-	}
-}
-
-// allowed — порядок исполнения заказа. Пропуск шагов допустим; назад заказ идёт
-// только из собранного в работу: до передачи перевозчику магазин вправе вернуть его на сборку.
-func allowed(from, to GroupStatus) bool {
-	if from == to {
-		return orderStage(from) > 0
-	}
-	switch from {
-	case GroupAwaitingPayment:
-		return orderStage(to) > 0
-	case GroupAssembled:
-		return to == GroupPaid || fulfilment(from, to)
-	case GroupPaid, GroupShipped, GroupAwaitingPickup, GroupDelivered:
-		return fulfilment(from, to)
-	}
-	return false
-}
-
-// ShopOrderStatus отличает словарь статусов заказа магазина от локальных статусов группы.
-func ShopOrderStatus(status GroupStatus) bool { return orderStage(status) > 0 }
-
-// fulfilment — движение оплаченного заказа вперёд; отмена неоплаченного сюда не входит.
-func fulfilment(from, to GroupStatus) bool {
-	return to != GroupCancelled && orderStage(to) > orderStage(from)
-}
-
-// orderStage — место статуса заказа магазина на его пути; ноль — локальный статус группы.
-func orderStage(status GroupStatus) int {
-	switch status {
-	case GroupAwaitingPayment:
-		return 1
-	case GroupPaid:
-		return 2
-	case GroupAssembled:
-		return 3
-	case GroupShipped:
-		return 4
-	case GroupAwaitingPickup:
-		return 5
-	case GroupDelivered:
-		return 6
-	case GroupReturned, GroupCancelled:
-		return 7
-	}
-	return 0
-}
-
-// NewTracking принимает отслеживание магазина только с перевозчиком и безопасной ссылкой;
-// пустой номер — отсутствие номера. Непригодное отслеживание — nil, статус заказа от него не зависит.
-func NewTracking(carrier string, number *string, link string) *Tracking {
-	if strings.TrimSpace(carrier) == "" || !ValidURL(link) {
-		return nil
-	}
-	if number != nil && strings.TrimSpace(*number) == "" {
-		number = nil
-	}
-	return &Tracking{Carrier: carrier, Number: number, URL: link}
-}
-
-// recordProgress сохраняет номер и путь заказа из состояния магазина. Время шага площадка не
-// выдумывает: состояние без них прежний снимок не стирает.
-func (g *Group) recordProgress(order SellerOrder) {
-	number := strings.TrimSpace(order.Number)
-	if number != "" && utf8.RuneCountInString(number) <= maxOrderNumber {
-		g.OrderNumber = number
-	}
-	if steps := knownSteps(order.Steps); len(steps) > 0 {
-		g.Steps = steps
-	}
-	if request := knownReturnRequest(order.ReturnRequest); request != nil {
-		g.ReturnRequest = request
-	}
-}
-
-// knownSteps оставляет шаги из словаря договора с настоящим временем.
-func knownSteps(values []OrderStep) []OrderStep {
-	var steps []OrderStep
-	for _, step := range values {
-		if len(steps) == maxOrderSteps {
-			break
-		}
-		if ShopOrderStatus(step.Status) && !step.At.IsZero() {
-			steps = append(steps, OrderStep{Status: step.Status, At: step.At.UTC()})
-		}
-	}
-	return steps
-}
-
-// ValidURL допускает абсолютные ссылки HTTP(S) без учётных данных.
-func ValidURL(value string) bool {
-	u, err := url.Parse(value)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && u.User == nil
-}
-
-func cloneState(state State) State {
-	state.Groups = append([]Group(nil), state.Groups...)
-	for i := range state.Groups {
-		g := &state.Groups[i]
-		g.Lines = append([]Line(nil), g.Lines...)
-		for j := range g.Lines {
-			g.Lines[j].Discounts = append([]cart.Discount(nil), g.Lines[j].Discounts...)
-		}
-		if g.Carriers != nil {
-			g.Carriers = append([]string{}, g.Carriers...)
-		}
-		g.Regions = append([]string(nil), g.Regions...)
-		g.Tracking = cloneTracking(g.Tracking)
-		g.Steps = append([]OrderStep(nil), g.Steps...)
-		g.ReturnRequest = cloneReturnRequest(g.ReturnRequest)
-		g.CurrentPrices = append([]PriceChange(nil), g.CurrentPrices...)
-		g.ReturnRemaining = append([]Line(nil), g.ReturnRemaining...)
-		for j := range g.ReturnRemaining {
-			g.ReturnRemaining[j].Discounts = append([]cart.Discount(nil), g.ReturnRemaining[j].Discounts...)
-		}
-		if g.Quote != nil {
-			q := *g.Quote
-			g.Quote = &q
-		}
-	}
-	if state.Delivery != nil {
-		d := *state.Delivery
-		state.Delivery = &d
-	}
-	return state
-}
-
-// cloneTracking отделяет указатель номера от снимка заказа.
-func cloneTracking(value *Tracking) *Tracking {
-	if value == nil {
-		return nil
-	}
-	result := *value
-	if value.Number != nil {
-		number := *value.Number
-		result.Number = &number
-	}
-	return &result
 }
 
 // EffectiveStatus сохраняет последний статус заказа при сбое опроса и исключает окончательный отказ создания.

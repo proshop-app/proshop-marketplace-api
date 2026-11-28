@@ -1,7 +1,6 @@
 package http
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -45,13 +44,7 @@ func (h *searchHandlers) buyerKey(r *http.Request) string {
 	if budget <= 0 {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), budget)
-	defer cancel()
-	buyerID, err := h.auth.BuyerIDFromAccess(ctx, token)
-	if err != nil || ctx.Err() != nil {
-		return ""
-	}
-	return h.keys.Key(buyerID)
+	return h.keys.FromAccess(r.Context(), h.auth, token, budget)
 }
 
 func (h *searchHandlers) record(w http.ResponseWriter, r *http.Request) {
@@ -62,11 +55,10 @@ func (h *searchHandlers) record(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var accepted bool
-	if h.feedback != nil && h.feedback.Allow(r.Context(), clientIP(r, h.trustedProxies)) {
-		if event.Kind == searchfeedback.Click {
-			event.BuyerKey = h.buyerKey(r)
-		}
-		accepted = h.feedback.Record(r.Context(), event)
+	if h.feedback != nil {
+		accepted = h.feedback.Submit(r.Context(), clientIP(r, h.trustedProxies), event, func() string {
+			return h.buyerKey(r)
+		})
 	}
 	writeJSON(w, http.StatusOK, searchFeedbackResponse{Data: accepted})
 }

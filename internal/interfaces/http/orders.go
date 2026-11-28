@@ -8,7 +8,6 @@ import (
 
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -23,9 +22,9 @@ type checkoutListJSON struct {
 }
 
 func (h *checkoutHandlers) createOrders(w http.ResponseWriter, r *http.Request) {
-	id, err := ids.ParseUUID(r.PathValue("checkoutId"))
+	id, err := checkoutPathID(r)
 	if err != nil {
-		writeError(w, r, checkout.ErrNotFound)
+		writeError(w, r, err)
 		return
 	}
 	var body createOrdersJSON
@@ -33,15 +32,15 @@ func (h *checkoutHandlers) createOrders(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, err)
 		return
 	}
-	state, err := h.checkouts.CreateOrders(r.Context(), BuyerID(r.Context()), id, body.Contact)
-	h.respond(w, r, http.StatusOK, state, err)
+	result, err := h.checkouts.CreateOrdersView(r.Context(), BuyerID(r.Context()), id, body.Contact)
+	h.respond(w, r, http.StatusOK, result, err)
 }
 
 // paymentReturn игнорирует параметры браузера: статус подтверждается сервером через оплату или опрос.
 func (h *checkoutHandlers) paymentReturn(w http.ResponseWriter, r *http.Request) {
-	id, err := ids.ParseUUID(r.PathValue("checkoutId"))
+	id, err := checkoutPathID(r)
 	if err != nil {
-		writeError(w, r, checkout.ErrNotFound)
+		writeError(w, r, err)
 		return
 	}
 	if _, err := h.checkouts.Get(r.Context(), BuyerID(r.Context()), id); err != nil {
@@ -61,21 +60,8 @@ func (h *checkoutHandlers) orders(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	purchases, err := h.checkouts.Purchases(r.Context(), BuyerID(r.Context()), after)
-	if err != nil {
-		writeError(w, r, err)
-		return
-	}
-	states := make([]checkout.State, 0, len(purchases.Items))
-	for _, purchase := range purchases.Items {
-		states = append(states, purchase.State())
-	}
-	page := appcheckout.ListPage[checkout.State]{
-		ReadDiagnostics: purchases.ReadDiagnostics,
-		Items:           states,
-		Next:            purchases.Next,
-	}
-	h.respondList(w, r, page, false)
+	page, err := h.checkouts.PurchaseViews(r.Context(), BuyerID(r.Context()), after, encodeCheckout)
+	writeOrderList(w, r, page, err)
 }
 
 // pickupHistory — пункты выдачи прошлых заказов для подсказки на оформлении, без снимков покупок.
@@ -103,12 +89,8 @@ func (h *checkoutHandlers) operatorList(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, err)
 		return
 	}
-	page, err := h.checkouts.OperatorList(r.Context(), after, filter == "true")
-	if err != nil {
-		writeError(w, r, err)
-		return
-	}
-	h.respondList(w, r, page, true)
+	page, err := h.checkouts.OperatorViews(r.Context(), after, filter == "true", encodeCheckout)
+	writeOrderList(w, r, page, err)
 }
 
 func orderCursor(r *http.Request) (ids.UUID, error) {
@@ -139,45 +121,25 @@ func operatorOrderCursor(r *http.Request, stuck bool) (checkout.ListCursor, erro
 	return checkout.ListCursor{ID: id, StuckAt: &at}, nil
 }
 
-func (h *checkoutHandlers) respondList(
-	w http.ResponseWriter,
-	r *http.Request,
-	page appcheckout.ListPage[checkout.State],
-	operator bool,
-) {
-	sellers, err := h.checkouts.Sellers(r.Context(), page.Items)
+func writeOrderList(w http.ResponseWriter, r *http.Request, page appcheckout.OrderListView, err error) {
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
-
-	response := checkoutListJSON{Items: make([]json.RawMessage, 0, len(page.Items)), Next: listCursorText(page.Next)}
-	for _, state := range page.Items {
-		// Покупка сериализуется один раз: ошибка представления одной не лишает оператора остальных.
-		item, err := renderListItem(state, sellers.Items)
-		if err != nil {
-			issues := page.ReportReadRenderingFailure(r.Context(), state, err)
-			if operator {
-				page.Issues = append(page.Issues, issues...)
-			}
-			continue
-		}
-		response.Items = append(response.Items, item)
+	logSellerReadFailures(r.Context(), page.SellerFailures, &page.ReadDiagnostics)
+	items := make([]json.RawMessage, 0, len(page.Items))
+	for _, item := range page.Items {
+		items = append(items, item)
 	}
-	logSellerReadFailures(r.Context(), sellers.Failures, &page.ReadDiagnostics)
-	if operator {
-		response.Issues = page.Issues
-	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, http.StatusOK, checkoutListJSON{
+		Items:  items,
+		Next:   listCursorText(page.Next),
+		Issues: page.Issues,
+	})
 }
 
-func renderListItem(state checkout.State, sellers map[ids.TenantID]*participant.Seller) (json.RawMessage, error) {
-	item, err := toCheckoutJSON(state)
-	if err != nil {
-		return nil, err
-	}
-	setGroupSellers(&item, sellers)
-	return json.Marshal(item)
+func encodeCheckout(view appcheckout.View) ([]byte, error) {
+	return json.Marshal(checkoutResponse(view))
 }
 
 // listCursorText — ключ продолжения: у «зависших» он несёт и время попадания в список.
@@ -189,21 +151,22 @@ func listCursorText(cursor checkout.ListCursor) string {
 }
 
 func (h *checkoutHandlers) cancel(w http.ResponseWriter, r *http.Request) {
-	id, err := ids.ParseUUID(r.PathValue("checkoutId"))
+	id, err := checkoutPathID(r)
 	if err != nil {
-		writeError(w, r, checkout.ErrNotFound)
+		writeError(w, r, err)
 		return
 	}
-	state, err := h.checkouts.Cancel(r.Context(), BuyerID(r.Context()), id)
-	h.respond(w, r, http.StatusOK, state, err)
+	result, err := h.checkouts.CancelView(r.Context(), BuyerID(r.Context()), id)
+	h.respond(w, r, http.StatusOK, result, err)
 }
 
 func (h *checkoutHandlers) removeGroup(w http.ResponseWriter, r *http.Request) {
-	id, err := ids.ParseUUID(r.PathValue("checkoutId"))
+	id, err := checkoutPathID(r)
 	if err != nil {
-		writeError(w, r, checkout.ErrNotFound)
+		writeError(w, r, err)
 		return
 	}
-	state, err := h.checkouts.RemoveGroup(r.Context(), BuyerID(r.Context()), id, ids.TenantID(r.PathValue("tenantId")))
-	h.respond(w, r, http.StatusOK, state, err)
+	tenant := ids.TenantID(r.PathValue("tenantId"))
+	result, err := h.checkouts.RemoveGroupView(r.Context(), BuyerID(r.Context()), id, tenant)
+	h.respond(w, r, http.StatusOK, result, err)
 }

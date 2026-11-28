@@ -1,7 +1,6 @@
 package http
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -87,18 +86,16 @@ func TestPromotionPauseAndBatch(t *testing.T) {
 }
 
 func TestPromotionTenantERIDForbidden(t *testing.T) {
-	h := &promotionHandlers{}
-	for _, raw := range []string{
-		`{"marking":{"erid":"value"}}`,
-		`{"marking":{"erid":""}}`,
-		`{"marking":{"erid":null}}`,
+	h, _, _ := promotionHTTPFixture()
+	for _, marking := range []string{
+		`{"erid":"value"}`,
+		`{"erid":""}`,
+		`{"erid":null}`,
 	} {
-		input, err := decodePromotion([]byte(raw), promotionInput{}, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := h.input(input, true); !errors.Is(err, promotion.ErrInvalid) {
-			t.Fatal(raw, err)
+		raw := `{"position":1,"marking":` + marking + `}`
+		response := promotionRequest(h.create, http.MethodPost, "/campaigns", raw, "t1", "")
+		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "promotion.invalid") {
+			t.Fatal(raw, response.Code, response.Body.String())
 		}
 	}
 }

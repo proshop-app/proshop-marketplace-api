@@ -28,7 +28,8 @@ func TestDeliveryChangedIncludesSnapshot(t *testing.T) {
 	request.Header.Set("X-Marketplace-Money-Unit", "RUB")
 	service := appcheckout.NewService(fake.NewStore(), nil, nil, nil, nil, nil, appcheckout.Config{})
 	handler := checkoutHandlers{checkouts: service}
-	handler.respond(response, request, http.StatusOK, state, checkout.ErrDeliveryChanged)
+	view, err := service.PrepareCheckoutView(request.Context(), "", state, checkout.ErrDeliveryChanged)
+	handler.respond(response, request, http.StatusOK, view, err)
 	var body struct {
 		Error struct {
 			Code string `json:"code"`
