@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
@@ -75,21 +74,25 @@ func (r *OutboxRetryStatsRunner) WithSchedule(schedule ports.IntervalWork) *Outb
 // Run читает срез сразу и раз в интервал: быстрый разбор очереди не учащает запрос.
 func (r *OutboxRetryStatsRunner) Run(ctx context.Context) error {
 	for {
-		if r.schedule == nil {
-			r.RunOnce(ctx)
-		} else {
-			err := r.schedule.Run(ctx, func(ctx context.Context) error {
+		runUnderLease(
+			ctx,
+			optionalLease(r.schedule),
+			func(ctx context.Context) error {
 				r.RunOnce(ctx)
 				return nil
-			})
-			if errors.Is(err, ports.ErrIntervalTaken) {
+			},
+			func() {
 				r.count.Reset()
 				r.age.Reset()
-			} else if err != nil && ctx.Err() == nil {
-				r.failures.Inc()
-				r.logger.Warn("outbox: расписание метрик повторов недоступно", slog.Any("error", err))
-			}
-		}
+			},
+			func(err error) {
+				if ctx.Err() == nil {
+					r.failures.Inc()
+					r.logger.Warn("outbox: расписание метрик повторов недоступно", slog.Any("error", err))
+				}
+			},
+		)
+
 		if !wait(ctx, r.interval) {
 			return nil
 		}

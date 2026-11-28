@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
@@ -93,15 +92,23 @@ func (m *ModerationMetrics) Run(
 	schedule ports.IntervalWork,
 ) error {
 	for {
-		err := schedule.Run(ctx, func(ctx context.Context) error {
-			return m.Refresh(ctx, service, time.Now())
-		})
-		if errors.Is(err, ports.ErrIntervalTaken) {
-			m.open.Reset()
-			m.oldest.Set(0)
-		} else if err != nil && ctx.Err() == nil {
-			logger.Error("модерация: не удалось обновить метрики", slog.Any("error", err))
-		}
+		runUnderLease(
+			ctx,
+			schedule.Run,
+			func(ctx context.Context) error {
+				return m.Refresh(ctx, service, time.Now())
+			},
+			func() {
+				m.open.Reset()
+				m.oldest.Set(0)
+			},
+			func(err error) {
+				if ctx.Err() == nil {
+					logger.Error("модерация: не удалось обновить метрики", slog.Any("error", err))
+				}
+			},
+		)
+
 		if !wait(ctx, interval) {
 			return nil
 		}

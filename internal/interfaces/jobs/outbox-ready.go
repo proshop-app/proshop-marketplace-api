@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
@@ -77,15 +76,21 @@ func (r *OutboxReadyRunner) Run(ctx context.Context) error {
 
 // RunOnce обновляет метрики у владельца интервала и сбрасывает их у остальных реплик.
 func (r *OutboxReadyRunner) RunOnce(ctx context.Context) {
-	err := r.schedule.Run(ctx, r.record)
-	switch {
-	case errors.Is(err, ports.ErrIntervalTaken):
-		r.tenants.Reset()
-		r.age.Reset()
-	case err != nil && ctx.Err() == nil:
-		r.errors.Inc()
-		r.logger.Error("outbox: снимок готовой работы не удался", slog.Any("error", err))
-	}
+	runUnderLease(
+		ctx,
+		r.schedule.Run,
+		r.record,
+		func() {
+			r.tenants.Reset()
+			r.age.Reset()
+		},
+		func(err error) {
+			if ctx.Err() == nil {
+				r.errors.Inc()
+				r.logger.Error("outbox: снимок готовой работы не удался", slog.Any("error", err))
+			}
+		},
+	)
 }
 
 func (r *OutboxReadyRunner) record(ctx context.Context) error {

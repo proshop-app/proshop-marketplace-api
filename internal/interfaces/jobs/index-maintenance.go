@@ -96,31 +96,33 @@ func (r *IndexMaintenanceRunner) Run(ctx context.Context) error {
 }
 
 func (r *IndexMaintenanceRunner) check(ctx context.Context) bool {
-	var rebuilt bool
+	var rebuilt, retry bool
 	run := func(ctx context.Context) error {
 		var err error
 		rebuilt, err = r.maintainer.Maintain(ctx)
 		return err
 	}
-	var err error
-	if r.schedule == nil {
-		err = run(ctx)
-	} else {
-		err = r.schedule.Run(ctx, run)
-	}
-	switch {
-	case errors.Is(err, ports.ErrIntervalTaken), errors.Is(err, ports.ErrRebuildBusy):
+	busy := func() {
 		r.runs.WithLabelValues("busy").Inc()
-	case err != nil:
+	}
+	failed := func(err error) {
+		if errors.Is(err, ports.ErrRebuildBusy) {
+			busy()
+			return
+		}
+		retry = true
 		if ctx.Err() == nil {
 			r.runs.WithLabelValues("failed").Inc()
 			r.logger.Error("перенос поискового каталога отложен", slog.Any("error", err))
 		}
-		return true
-	case rebuilt:
+	}
+	if !runUnderLease(ctx, optionalLease(r.schedule), run, busy, failed) {
+		return retry
+	}
+	if rebuilt {
 		r.runs.WithLabelValues("rebuilt").Inc()
 		r.logger.Info("поисковый каталог перераспределён")
-	default:
+	} else {
 		r.runs.WithLabelValues("unchanged").Inc()
 	}
 	return false

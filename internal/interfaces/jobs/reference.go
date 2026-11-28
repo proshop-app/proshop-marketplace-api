@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
@@ -105,15 +104,18 @@ func (r *ReferenceStatsRunner) WithSchedule(schedule ports.IntervalWork) *Refere
 
 // RunOnce выполняет работу только у владельца текущего интервала.
 func (r *ReferenceStatsRunner) RunOnce(ctx context.Context) {
-	if r.schedule == nil {
-		r.runOnce(ctx)
-		return
-	}
-	err := r.schedule.Run(ctx, func(ctx context.Context) error {
-		r.runOnce(ctx)
-		return nil
-	})
-	if err != nil && !errors.Is(err, ports.ErrIntervalTaken) && ctx.Err() == nil {
-		r.logger.Warn("расписание фоновой сверки: сбой", slog.Any("error", err))
-	}
+	runUnderLease(
+		ctx,
+		optionalLease(r.schedule),
+		func(ctx context.Context) error {
+			r.runOnce(ctx)
+			return nil
+		},
+		nil,
+		func(err error) {
+			if ctx.Err() == nil {
+				r.logger.Warn("расписание фоновой сверки: сбой", slog.Any("error", err))
+			}
+		},
+	)
 }
