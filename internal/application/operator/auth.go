@@ -3,10 +3,10 @@ package operator
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"strings"
 	"time"
-
-	"errors"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
@@ -132,11 +132,7 @@ func (a *Auth) Profile(ctx context.Context, token, key string) (operator.Princip
 		return operator.Principal{}, ports.IdentityAccess{}, err
 	}
 
-	principal, err := a.principal(access)
-	if err != nil && access.Key != "" {
-		_ = a.tokens.Logout(ctx, access.Key)
-	}
-
+	principal, err := a.principalOrLogout(ctx, access)
 	return principal, access, err
 }
 
@@ -151,12 +147,18 @@ func (a *Auth) Refresh(ctx context.Context, key string) (operator.Principal, por
 		return operator.Principal{}, ports.IdentityAccess{}, err
 	}
 
+	principal, err := a.principalOrLogout(ctx, access)
+	return principal, access, err
+}
+
+func (a *Auth) principalOrLogout(ctx context.Context, access ports.IdentityAccess) (operator.Principal, error) {
 	principal, err := a.principal(access)
 	if err != nil && access.Key != "" {
-		_ = a.tokens.Logout(ctx, access.Key)
+		if cause := a.tokens.Logout(ctx, access.Key); cause != nil {
+			slog.WarnContext(ctx, "не удалось отозвать refresh оператора после отказа", slog.Any("error", cause))
+		}
 	}
-
-	return principal, access, err
+	return principal, err
 }
 
 func (a *Auth) principal(access ports.IdentityAccess) (operator.Principal, error) {
@@ -178,6 +180,3 @@ func (a *Auth) Logout(ctx context.Context, key string) error {
 
 	return a.tokens.Logout(ctx, key)
 }
-
-// TTL — абсолютное окно refresh оператора.
-func (a *Auth) TTL() time.Duration { return a.cfg.SessionTTL }

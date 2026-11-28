@@ -4,6 +4,7 @@ import (
 	"container/list"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
@@ -38,11 +39,23 @@ func (s *Service) catalogAt(key string, now time.Time) *pickupCatalog {
 
 func (s *Service) readCatalog(ctx context.Context, key string) *pickupCatalog {
 	raw, hit, err := s.cache.Get(ctx, key)
-	if err != nil || !hit {
+	if err != nil {
+		slog.WarnContext(ctx, "не удалось прочитать общий кэш ПВЗ", slog.Any("error", err))
+		return nil
+	}
+	if !hit {
 		return nil
 	}
 	var catalog pickupCatalog
-	if json.Unmarshal(raw, &catalog) != nil || !catalog.ExpiresAt.After(time.Now()) {
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		slog.WarnContext(ctx, "повреждена запись общего кэша ПВЗ", slog.Any("error", err))
+		return nil
+	}
+	if catalog.ExpiresAt.IsZero() {
+		slog.WarnContext(ctx, "в записи общего кэша ПВЗ отсутствует срок действия")
+		return nil
+	}
+	if !catalog.ExpiresAt.After(time.Now()) {
 		return nil
 	}
 	catalog.bytes = len(raw)
@@ -50,6 +63,19 @@ func (s *Service) readCatalog(ctx context.Context, key string) *pickupCatalog {
 		catalog.index = delivery.NewPickupIndex(catalog.Points)
 	}
 	return &catalog
+}
+
+// storeCatalog сохраняет размер локальной записи даже при недоступности общего кэша.
+func (s *Service) storeCatalog(ctx context.Context, key string, catalog *pickupCatalog, ttl time.Duration) {
+	encoded, err := json.Marshal(catalog)
+	if err != nil {
+		slog.WarnContext(ctx, "не удалось закодировать запись общего кэша ПВЗ", slog.Any("error", err))
+		return
+	}
+	catalog.bytes = len(encoded)
+	if err := s.cache.Set(ctx, key, encoded, ttl); err != nil {
+		slog.WarnContext(ctx, "не удалось записать общий кэш ПВЗ", slog.Any("error", err))
+	}
 }
 
 // remember вызывается под mu; запись и индекс после публикации неизменяемы.
@@ -110,7 +136,10 @@ func (s *Service) sharedCacheRead(ctx context.Context, key string) *pickupCatalo
 	case <-ctx.Done():
 		return nil
 	case answer := <-result:
-		catalog, _ := answer.Val.(*pickupCatalog)
-		return catalog
+		// Паника чтения уже зарегистрирована GuardValue; каталог всё ещё можно получить у магазина.
+		if answer.Err != nil {
+			return nil
+		}
+		return answer.Val.(*pickupCatalog)
 	}
 }

@@ -1,15 +1,72 @@
 package operator_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	appoperator "github.com/proshop-app/proshop-marketplace/internal/application/operator"
+	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/operator"
 )
+
+type failedOperatorLogout struct {
+	ports.IdentityTokens
+	cause error
+	keys  []string
+}
+
+func (s *failedOperatorLogout) Logout(_ context.Context, key string) error {
+	s.keys = append(s.keys, key)
+	return s.cause
+}
+
+func TestFailedCleanupIsObservable(t *testing.T) {
+	for _, scenario := range []string{"профиль", "обновление"} {
+		t.Run(scenario, func(t *testing.T) {
+			var log bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+
+			ctx := context.Background()
+			clock := fake.NewClock(time.Now())
+			tokens := &failedOperatorLogout{
+				IdentityTokens: fake.NewIdentityTokens(clock),
+				cause:          errors.New("отказ выхода оператора"),
+			}
+			auth := appoperator.NewAuth(
+				tokens,
+				fake.NewLimiter(),
+				fake.Passwords{},
+				&fake.IDs{},
+				clock,
+				appoperator.Config{PasswordHash: "fake:secret"},
+			)
+			foreign, err := tokens.Open(ctx, "foreign-subject")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var access ports.IdentityAccess
+			if scenario == "профиль" {
+				_, access, err = auth.Profile(ctx, "", foreign.Key)
+			} else {
+				_, access, err = auth.Refresh(ctx, foreign.Key)
+			}
+			if !errors.Is(err, operator.ErrUnauthorized) || len(tokens.keys) != 1 || tokens.keys[0] != access.Key {
+				t.Fatalf("результат: %v, отзывов: %d", err, len(tokens.keys))
+			}
+			if !strings.Contains(log.String(), tokens.cause.Error()) {
+				t.Fatalf("журнал отзыва: %s", &log)
+			}
+		})
+	}
+}
 
 func TestSessionRotationExpiryRevocationAndRole(t *testing.T) {
 	ctx := context.Background()

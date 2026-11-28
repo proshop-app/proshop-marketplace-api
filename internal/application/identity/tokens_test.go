@@ -1,8 +1,11 @@
 package identity_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -20,21 +23,25 @@ var unavailable = errs.New(errs.Unavailable, "test.unavailable", "недосту
 type hub struct {
 	calls      atomic.Int32
 	refreshErr error
+	revokeErr  error
 	entered    chan struct{}
 	release    chan struct{}
 }
 
 type mappings struct {
-	err error
+	err     error
+	bindErr error
 }
 
 type cipher struct{}
 
 type refreshStore struct {
-	mu      sync.Mutex
-	record  ports.IdentityRefresh
-	owner   string
-	deleted bool
+	mu        sync.Mutex
+	record    ports.IdentityRefresh
+	owner     string
+	deleted   bool
+	finishErr error
+	deleteErr error
 }
 
 func (h *hub) Open(_ context.Context, id string) (ports.HubTokens, error) {
@@ -82,8 +89,8 @@ func (h *hub) Refresh(_ context.Context, _ string, subject string) (ports.HubTok
 	}, nil
 }
 
-func (*hub) Revoke(context.Context, string) error                          { return nil }
-func (*mappings) Bind(context.Context, string, string) error               { return nil }
+func (h *hub) Revoke(context.Context, string) error                        { return h.revokeErr }
+func (m *mappings) Bind(context.Context, string, string) error             { return m.bindErr }
 func (m *mappings) Find(_ context.Context, subject string) (string, error) { return subject, m.err }
 func (cipher) Seal(plain, binding string) (string, error)                  { return plain + ":" + binding, nil }
 func (cipher) Open(_ string, _ string) (string, error)                     { return "refresh", nil }
@@ -115,6 +122,9 @@ func (s *refreshStore) Claim(_ context.Context, _, owner, expected string) (port
 func (s *refreshStore) Finish(_ context.Context, _, owner string, record ports.IdentityRefresh) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.finishErr != nil {
+		return s.finishErr
+	}
 	if s.deleted || owner != s.owner {
 		return identity.ErrUnauthorized
 	}
@@ -127,6 +137,9 @@ func (s *refreshStore) Finish(_ context.Context, _, owner string, record ports.I
 func (s *refreshStore) Delete(_ context.Context, _ string) (ports.IdentityRefresh, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.deleteErr != nil {
+		return ports.IdentityRefresh{}, s.deleteErr
+	}
 	if s.deleted {
 		return ports.IdentityRefresh{}, identity.ErrUnauthorized
 	}
@@ -137,6 +150,76 @@ func (s *refreshStore) Delete(_ context.Context, _ string) (ports.IdentityRefres
 
 func service(h *hub, m *mappings, s *refreshStore) *appidentity.Tokens {
 	return appidentity.NewTokens(h, m, s, cipher{}, &fake.IDs{}, fake.NewClock(time.Now()), time.Hour)
+}
+
+func TestFailedCleanupIsObservable(t *testing.T) {
+	revoke := errors.New("отказ отзыва")
+	finish := errors.New("отказ записи refresh")
+	remove := errors.New("отказ удаления refresh")
+
+	t.Run("отзыв после ошибки входа", func(t *testing.T) {
+		log := captureCleanupLog(t)
+		tokens := service(&hub{revokeErr: revoke}, &mappings{bindErr: unavailable}, &refreshStore{})
+		_, err := tokens.Open(context.Background(), "account-one")
+		if !errors.Is(err, unavailable) || !strings.Contains(log.String(), revoke.Error()) {
+			t.Fatalf("ошибка входа: %v, журнал: %s", err, log)
+		}
+	})
+	t.Run("освобождение до обмена", func(t *testing.T) {
+		log := captureCleanupLog(t)
+		h, m, s := &hub{}, &mappings{}, &refreshStore{finishErr: finish}
+		tokens := service(h, m, s)
+		access, err := tokens.Open(context.Background(), "account-one")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.err = unavailable
+		_, err = tokens.Refresh(context.Background(), access.Key)
+		if !errors.Is(err, unavailable) || h.calls.Load() != 0 || !strings.Contains(log.String(), finish.Error()) {
+			t.Fatalf("ошибка до обмена: %v, обменов: %d, журнал: %s", err, h.calls.Load(), log)
+		}
+	})
+	t.Run("отзыв и удаление после обмена", func(t *testing.T) {
+		log := captureCleanupLog(t)
+		h := &hub{revokeErr: revoke}
+		s := &refreshStore{finishErr: finish, deleteErr: remove}
+		tokens := service(h, &mappings{}, s)
+		access, err := tokens.Open(context.Background(), "account-one")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = tokens.Refresh(context.Background(), access.Key)
+		if !errors.Is(err, identity.ErrUnauthorized) || !errors.Is(err, finish) || h.calls.Load() != 1 {
+			t.Errorf("ошибка после обмена: %v, обменов: %d", err, h.calls.Load())
+		}
+		if !strings.Contains(log.String(), revoke.Error()) || !strings.Contains(log.String(), remove.Error()) {
+			t.Fatalf("журнал очистки после обмена: %s", log)
+		}
+	})
+	t.Run("удаление просроченного refresh", func(t *testing.T) {
+		log := captureCleanupLog(t)
+		h, s := &hub{}, &refreshStore{deleteErr: remove}
+		tokens := service(h, &mappings{}, s)
+		access, err := tokens.Open(context.Background(), "account-one")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.record.ExpiresAt = time.Now().Add(-time.Hour)
+		_, err = tokens.Refresh(context.Background(), access.Key)
+		if !errors.Is(err, identity.ErrUnauthorized) || h.calls.Load() != 0 ||
+			!strings.Contains(log.String(), remove.Error()) {
+			t.Fatalf("ошибка с просроченным refresh: %v, обменов: %d, журнал: %s", err, h.calls.Load(), log)
+		}
+	})
+}
+
+func captureCleanupLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &log
 }
 
 func TestPreexchangeFailureCanRetryWithoutLosingRefresh(t *testing.T) {
