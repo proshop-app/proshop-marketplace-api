@@ -3,14 +3,15 @@ package redis
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"net/url"
 	"sync"
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/random"
 )
 
 const (
@@ -41,22 +42,35 @@ type workWatch struct {
 }
 
 // NewWorkSignals создаёт один подписчик Redis на процесс.
-func NewWorkSignals(client *goredis.Client, logger *slog.Logger) *WorkSignals {
+func NewWorkSignals(client *goredis.Client, logger *slog.Logger, sender string) *WorkSignals {
 	return &WorkSignals{
 		client:  client,
 		logger:  logger,
-		sender:  string(random.IDs{}.NewUUID()),
+		sender:  sender,
 		publish: workWatch{changed: make(chan struct{}, 1)},
 	}
 }
 
 // CommandWorkSignal публикует сразу: служебная команда может завершиться после фиксации.
-func CommandWorkSignal(url string, logger *slog.Logger) (ports.WorkSignal, func()) {
-	client, err := NewClient(url)
-	if err != nil {
+func CommandWorkSignal(address string, logger *slog.Logger, identities ports.IDs) (ports.WorkSignal, func()) {
+	if address == "" {
 		return nil, func() {}
 	}
-	return NewWorkSignals(client, logger), func() { _ = client.Close() }
+	client, err := NewClient(address)
+	if err != nil {
+		var parseError *url.Error
+		if errors.As(err, &parseError) {
+			// Исходный адрес может содержать пароль.
+			err = parseError.Err
+		}
+		logger.Warn("сигнал очереди: подключение Redis", slog.Any("error", err))
+		return nil, func() {}
+	}
+	return NewWorkSignals(client, logger, string(identities.NewUUID())), func() {
+		if err := client.Close(); err != nil {
+			logger.Debug("сигнал очереди: закрытие Redis", slog.Any("error", err))
+		}
+	}
 }
 
 // Watch подключается при сборке циклов, до запуска Run и обработчиков запросов.

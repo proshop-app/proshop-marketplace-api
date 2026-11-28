@@ -61,12 +61,12 @@ func TestStockSnapshotUpdatesIndexWithoutStoreSummaryTask(t *testing.T) {
 		clock,
 		messaging.DispatcherConfig{Batch: 10, PerTenant: 10, Lease: time.Minute},
 		map[string]messaging.Handler{
-			appcatalog.TaskSyncOffer:   indexer.HandleTask,
-			ports.TaskStoreCard:        member.RefreshStoreCard,
-			moderationstatus.TaskOffer: statuses.HandleTask,
+			ports.TaskSyncOffer:             indexer.HandleTask,
+			ports.TaskStoreCard:             member.RefreshStoreCard,
+			ports.TaskModerationOfferStatus: statuses.HandleTask,
 		},
 	)
-	dispatcher.RegisterBatch(appcatalog.TaskSyncOffer, indexer.HandleOfferBatch)
+	dispatcher.RegisterBatch(ports.TaskSyncOffer, indexer.HandleOfferBatch)
 	moderator := appmoderation.NewService(uow, clock, &fake.IDs{}, appmoderation.Config{})
 	router := kafka.NewRouter(appcatalog.NewProjector(uow, clock, moderator), nil)
 	consumer := kafka.NewConsumer(

@@ -90,7 +90,7 @@ func (c *Client) withinDeadline(
 		return p, limit, "", nil
 	}
 	c.release(p, context.Canceled)
-	return p, 0, "deadline_passed", ErrTimeout.Wrap(context.DeadlineExceeded)
+	return p, 0, "deadline_passed", ports.ErrPlatformTimeout.Wrap(context.DeadlineExceeded)
 }
 
 // untilDeadline — бюджет, урезанный остатком до крайнего момента вызывающего (часы площадки).
@@ -141,7 +141,7 @@ func callOutcome(err error) string {
 
 func callError(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return ErrTimeout.Wrap(err)
+		return ports.ErrPlatformTimeout.Wrap(err)
 	}
 	if err != nil && errs.CodeOf(err) == errs.Internal {
 		return ErrUnavailable.Wrap(err)

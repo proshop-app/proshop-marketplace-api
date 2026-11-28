@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	mathrand "math/rand/v2"
-	"time"
 
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	appcart "github.com/proshop-app/proshop-marketplace/internal/application/cart"
@@ -16,7 +15,6 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/moderationstatus"
 	appoperator "github.com/proshop-app/proshop-marketplace/internal/application/operator"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
-	"github.com/proshop-app/proshop-marketplace/internal/application/platformguard"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
 	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
@@ -28,7 +26,6 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/identitycache"
 	infrakafka "github.com/proshop-app/proshop-marketplace/internal/infrastructure/kafka"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/password"
-	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/platformapi"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/random"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/redis"
@@ -43,11 +40,11 @@ import (
 type serviceDependencies struct {
 	uow        ports.UnitOfWork
 	clock      ports.Clock
-	identities random.IDs
+	identities ports.IDs
 	tokens     ports.IdentityTokens
-	upstream   *platformapi.Client
-	platform   *platformguard.Client
-	resyncing  *appparticipant.ResyncingPlatform
+	upstream   ports.CitySuggestions
+	platform   guardedPlatform
+	resyncing  ports.PlatformAPI
 }
 
 // promotionRandom использует math/rand/v2: ротации не нужна криптографическая случайность.
@@ -69,9 +66,7 @@ func (s *server) services(ctx context.Context) (services, error) {
 		return services{}, err
 	}
 	s.buildOutbox(deps, &app)
-	if err := s.buildCatalogQueries(deps, &app); err != nil {
-		return services{}, err
-	}
+	s.buildCatalogQueries(deps, &app)
 	return app, nil
 }
 
@@ -94,42 +89,7 @@ func (s *server) prepareServiceDependencies() (serviceDependencies, error) {
 		s.uow,
 		redis.NewStoreCardCache(s.cache, keyPrefix),
 	)
-	upstream := platformapi.New(platformapi.Config{
-		BaseURL: cfg.Platform.URL,
-		Token:   cfg.Platform.Token,
-		Timeout: cfg.Platform.Timeout,
-		Conns:   cfg.Platform.MaxConcurrent,
-	})
-	platform := platformguard.New(
-		upstream,
-		platformguard.Config{
-			ReadTimeout:           cfg.Platform.ReadTimeout,
-			StrictTimeout:         cfg.Platform.Timeout,
-			CacheTTL:              cfg.Platform.CacheTTL,
-			StaleTTL:              cfg.Platform.StaleTTL,
-			CacheSize:             cfg.Platform.CacheSize,
-			MaxConcurrent:         cfg.Platform.MaxConcurrent,
-			TenantMaxConcurrent:   cfg.Platform.TenantMaxConcurrent,
-			CheckoutMaxConcurrent: cfg.Platform.CheckoutMaxConcurrent,
-			ReadMaxConcurrent:     cfg.Platform.ReadMaxConcurrent,
-			QueueSize:             cfg.Platform.QueueSize,
-			TenantQueueSize:       cfg.Platform.TenantQueueSize,
-			TenantStateSize:       cfg.Platform.TenantStateSize,
-			TenantIdleTTL:         cfg.Platform.TenantIdleTTL,
-			FailureThreshold:      cfg.Platform.FailureThreshold,
-			FailureWindow:         cfg.Platform.FailureWindow,
-			FailureMinCalls:       cfg.Platform.FailureMinCalls,
-			FailurePercent:        cfg.Platform.FailurePercent,
-			OpenInterval:          cfg.Platform.OpenInterval,
-			LogInterval:           cfg.Platform.LogInterval,
-		},
-		now,
-		telemetry.NewPlatform(s.metrics),
-		s.logger,
-	)
-	platform.SetServerChanged(func() {
-		s.wake.NotifyLocal(ports.WorkHints{appcheckout.TaskCreateOrder: {}})
-	})
+	upstream, platform := s.buildPlatform(now)
 	// корзина и покупка узнают об отказе участия первыми — по нему сверка настроек внеочередная
 	resyncing := appparticipant.NewResyncingPlatform(platform, uow, now)
 	return serviceDependencies{
@@ -169,8 +129,10 @@ func (s *server) buildCatalogServices(deps serviceDependencies, app *services) e
 		Topic: cfg.Kafka.FullTopic(cfg.Kafka.ReferenceTopic),
 	})
 	synonyms := s.searchSynonyms(uow, now, writer)
+	resolver := referencecatalog.New(references)
 	models := appcatalog.NewModelKeys(
-		referencecatalog.New(references),
+		resolver,
+		resolver,
 		telemetry.NewModelKeys(s.metrics),
 		cfg.ModelKeys,
 	)
@@ -249,7 +211,7 @@ func (s *server) buildBuyerServices(ctx context.Context, deps serviceDependencie
 	app.searchFeedback = feedback
 	app.searchBuyerKeys = searchBuyerKeys
 	app.creation = appcheckout.NewExecutor(
-		postgres.NewTaskQueue(s.store.pool(ports.DatabaseOrders)).WithWorkSignal(s.wake),
+		postgres.NewTaskQueue(s.store.pools.Class(ports.DatabaseOrders)).WithWorkSignal(s.wake),
 		now,
 		checkouts,
 		deps.platform,
@@ -312,91 +274,23 @@ func (s *server) buildModerationServices(deps serviceDependencies, app *services
 	return nil
 }
 
-func (s *server) buildOutbox(deps serviceDependencies, app *services) {
-	cfg := s.cfg
-	now := deps.clock
-	background := s.store.pool(ports.DatabaseBackground)
-	purger := appparticipant.NewTenantPurger(deps.uow, s.store.index, now)
-	exclude := []string{
-		appcheckout.TaskCreateOrder,
-		appcheckout.TaskExpireCreation,
-		appcheckout.TaskPollOrder,
-		appcheckout.TaskCancelOrder,
-	}
-	dispatcher := messaging.NewDispatcher(
-		postgres.NewTaskQueue(background).WithWorkSignal(s.wake),
-		now,
-		messaging.DispatcherConfig{
-			MaxAttempts: cfg.Outbox.MaxAttempts,
-			// Эти обработчики продвигают одну позицию магазина или публикуют снимок без внешней версии.
-			OrderedKinds:   postgres.OrderedTaskKinds,
-			ExcludeKinds:   exclude,
-			Batch:          cfg.Outbox.Batch,
-			PerTenant:      cfg.Outbox.PerTenant,
-			Lease:          cfg.Outbox.Lease,
-			HandlerTimeout: outboxHandlerTimeout,
-		},
-		map[string]messaging.Handler{
-			appmoderation.TaskReevaluate:       app.moderation.HandleTask,
-			appmoderation.TaskReevaluateAll:    app.moderation.HandleReevaluateAll,
-			appmoderation.TaskAllowTrusted:     app.moderation.HandleTask,
-			messaging.TaskReplay:               app.events.HandleTask,
-			appcatalog.TaskSyncOffer:           app.indexer.HandleTask,
-			appcatalog.TaskSyncTenant:          app.indexer.HandleTask,
-			appcatalog.TaskShopVisibility:      app.indexer.PublishShopVisibility,
-			appcatalog.TaskShopVisibilitySweep: app.indexer.SweepShopVisibility,
-			searchfeedback.TaskPurchase:        searchfeedback.NewPurchases(s.store.index, now).Deliver,
-			ports.TaskPurgeTenant:              purger.HandleTask,
-			appparticipant.TaskSyncSettings:    app.settings.HandleTask,
-			ports.TaskStoreCard:                app.participants.RefreshStoreCard,
-			appreference.TaskChanged:           app.reference.HandleTask,
-			appsynonyms.TaskChanged:            app.synonyms.HandleTask,
-			moderationstatus.TaskOffer:         app.statuses.HandleTask,
-			moderationstatus.TaskParticipant:   app.statuses.HandleTask,
-		},
-	)
-	app.indexer.SetMaintenanceSignal(func() {
-		s.wake.Notify(ports.WorkHints{ports.IndexMaintenanceWork: {}})
-	})
-	app.indexer.SetBatchObserver(telemetry.NewOfferBatches(s.metrics))
-	app.indexer.SetSkipObserver(telemetry.NewOfferIndexSkips(s.metrics))
-	dispatcher.RegisterBatch(appcatalog.TaskSyncOffer, app.indexer.HandleOfferBatch)
-	dispatcher.RegisterBatch(moderationstatus.TaskOffer, app.statuses.HandleOfferBatch)
-	janitor := messaging.NewJanitor(postgres.NewRetention(background), now, messaging.RetentionPolicy{
-		ProcessedEvents:    cfg.Retention.ProcessedEvents,
-		PurchaseQuarantine: cfg.Retention.PurchaseQuarantine,
-		ParkedEvents:       cfg.Retention.ParkedEvents,
-		Challenges:         cfg.Retention.Challenges,
-		Batch:              retentionBatch,
-	})
-
-	app.dispatcher = dispatcher
-	app.janitor = janitor
-	app.parker = messaging.NewParker(deps.uow)
-}
-
-func (s *server) buildCatalogQueries(deps serviceDependencies, app *services) error {
+func (s *server) buildCatalogQueries(deps serviceDependencies, app *services) {
 	cfg := s.cfg
 	uow, now, identities := deps.uow, deps.clock, deps.identities
 	resyncing := deps.resyncing
-	features := postgres.NewCatalogFeatures(s.store.pool(ports.DatabaseRead))
+	features := postgres.NewCatalogFeatures(s.store.pools.Class(ports.DatabaseRead))
 	queries := appcatalog.NewQueries(uow, s.store.index, resyncing, features, features, now)
-	location, err := time.LoadLocation(cfg.Promotion.Timezone)
-	if err != nil {
-		return err
-	}
 	promotions := apppromotion.NewService(uow, now, identities, s.store.index, apppromotion.Config{
 		Catalog:         queries,
 		Limiter:         redis.NewLimiter(s.cache, keyPrefix),
 		EventsPerMinute: cfg.Promotion.EventsPerMinute,
-		Location:        location,
+		Location:        cfg.Promotion.Location,
 		SearchDepth:     cfg.Promotion.SearchRelevanceDepth,
 		Random:          promotionRandom{},
 		Metrics:         telemetry.NewPromotion(s.metrics),
 	})
 	app.queries = queries
 	app.promotion = promotions
-	return nil
 }
 
 func (promotionRandom) IntN(n int) int {

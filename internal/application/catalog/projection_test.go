@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
@@ -27,7 +29,7 @@ func TestApplyProduct(t *testing.T) {
 	}
 
 	rows := store.OutboxRows()
-	if len(rows) != 2 || rows[1].Kind != appcatalog.TaskSyncOffer || rows[1].DedupKey != "catalog.offer.sync:t1~p1" {
+	if len(rows) != 2 || rows[1].Kind != ports.TaskSyncOffer || rows[1].DedupKey != "catalog.offer.sync:t1~p1" {
 		t.Fatalf("задача синхронизации предложения: %+v", rows)
 	}
 
@@ -181,7 +183,7 @@ func TestApplyStockAndPrice(t *testing.T) {
 		t.Fatalf("сигналы: %+v", signals)
 	}
 
-	if rows := store.OutboxRows(); len(rows) != 1 || rows[0].Kind != appcatalog.TaskSyncOffer {
+	if rows := store.OutboxRows(); len(rows) != 1 || rows[0].Kind != ports.TaskSyncOffer {
 		t.Fatalf("задача синхронизации склеивается: %+v", rows)
 	}
 

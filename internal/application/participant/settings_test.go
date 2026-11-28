@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -97,7 +96,7 @@ func TestSettingsSync(t *testing.T) {
 	if len(rows) == before {
 		t.Fatal("смена доставки без смены имени ставит переиндексацию магазина")
 	}
-	if last := rows[len(rows)-1]; last.Kind != appcatalog.TaskSyncTenant || last.TenantID != "t1" {
+	if last := rows[len(rows)-1]; last.Kind != ports.TaskSyncTenant || last.TenantID != "t1" {
 		t.Fatalf("задача переиндексации: %+v", last)
 	}
 
@@ -270,7 +269,7 @@ func TestCardOnlySettingsDoNotReindex(t *testing.T) {
 		t.Fatal(state)
 	}
 	for _, row := range store.OutboxRows() {
-		if row.Kind == appcatalog.TaskSyncTenant {
+		if row.Kind == ports.TaskSyncTenant {
 			t.Fatal("смена карточки поставила переиндексацию")
 		}
 	}

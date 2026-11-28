@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
@@ -17,6 +18,10 @@ type modelResolver struct {
 }
 
 type modelObserver struct{ failures int }
+
+type brandOnlyResolver struct {
+	calls []string
+}
 
 func (r *modelResolver) Resolve(context.Context, string) (string, bool, error) {
 	r.calls++
@@ -53,7 +58,7 @@ func identitySchema(name string, model, axes, exact []string) taxonomy.CategoryS
 }
 
 func TestSchemaIdentityKeys(t *testing.T) {
-	service := NewModelKeys(&modelResolver{id: "brand-1"}, nil, true)
+	service := NewPointwiseModelKeys(&modelResolver{id: "brand-1"}, nil, true)
 	attrs := map[string]json.RawMessage{
 		"brand":            json.RawMessage(`"Some Brand"`),
 		"model":            json.RawMessage(`" AB-12 "`),
@@ -98,7 +103,7 @@ func TestSchemaIdentityKeys(t *testing.T) {
 func TestIdentityMissingAndResolverFailure(t *testing.T) {
 	resolver := &modelResolver{id: "brand-1"}
 	observer := &modelObserver{}
-	service := NewModelKeys(resolver, observer, true)
+	service := NewPointwiseModelKeys(resolver, observer, true)
 	schema := identitySchema("s1", []string{"brand", "model"}, []string{"color"}, []string{"gtin"})
 	attrs := map[string]json.RawMessage{
 		"brand": json.RawMessage(`"Brand"`),
@@ -126,7 +131,8 @@ func TestIdentityMissingAndResolverFailure(t *testing.T) {
 		Version: 3,
 		Card:    catalog.Card{ModelKey: "old", ModelKeySource: "identity", VariantKey: "old-variant"},
 	})
-	changed := NewModelKeys(resolver, observer, false).Apply(context.Background(), product, taxonomy.Definition{})
+	models := NewPointwiseModelKeys(resolver, observer, false)
+	changed := models.Apply(context.Background(), product, taxonomy.Definition{})
 	if !changed || product.State().Card.ModelKey != "" || product.State().Card.VariantKey != "" {
 		t.Fatal("отключение должно очищать оба ключа")
 	}
@@ -134,7 +140,7 @@ func TestIdentityMissingAndResolverFailure(t *testing.T) {
 
 func TestApplyIdentityRecalculatesAndClearsKeys(t *testing.T) {
 	resolver := &modelResolver{id: "brand-1"}
-	service := NewModelKeys(resolver, nil, true)
+	service := NewPointwiseModelKeys(resolver, nil, true)
 	schema := identitySchema("s1", []string{"brand", "model"}, nil, nil)
 	definition := taxonomy.Definition{
 		Categories: []taxonomy.Category{{ID: "c1", Schema: "s1"}},
@@ -181,7 +187,7 @@ func TestApplyIdentityRecalculatesAndClearsKeys(t *testing.T) {
 }
 
 func TestIdentityFormatDoesNotDependOnAttributeCode(t *testing.T) {
-	service := NewModelKeys(nil, nil, true)
+	service := NewPointwiseModelKeys(nil, nil, true)
 	for _, test := range []struct {
 		code     string
 		format   string
@@ -213,4 +219,26 @@ func TestIdentityFormatDoesNotDependOnAttributeCode(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestModelDictionaryFallbackKeepsLookupOrder(t *testing.T) {
+	resolver := &brandOnlyResolver{}
+	models := NewPointwiseModelKeys(resolver, nil, true)
+	texts := []string{"Б", "А"}
+	values := models.resolveBatch(context.Background(), "brand", texts)
+	if values["Б"] != "id-Б" || values["А"] != "id-А" || strings.Join(resolver.calls, ",") != "Б,А" {
+		t.Fatalf("значения %v, вызовы %v", values, resolver.calls)
+	}
+	values = models.resolveBatch(context.Background(), "material", texts)
+	if values["Б"] != "" || values["А"] != "" || len(resolver.calls) != 2 {
+		t.Fatalf("чужой словарь: значения %v, вызовы %v", values, resolver.calls)
+	}
+}
+
+func (r *brandOnlyResolver) ResolveDictionary(_ context.Context, dictionary, text string) (string, bool, error) {
+	if dictionary != "brand" {
+		return "", false, nil
+	}
+	r.calls = append(r.calls, text)
+	return "id-" + text, true, nil
 }

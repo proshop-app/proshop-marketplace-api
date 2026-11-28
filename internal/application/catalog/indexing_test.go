@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/offerview"
+
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
@@ -25,7 +27,7 @@ type unavailableBrandResolver struct {
 	started chan struct{}
 }
 
-func (r *unavailableBrandResolver) Resolve(ctx context.Context, _ string) (string, bool, error) {
+func (r *unavailableBrandResolver) ResolveDictionary(ctx context.Context, _, _ string) (string, bool, error) {
 	close(r.started)
 	<-ctx.Done()
 
@@ -173,7 +175,7 @@ func TestDocumentVersionIncludesSignals(t *testing.T) {
 		Tenant:      tenant,
 	}
 
-	doc, ok := appcatalog.Document(state)
+	doc, ok := offerview.Document(state)
 	if !ok || doc.Version != 5 || doc.Price != 10000 || doc.InStock || !doc.Visible || !doc.CheckoutAvailable {
 		t.Fatalf("документ: %+v", doc)
 	}
@@ -279,24 +281,24 @@ func TestHandleTask(t *testing.T) {
 	ctx := context.Background()
 	idx := indexer(store, index, clock)
 
-	if err := idx.HandleTask(ctx, taskOf(appcatalog.SyncOfferTask("t1", "p1", t1))); err != nil {
+	if err := idx.HandleTask(ctx, taskOf(ports.SyncOfferTask("t1", "p1", t1))); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := index.Doc("t1~p1"); !ok {
 		t.Fatal("задача предложения выполнена")
 	}
-	tenantTask := taskOf(appcatalog.SyncTenantTask("t1", t1))
+	tenantTask := taskOf(ports.SyncTenantTask("t1", t1))
 	if err := idx.HandleTask(ctx, tenantTask); err != nil {
 		t.Fatal(err)
 	}
 
 	mismatch, _ := json.Marshal(map[string]string{"tenantId": "t2", "productId": "p1"})
-	err := idx.HandleTask(ctx, ports.Task{Kind: appcatalog.TaskSyncOffer, TenantID: "t1", Payload: mismatch})
+	err := idx.HandleTask(ctx, ports.Task{Kind: ports.TaskSyncOffer, TenantID: "t1", Payload: mismatch})
 	if !errors.Is(err, appcatalog.ErrInvalidTask) {
 		t.Fatalf("магазин задачи не совпадает: получено %v", err)
 	}
 
-	err = idx.HandleTask(ctx, ports.Task{Kind: appcatalog.TaskSyncOffer, TenantID: "t1", Payload: []byte("{")})
+	err = idx.HandleTask(ctx, ports.Task{Kind: ports.TaskSyncOffer, TenantID: "t1", Payload: []byte("{")})
 	if !errors.Is(err, appcatalog.ErrInvalidTask) {
 		t.Fatalf("повреждённая задача: получено %v", err)
 	}
@@ -367,7 +369,7 @@ func TestProjectionContinuesWhileBrandRegistryIsUnavailable(t *testing.T) {
 		clock,
 		1,
 		&fake.IndexRebuildLock{},
-		appcatalog.NewModelKeys(resolver, nil, true),
+		appcatalog.NewPointwiseModelKeys(resolver, nil, true),
 		30*time.Second,
 	)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -441,7 +443,7 @@ func TestTenantSyncTaskYieldsAndResumesAfterOnePage(t *testing.T) {
 		seedProduct(store, "t1", id)
 	}
 	idx := indexer(store, index, clock)
-	task := taskOf(appcatalog.SyncTenantTask("t1", t1))
+	task := taskOf(ports.SyncTenantTask("t1", t1))
 	task.ID = 10
 	for pass := 1; pass <= 3; pass++ {
 		if err := idx.HandleTask(context.Background(), task); err != nil {
@@ -452,7 +454,7 @@ func TestTenantSyncTaskYieldsAndResumesAfterOnePage(t *testing.T) {
 			t.Fatal("обработчик должен индексировать одну порцию", pass, page.Total)
 		}
 		for _, row := range store.OutboxRows() {
-			if row.Kind == appcatalog.TaskSyncTenant {
+			if row.Kind == ports.TaskSyncTenant {
 				task = ports.Task{ID: row.ID, Kind: row.Kind, TenantID: row.TenantID, Payload: row.Payload}
 			}
 		}

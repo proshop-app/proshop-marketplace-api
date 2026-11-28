@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -27,14 +26,14 @@ func batchDispatcher(store *fake.Store, index *fake.Index, clock *fake.Clock) *m
 		},
 		nil,
 	)
-	d.RegisterBatch(appcatalog.TaskSyncOffer, indexer(store, index, clock).HandleOfferBatch)
+	d.RegisterBatch(ports.TaskSyncOffer, indexer(store, index, clock).HandleOfferBatch)
 	return d
 }
 
 func enqueueOffer(t *testing.T, store *fake.Store, tenant ids.TenantID, product ids.ProductID) {
 	t.Helper()
 	err := store.Do(context.Background(), func(ctx context.Context, tx ports.Tx) error {
-		task := appcatalog.SyncOfferTask(tenant, product, t1)
+		task := ports.SyncOfferTask(tenant, product, t1)
 		// Две отдельные задачи возможны после захвата старой задачи обработчиком.
 		task.DedupKey = ""
 		return tx.Outbox().Enqueue(ctx, task)
@@ -63,7 +62,7 @@ func TestOfferBatchUsesOneIndexCall(t *testing.T) {
 		t.Fatalf("200 задач должны дать одну отправку: %d, %d, %v", len(outcomes), len(index.PutBatches), err)
 	}
 	for _, row := range store.OutboxRows() {
-		if row.Kind == appcatalog.TaskSyncOffer && row.DoneAt == nil {
+		if row.Kind == ports.TaskSyncOffer && row.DoneAt == nil {
 			t.Fatal("успешная задача не завершена")
 		}
 		if row.Kind == ports.TaskStoreCard {
@@ -114,7 +113,7 @@ func TestOfferBatchRetriesWholeFailureWithBackoff(t *testing.T) {
 		t.Fatalf("временный сбой не дробит пачку: %+v, %v", outcomes, err)
 	}
 	for _, row := range store.OutboxRows() {
-		if row.Kind == appcatalog.TaskSyncOffer {
+		if row.Kind == ports.TaskSyncOffer {
 			if row.DoneAt != nil || row.LastError == "" || !row.NextAt.Equal(t1.Add(time.Second)) {
 				t.Fatalf("все задачи должны быть отложены: %+v", row)
 			}
@@ -149,7 +148,7 @@ func TestOfferBatchDefersOnlyRejectedOffer(t *testing.T) {
 		t.Fatalf("первый проход: %+v, %v", outcomes, err)
 	}
 	for _, row := range store.OutboxRows() {
-		if row.Kind != appcatalog.TaskSyncOffer {
+		if row.Kind != ports.TaskSyncOffer {
 			continue
 		}
 		if row.DoneAt == nil && (!row.NextAt.Equal(t1.Add(time.Second)) || row.LastError == "") {
@@ -207,7 +206,7 @@ func TestOfferBatchIsolatesPoison(t *testing.T) {
 		}
 	}
 	for _, row := range store.OutboxRows() {
-		if row.Kind == appcatalog.TaskSyncOffer && row.DoneAt == nil && row.LastError == "" {
+		if row.Kind == ports.TaskSyncOffer && row.DoneAt == nil && row.LastError == "" {
 			t.Fatal("отравленная задача должна сохранить причину повтора")
 		}
 	}

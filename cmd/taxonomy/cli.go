@@ -41,6 +41,15 @@ type bundleInfo struct {
 	Coverage          taxonomydata.Coverage `json:"coverage"`
 }
 
+type commandOptions struct {
+	name      string
+	direction string
+	remove    app.RemoveHintCommand
+	export    bool
+	review    bool
+	confirm   bool
+}
+
 func run(args []string, output, diagnostics io.Writer) int {
 	if len(args) == 1 && args[0] == "quality" {
 		return qualityCommand(output, diagnostics)
@@ -49,6 +58,33 @@ func run(args []string, output, diagnostics io.Writer) int {
 		(args[0] != "check" && args[0] != "apply" && args[0] != "rollback" && args[0] != "remove-hint") {
 		return failure(diagnostics, "использование: taxonomy check|apply|rollback|remove-hint|quality", 2)
 	}
+	options, code := parseCommand(args[0], args[1:], diagnostics)
+	if code != 0 {
+		return code
+	}
+	release, coverage, err := taxonomydata.Load()
+	if err != nil {
+		return failure(diagnostics, err.Error(), 1)
+	}
+	release.ExpectedVersion = options.remove.ExpectedVersion
+	release.ConfirmCategoryReplacement = options.confirm
+	if options.name == "apply" && release.ReplaceCategories && !options.confirm {
+		return failure(diagnostics, "нужен --confirm-category-replacement: товары требуют переназначения", 2)
+	}
+	if options.name != "apply" && options.confirm {
+		return failure(diagnostics, "подтверждение допустимо только для apply", 2)
+	}
+	if options.name != "check" && (options.review || options.export || options.direction != "") ||
+		options.direction != "" && !options.review || options.export && options.review {
+		return failure(diagnostics, "отчёт доступен в check --review", 2)
+	}
+	if options.name == "check" {
+		return writeCheck(output, diagnostics, options, release, coverage)
+	}
+	return applyCommand(output, diagnostics, options, release)
+}
+
+func parseCommand(name string, args []string, diagnostics io.Writer) (commandOptions, int) {
 	options := flag.NewFlagSet("taxonomy", flag.ContinueOnError)
 	options.SetOutput(diagnostics)
 	expected := options.Int64("expected-version", 0, "версия снимка для явного обновления после правок оператора")
@@ -59,9 +95,9 @@ func run(args []string, output, diagnostics io.Writer) int {
 	attribute := options.String("attribute", "", "строковый атрибут для удаления добавленной подсказки")
 	dictionary := options.String("dictionary", "", "ожидаемый текущий словарь атрибута")
 	previous := options.Int64("previous-version", 0, "сохранённая версия, где атрибут ещё не имел словаря")
-	if err := options.Parse(args[1:]); err != nil || options.NArg() != 0 ||
-		(args[0] != "apply" && args[0] != "remove-hint" && *expected != 0) {
-		return failure(diagnostics, "неверные параметры команды taxonomy", 2)
+	if err := options.Parse(args); err != nil || options.NArg() != 0 ||
+		(name != "apply" && name != "remove-hint" && *expected != 0) {
+		return commandOptions{}, failure(diagnostics, "неверные параметры команды taxonomy", 2)
 	}
 	remove := app.RemoveHintCommand{
 		Attribute:       *attribute,
@@ -69,55 +105,60 @@ func run(args []string, output, diagnostics io.Writer) int {
 		PreviousVersion: *previous,
 		ExpectedVersion: *expected,
 	}
-	if !validRemoveHintOptions(args[0], remove) {
-		return failure(diagnostics, "неверные параметры удаления подсказки", 2)
+	if !validRemoveHintOptions(name, remove) {
+		return commandOptions{}, failure(diagnostics, "неверные параметры удаления подсказки", 2)
 	}
-	release, coverage, err := taxonomydata.Load()
-	if err != nil {
-		return failure(diagnostics, err.Error(), 1)
-	}
-	release.ExpectedVersion = *expected
-	release.ConfirmCategoryReplacement = *confirm
-	if args[0] == "apply" && release.ReplaceCategories && !*confirm {
-		return failure(diagnostics, "нужен --confirm-category-replacement: товары требуют переназначения", 2)
-	}
-	if args[0] != "apply" && *confirm {
-		return failure(diagnostics, "подтверждение допустимо только для apply", 2)
-	}
-	if args[0] != "check" && (*review || *export || *direction != "") ||
-		*direction != "" && !*review || *export && *review {
-		return failure(diagnostics, "отчёт доступен в check --review", 2)
-	}
-	if args[0] == "check" {
-		if *export {
-			value := bundleExport{
-				Release:    release.Version,
-				Checksum:   release.Checksum,
-				Definition: release.Definition().CatalogSnapshot(),
-			}
-			if err := json.NewEncoder(output).Encode(value); err != nil {
-				return 1
-			}
-			return 0
+	return commandOptions{
+		name:      name,
+		direction: *direction,
+		remove:    remove,
+		export:    *export,
+		review:    *review,
+		confirm:   *confirm,
+	}, 0
+}
+
+func writeCheck(
+	output, diagnostics io.Writer,
+	options commandOptions,
+	release domaintaxonomy.Release,
+	coverage taxonomydata.Coverage,
+) int {
+	if options.export {
+		value := bundleExport{
+			Release:    release.Version,
+			Checksum:   release.Checksum,
+			Definition: release.Definition().CatalogSnapshot(),
 		}
-		if *review {
-			if err := taxonomydata.WriteReview(output, release, *direction); err != nil {
-				return failure(diagnostics, err.Error(), 1)
-			}
-			return 0
-		}
-		info := bundleInfo{
-			ReplaceCategories: release.ReplaceCategories,
-			Release:           release.Version,
-			Checksum:          release.Checksum,
-			Coverage:          coverage,
-		}
-		if err := json.NewEncoder(output).Encode(info); err != nil {
+		if err := json.NewEncoder(output).Encode(value); err != nil {
 			return 1
 		}
-
 		return 0
 	}
+	if options.review {
+		if err := taxonomydata.WriteReview(output, release, options.direction); err != nil {
+			return failure(diagnostics, err.Error(), 1)
+		}
+		return 0
+	}
+	info := bundleInfo{
+		ReplaceCategories: release.ReplaceCategories,
+		Release:           release.Version,
+		Checksum:          release.Checksum,
+		Coverage:          coverage,
+	}
+	if err := json.NewEncoder(output).Encode(info); err != nil {
+		return 1
+	}
+
+	return 0
+}
+
+func applyCommand(
+	output, diagnostics io.Writer,
+	options commandOptions,
+	release domaintaxonomy.Release,
+) int {
 	database, err := config.LoadDatabase(os.LookupEnv)
 	if err != nil {
 		return failure(diagnostics, "не задан корректный DATABASE_URL", 2)
@@ -135,7 +176,7 @@ func run(args []string, output, diagnostics io.Writer) int {
 	if err != nil {
 		return failure(diagnostics, err.Error(), 2)
 	}
-	wake, closeWake := redis.CommandWorkSignal(os.Getenv("REDIS_URL"), slog.Default())
+	wake, closeWake := redis.CommandWorkSignal(os.Getenv("REDIS_URL"), slog.Default(), random.IDs{})
 	defer closeWake()
 	uow := postgres.NewUnitOfWork(pool).WithWorkSignal(wake)
 	evaluator := appmoderation.NewService(uow, clock.System{}, random.IDs{}, appmoderation.Config{
@@ -143,8 +184,8 @@ func run(args []string, output, diagnostics io.Writer) int {
 		RequireImage:    moderationConfig.RequireImage,
 	})
 	service := app.NewService(uow, clock.System{}, evaluator)
-	if args[0] == "remove-hint" {
-		version, err := service.RemoveHint(ctx, remove)
+	if options.name == "remove-hint" {
+		version, err := service.RemoveHint(ctx, options.remove)
 		if err != nil {
 			return failure(diagnostics, "подсказка не удалена: проверьте версию, словарь и историю", 1)
 		}
@@ -154,7 +195,7 @@ func run(args []string, output, diagnostics io.Writer) int {
 		return 0
 	}
 	operation := service.Apply
-	if args[0] == "rollback" {
+	if options.name == "rollback" {
 		operation = service.Rollback
 	}
 	result, err := operation(ctx, release)

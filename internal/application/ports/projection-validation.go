@@ -32,7 +32,7 @@ type ProjectionValidation interface {
 }
 
 // ProjectionModerator разделяет новую оценку и перенос прежней автоматической оценки.
-// Задачи проекции ставит Projector; остальные сценарии используют ModerationEvaluator.
+// Задачи проекции ставит Projector в транзакции сохранения.
 type ProjectionModerator interface {
 	EvaluateProjection(context.Context, Tx, *catalog.Product, *catalog.ProductState, time.Time) error
 	PrepareReuse(context.Context, Tx, catalog.ProductState) (*ProjectionReuse, error)

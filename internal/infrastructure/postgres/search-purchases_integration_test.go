@@ -77,7 +77,7 @@ func TestSearchPurchaseQuarantineUsesOutboxRetention(t *testing.T) {
 	for _, key := range []string{"old", "recent"} {
 		if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 			return tx.Outbox().Enqueue(ctx, ports.NewTask{
-				Kind:     searchfeedback.TaskPurchase,
+				Kind:     ports.TaskSearchPurchase,
 				TenantID: "t1",
 				DedupKey: key,
 				Payload:  []byte(`{"buyerKey":"opaque"}`),
@@ -129,14 +129,14 @@ func TestSearchPurchasesBatchRollbackAndTwoClaimers(t *testing.T) {
 	first, second := postgres.NewTaskQueue(postgres.Single(pool)), postgres.NewTaskQueue(postgres.Single(pool))
 	tasks := []ports.NewTask{
 		{
-			Kind:     searchfeedback.TaskPurchase,
+			Kind:     ports.TaskSearchPurchase,
 			TenantID: "t1",
 			DedupKey: "marketplace-paid:checkout-17:t1:o1",
 			Payload:  []byte(`{"eventId":"marketplace-paid:checkout-17:t1:o1"}`),
 			At:       at(0),
 		},
 		{
-			Kind:     searchfeedback.TaskPurchase,
+			Kind:     ports.TaskSearchPurchase,
 			TenantID: "t2",
 			DedupKey: "marketplace-paid:checkout-17:t2:o2",
 			Payload:  []byte(`{"eventId":"marketplace-paid:checkout-17:t2:o2"}`),
@@ -166,7 +166,7 @@ func TestSearchPurchasesBatchRollbackAndTwoClaimers(t *testing.T) {
 		LeaseUntil: at(2),
 		Limit:      2,
 		PerTenant:  1,
-		Kinds:      []string{searchfeedback.TaskPurchase},
+		Kinds:      []string{ports.TaskSearchPurchase},
 	}
 	claimed := claimSearchPurchases(ctx, request, first, second)
 	seen := make(map[string]bool)

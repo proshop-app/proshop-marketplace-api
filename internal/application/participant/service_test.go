@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
-	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -46,8 +46,8 @@ func TestCreate(t *testing.T) {
 	}
 
 	rows := store.OutboxRows()
-	if len(rows) != 2 || rows[0].Kind != appcatalog.TaskSyncTenant || rows[0].TenantID != "t1" ||
-		rows[1].Kind != appmoderation.TaskReevaluate || rows[1].TenantID != "t1" {
+	if len(rows) != 2 || rows[0].Kind != ports.TaskSyncTenant || rows[0].TenantID != "t1" ||
+		rows[1].Kind != ports.TaskReevaluate || rows[1].TenantID != "t1" {
 		t.Fatalf("ожидались задачи синхронизации магазина и переоценки модерации: %+v", rows)
 	}
 

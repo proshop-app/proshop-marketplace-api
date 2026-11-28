@@ -26,7 +26,7 @@ type modelBatchUOW struct {
 	calls int
 }
 
-func (r *batchModelResolver) Resolve(context.Context, string) (string, bool, error) {
+func (r *batchModelResolver) ResolveDictionary(context.Context, string, string) (string, bool, error) {
 	panic("одиночное разрешение не должно вызываться")
 }
 
@@ -88,7 +88,7 @@ func TestModelKeysBatchUniqueValuesAndVersionConflicts(t *testing.T) {
 		fake.NewClock(t1),
 		200,
 		&fake.IndexRebuildLock{},
-		appcatalog.NewModelKeys(resolver, nil, true),
+		appcatalog.NewModelKeys(resolver, resolver, nil, true),
 		time.Second,
 	)
 	err := indexer.SyncTenant(ctx, "t1")

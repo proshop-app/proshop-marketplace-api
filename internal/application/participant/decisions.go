@@ -6,9 +6,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
-	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
-	"github.com/proshop-app/proshop-marketplace/internal/application/moderationstatus"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
@@ -126,13 +123,13 @@ func saveParticipantDecision(
 	if err := tx.Outbox().Enqueue(ctx, ports.StoreCardTask(record.TenantID, record.At)); err != nil {
 		return err
 	}
-	if err := tx.Outbox().Enqueue(ctx, moderationstatus.ParticipantTask(record.TenantID, record.At)); err != nil {
+	if err := tx.Outbox().Enqueue(ctx, ports.ModerationParticipantStatusTask(record.TenantID, record.At)); err != nil {
 		return err
 	}
 	if record.Action == actionTrust {
-		task := appmoderation.ReevaluateTask(record.TenantID, record.At)
+		task := ports.ReevaluateTask(record.TenantID, record.At)
 		if record.Value == participant.Trusted {
-			task = appmoderation.AllowTrustedTask(record.TenantID, "", record.At)
+			task = ports.AllowTrustedTask(record.TenantID, "", record.At)
 		}
 		return tx.Outbox().Enqueue(ctx, task)
 	}
@@ -149,16 +146,16 @@ func scheduleDecisionCatalog(
 	source := ports.ShopVisibilityParticipant
 	switch action {
 	case actionEnable:
-		scheduled, err := appcatalog.ScheduleShopVisibility(ctx, tx, p.TenantID(), source, true, now)
+		scheduled, err := ScheduleShopVisibility(ctx, tx, p.TenantID(), source, true, now)
 		if err != nil || scheduled {
 			return err
 		}
-		return tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask(p.TenantID(), now))
+		return tx.Outbox().Enqueue(ctx, ports.SyncTenantTask(p.TenantID(), now))
 	case actionDisable:
-		_, err := appcatalog.ScheduleShopVisibility(ctx, tx, p.TenantID(), source, false, now)
+		_, err := ScheduleShopVisibility(ctx, tx, p.TenantID(), source, false, now)
 		return err
 	case actionTrust:
-		return tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask(p.TenantID(), now))
+		return tx.Outbox().Enqueue(ctx, ports.SyncTenantTask(p.TenantID(), now))
 	default:
 		return nil
 	}

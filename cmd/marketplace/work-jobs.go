@@ -28,19 +28,14 @@ func (s *server) workJobs() []jobs.Loop {
 		func(err error) bool { return errors.Is(err, searchapi.ErrUnavailable) },
 		s.store.index.ConfirmOutage,
 	)
-	background := postgres.NewTaskQueue(s.store.pool(ports.DatabaseBackground))
-	orders := postgres.NewTaskQueue(s.store.pool(ports.DatabaseOrders))
+	background := postgres.NewTaskQueue(s.store.pools.Class(ports.DatabaseBackground))
+	orders := postgres.NewTaskQueue(s.store.pools.Class(ports.DatabaseOrders))
 	creation := jobs.NewCreationRunner(s.app.creation, s.logger, outbox.RecordOutcome, now)
 	creationKinds := s.app.creation.WorkKinds()
 	creationWatch := s.wake.Watch(func(kind string) bool { return slices.Contains(creationKinds, kind) })
 	excluded := s.app.dispatcher.WorkRequest().ExcludeKinds
 	outboxWatch := s.wake.Watch(func(kind string) bool {
-		switch kind {
-		case ports.TaxonomyWork, ports.TaxonomyDisplayWork, ports.TaxonomySelectionWork, ports.IndexMaintenanceWork:
-			return false
-		default:
-			return !slices.Contains(excluded, kind)
-		}
+		return acceptsOutboxSignal(kind, excluded)
 	})
 	taxonomyWatch := s.wake.Watch(func(kind string) bool { return kind == ports.TaxonomyWork })
 	displayWatch := s.wake.Watch(func(kind string) bool { return kind == ports.TaxonomyDisplayWork })
@@ -72,4 +67,13 @@ func (s *server) workJobs() []jobs.Loop {
 		}},
 	}
 	return loops
+}
+
+func acceptsOutboxSignal(kind string, excluded []string) bool {
+	switch kind {
+	case ports.TaxonomyWork, ports.TaxonomyDisplayWork, ports.TaxonomySelectionWork, ports.IndexMaintenanceWork:
+		return false
+	default:
+		return !slices.Contains(excluded, kind)
+	}
 }

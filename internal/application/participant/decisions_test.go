@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
@@ -53,7 +55,7 @@ func TestDecisionJournalAndTrust(t *testing.T) {
 	}
 	queued := false
 	for _, task := range store.OutboxRows() {
-		if task.Kind == appmoderation.TaskAllowTrusted && task.TenantID == "t1" {
+		if task.Kind == ports.TaskAllowTrusted && task.TenantID == "t1" {
 			queued = true
 		}
 	}

@@ -7,7 +7,8 @@ import (
 	"sync"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/application/offerview"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
@@ -118,8 +119,7 @@ func (s *Features) Patch(
 		selected.Provider == saved.Provider && selected.Code == saved.Code && selected.City == saved.City {
 		state.PickupPoint = saved
 	}
-	if state.PickupPoint != nil &&
-		(previous.PickupPoint == nil || *state.PickupPoint != *previous.PickupPoint) {
+	if state.PickupPoint != nil && (previous.PickupPoint == nil || *state.PickupPoint != *previous.PickupPoint) {
 		selected := state.PickupPoint
 		if _, err := delivery.NormalizeCity(selected.City); err != nil {
 			return ProfileView{}, err
@@ -408,7 +408,7 @@ func (s *Features) Favorites(ctx context.Context, id ids.UUID, limit, offset int
 }
 
 func pricedDocument(state ports.OfferState) (ports.OfferDocument, bool) {
-	doc, ok := appcatalog.Document(state)
+	doc, ok := offerview.Document(state)
 	if !ok || !doc.Visible {
 		return doc, false
 	}

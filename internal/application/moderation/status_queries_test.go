@@ -45,7 +45,7 @@ func TestStatusQueryMatchesEvents(t *testing.T) {
 				state.Deleted = mode == "deleted"
 				e.store.SeedProduct(state)
 			}
-			task := moderationstatus.OfferTask("t1", "p1", e.clock.Now())
+			task := ports.ModerationOfferStatusTask("t1", "p1", e.clock.Now())
 			if err := service.HandleTask(ctx, ports.Task{
 				Kind:     task.Kind,
 				TenantID: task.TenantID,
@@ -57,7 +57,7 @@ func TestStatusQueryMatchesEvents(t *testing.T) {
 			messages := publisher.Messages()
 			batchPublisher := &fake.Publisher{}
 			batchService := moderationstatus.NewService(e.store, e.clock, batchPublisher, "offer", "participant")
-			missing := moderationstatus.OfferTask("t1", "missing", e.clock.Now())
+			missing := ports.ModerationOfferStatusTask("t1", "missing", e.clock.Now())
 			failures := batchService.HandleOfferBatch(ctx, []ports.Task{
 				{Kind: task.Kind, TenantID: task.TenantID, Payload: task.Payload},
 				{Kind: missing.Kind, TenantID: missing.TenantID, Payload: missing.Payload},
@@ -119,7 +119,7 @@ func TestParticipantQueryMatchesLatestSystemDecision(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	task := moderationstatus.ParticipantTask("t1", e.clock.Now())
+	task := ports.ModerationParticipantStatusTask("t1", e.clock.Now())
 	if err := service.HandleTask(ctx, ports.Task{
 		Kind:     task.Kind,
 		TenantID: task.TenantID,

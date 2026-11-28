@@ -46,11 +46,11 @@ const (
 // searchLaneKinds — виды, которые зовут proshop-search. Их выполняет отдельная полоса общего
 // цикла outbox: своего опроса очереди у неё нет, а подтверждённый отказ поиска ставит паузу всем.
 var searchLaneKinds = []string{
-	appcatalog.TaskSyncOffer,
-	appcatalog.TaskSyncTenant,
-	appcatalog.TaskShopVisibilitySweep,
+	ports.TaskSyncOffer,
+	ports.TaskSyncTenant,
+	ports.TaskShopVisibilitySweep,
 	ports.TaskPurgeTenant,
-	searchfeedback.TaskPurchase,
+	ports.TaskSearchPurchase,
 }
 
 // services — сценарии приложения процесса.
@@ -126,9 +126,9 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	defer func() { _ = cache.Close() }()
 	s := &server{cfg: cfg, logger: logger, store: store, cache: cache, metrics: telemetry.NewRegistry()}
-	s.wake = redis.NewWorkSignals(cache, logger)
+	s.wake = redis.NewWorkSignals(cache, logger, string(random.IDs{}.NewUUID()))
 	s.shortSchedules = jobs.NewShortSchedules(
-		postgres.NewLeases(s.store.pool(ports.DatabaseBackground)),
+		postgres.NewLeases(s.store.pools.Class(ports.DatabaseBackground)),
 		string(random.IDs{}.NewUUID()),
 		clock.System{},
 		s.logger,

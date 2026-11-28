@@ -5,16 +5,11 @@ import (
 	"fmt"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
-	"github.com/proshop-app/proshop-marketplace/internal/application/moderationstatus"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
-	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
-
-var errBatchEvaluator = errs.New(errs.Internal, "taxonomy.batch_evaluator", "нет пакетной оценки модерации")
 
 // RevalidateNext сначала фиксирует короткую аренду. Ошибка страницы оставляет её
 // отложенной, поэтому следующий проход может взять другую категорию или версию.
@@ -156,11 +151,7 @@ func (s *Service) evaluateRevalidation(
 		return changes, nil
 	}
 	if s.evaluator != nil {
-		evaluator, ok := s.evaluator.(ports.RevalidationEvaluator)
-		if !ok {
-			return nil, errBatchEvaluator
-		}
-		return evaluator.PlanRevalidation(ctx, tx, products, definition, checker, s.clock.Now())
+		return s.evaluator.PlanRevalidation(ctx, tx, products, definition, checker, s.clock.Now())
 	}
 	for _, product := range products {
 		changes = append(changes, ports.RevalidationChange{Product: product})
@@ -188,8 +179,8 @@ func prepareRevalidationTasks(
 		}
 		change.Tasks = append(
 			change.Tasks,
-			moderationstatus.OfferTask(state.TenantID, state.ProductID, now),
-			appcatalog.SyncOfferTask(state.TenantID, state.ProductID, now),
+			ports.ModerationOfferStatusTask(state.TenantID, state.ProductID, now),
+			ports.SyncOfferTask(state.TenantID, state.ProductID, now),
 		)
 		ready = append(ready, change)
 	}

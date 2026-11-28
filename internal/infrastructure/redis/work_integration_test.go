@@ -4,6 +4,7 @@ package redis_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -28,15 +29,15 @@ func TestWorkSignalReachesEveryReplicaDuringDrain(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	accept := func(kind string) bool { return kind == "test.work" }
 	var watches []ports.WorkWatch
-	for range 2 {
-		receiver := redis.NewWorkSignals(client, logger)
+	for i := range 2 {
+		receiver := redis.NewWorkSignals(client, logger, fmt.Sprintf("receiver-%d", i))
 		watches = append(watches, receiver.Watch(accept))
 		stop := startWorkSignals(ctx, t, receiver)
 		t.Cleanup(stop)
 		assertSignal(t, watches[len(watches)-1], "", time.Time{})
 	}
 
-	sender := redis.NewWorkSignals(client, logger)
+	sender := redis.NewWorkSignals(client, logger, "sender")
 	local := sender.Watch(accept)
 	stop := startWorkSignals(ctx, t, sender)
 	t.Cleanup(stop)

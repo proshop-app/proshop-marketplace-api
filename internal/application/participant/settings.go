@@ -9,7 +9,6 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -148,7 +147,7 @@ func (s *Settings) SyncOne(ctx context.Context, tenantID ids.TenantID) (bool, er
 			return nil
 		}
 
-		return tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask(tenantID, now))
+		return tx.Outbox().Enqueue(ctx, ports.SyncTenantTask(tenantID, now))
 	})
 
 	return changed, errors.Join(err, invalid)

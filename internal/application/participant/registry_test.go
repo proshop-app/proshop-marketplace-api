@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
@@ -100,7 +101,7 @@ func TestRegistrySyncsParticipant(t *testing.T) {
 
 	tasks := 0
 	for _, row := range store.OutboxRows() {
-		if row.Kind == appcatalog.TaskSyncTenant && row.TenantID == "t9" {
+		if row.Kind == ports.TaskSyncTenant && row.TenantID == "t9" {
 			tasks++
 		}
 	}

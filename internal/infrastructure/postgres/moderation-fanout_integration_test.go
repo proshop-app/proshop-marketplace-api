@@ -46,7 +46,7 @@ func TestModerationFanoutContinuesWithoutRulesLock(t *testing.T) {
 		}
 	}
 	count(appmoderation.TaskReevaluateAll, 1)
-	count(appmoderation.TaskReevaluate, 0)
+	count(ports.TaskReevaluate, 0)
 	queue := postgres.NewTaskQueue(postgres.Single(pool))
 	rules, err := pool.Begin(ctx)
 	if err != nil {
@@ -78,7 +78,7 @@ func TestModerationFanoutContinuesWithoutRulesLock(t *testing.T) {
 		if err := queue.Complete(ctx, task.ID, task.Attempts, at(1)); err != nil {
 			t.Fatal(err)
 		}
-		count(appmoderation.TaskReevaluate, want)
+		count(ports.TaskReevaluate, want)
 	}
 	count(appmoderation.TaskReevaluateAll, 0)
 }

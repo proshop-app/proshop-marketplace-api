@@ -119,7 +119,7 @@ func TestTenantIndexContinuesPastRejectionAndCoalescesNewTarget(t *testing.T) {
 	service := indexer(store, index, clock)
 	skips := indexSkips{}
 	service.SetSkipObserver(skips)
-	task := taskOf(appcatalog.SyncTenantTask("t1", t1))
+	task := taskOf(ports.SyncTenantTask("t1", t1))
 	if err := service.HandleTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestTenantIndexKeepsCursorOnTemporaryFailure(t *testing.T) {
 		}
 		return nil
 	}
-	task := taskOf(appcatalog.SyncTenantTask("t1", t1))
+	task := taskOf(ports.SyncTenantTask("t1", t1))
 	service := indexer(store, index, clock)
 	if err := service.HandleTask(ctx, task); err != nil {
 		t.Fatal(err)

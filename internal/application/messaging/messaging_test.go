@@ -153,8 +153,8 @@ func TestBackoff(t *testing.T) {
 		2:   2 * time.Second,
 		5:   16 * time.Second,
 		10:  512 * time.Second,
-		11:  messaging.MaxBackoff,
-		100: messaging.MaxBackoff,
+		11:  ports.MaxTaskBackoff,
+		100: ports.MaxTaskBackoff,
 	}
 	for attempts, want := range cases {
 		if got := messaging.Backoff(attempts); got != want {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -105,7 +104,7 @@ func scheduleRegistryChange(
 	active := tenant.Status() == participant.TenantActive
 	if active != (previous == participant.TenantActive) {
 		source := ports.ShopVisibilityRegistry
-		scheduled, err := appcatalog.ScheduleShopVisibility(ctx, tx, tenant.ID(), source, active, now)
+		scheduled, err := ScheduleShopVisibility(ctx, tx, tenant.ID(), source, active, now)
 		if err != nil {
 			return err
 		}
@@ -119,5 +118,5 @@ func scheduleRegistryChange(
 	if !active {
 		return nil
 	}
-	return tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask(tenant.ID(), now))
+	return tx.Outbox().Enqueue(ctx, ports.SyncTenantTask(tenant.ID(), now))
 }

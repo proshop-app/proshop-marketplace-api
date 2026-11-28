@@ -6,8 +6,6 @@ import (
 	"context"
 	"errors"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
-	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/operator"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
@@ -92,12 +90,12 @@ func (s *Service) Create(ctx context.Context, cmd CreateCommand) (View, error) {
 		}); err != nil {
 			return err
 		}
-		if err := tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask(cmd.TenantID, now)); err != nil {
+		if err := tx.Outbox().Enqueue(ctx, ports.SyncTenantTask(cmd.TenantID, now)); err != nil {
 			return err
 		}
 		// Снимки товаров могли прийти раньше участника и остаться без вердикта:
 		// переоценка даёт им допуск, иначе они скрыты до следующей ревизии.
-		if err := tx.Outbox().Enqueue(ctx, appmoderation.ReevaluateTask(cmd.TenantID, now)); err != nil {
+		if err := tx.Outbox().Enqueue(ctx, ports.ReevaluateTask(cmd.TenantID, now)); err != nil {
 			return err
 		}
 
@@ -211,7 +209,7 @@ func (s *Service) change(
 			if err := tx.Participants().Update(ctx, p); err != nil {
 				return err
 			}
-			if err := tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask(tenantID, s.clock.Now())); err != nil {
+			if err := tx.Outbox().Enqueue(ctx, ports.SyncTenantTask(tenantID, s.clock.Now())); err != nil {
 				return err
 			}
 		}

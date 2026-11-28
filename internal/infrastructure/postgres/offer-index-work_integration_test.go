@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
 	"github.com/proshop-app/proshop-marketplace/pkg/safego"
@@ -107,7 +106,7 @@ func TestOfferIndexJournalCoalescesCommittedKeysAndSeals(t *testing.T) {
 
 	for range 2 {
 		if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-			return tx.Outbox().Enqueue(ctx, appcatalog.SyncOfferTask("t1", "p1", at(0)))
+			return tx.Outbox().Enqueue(ctx, ports.SyncOfferTask("t1", "p1", at(0)))
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -120,7 +119,7 @@ func TestOfferIndexJournalCoalescesCommittedKeysAndSeals(t *testing.T) {
 	}
 	rollback := errors.New("откат изменения")
 	if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		if err := tx.Outbox().Enqueue(ctx, appcatalog.SyncOfferTask("t1", "p2", at(0))); err != nil {
+		if err := tx.Outbox().Enqueue(ctx, ports.SyncOfferTask("t1", "p2", at(0))); err != nil {
 			return err
 		}
 		return rollback
@@ -185,7 +184,7 @@ func assertSealedJournalDoesNotBlockWrites(
 	writeCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	if err := uow.Do(writeCtx, func(ctx context.Context, tx ports.Tx) error {
-		return tx.Outbox().Enqueue(ctx, appcatalog.SyncOfferTask("t1", "p3", at(0)))
+		return tx.Outbox().Enqueue(ctx, ports.SyncOfferTask("t1", "p3", at(0)))
 	}); err != nil {
 		t.Fatalf("закрытый журнал ждёт advisory lock: %v", err)
 	}
@@ -201,7 +200,7 @@ func TestOfferIndexJournalOpeningWaitsForWriters(t *testing.T) {
 	const generation = "gen-opening"
 	written, allowCommit := make(chan struct{}), make(chan struct{})
 	before := runJournalTransaction(ctx, uow, func(ctx context.Context, tx ports.Tx) error {
-		if err := tx.Outbox().Enqueue(ctx, appcatalog.SyncOfferTask("t1", "before", at(0))); err != nil {
+		if err := tx.Outbox().Enqueue(ctx, ports.SyncOfferTask("t1", "before", at(0))); err != nil {
 			return err
 		}
 		close(written)
@@ -226,7 +225,7 @@ func TestOfferIndexJournalOpeningWaitsForWriters(t *testing.T) {
 	})
 	waitForOutboxLock(ctx, t, pool, "ShareRowExclusiveLock")
 	after := runJournalTransaction(ctx, uow, func(ctx context.Context, tx ports.Tx) error {
-		return tx.Outbox().Enqueue(ctx, appcatalog.SyncOfferTask("t1", "after", at(0)))
+		return tx.Outbox().Enqueue(ctx, ports.SyncOfferTask("t1", "after", at(0)))
 	})
 	waitForOutboxLock(ctx, t, pool, "RowExclusiveLock")
 	close(allowCommit)

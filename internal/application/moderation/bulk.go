@@ -203,7 +203,7 @@ func (s *Service) enqueueTrustedContinuation(
 	if !cmd.Automatic || !result.HasMore {
 		return nil
 	}
-	return tx.Outbox().Enqueue(ctx, AllowTrustedTask(cmd.Selector.TenantID, result.NextAfter, s.clock.Now()))
+	return tx.Outbox().Enqueue(ctx, ports.AllowTrustedTask(cmd.Selector.TenantID, result.NextAfter, s.clock.Now()))
 }
 
 func bulkSkipReason(

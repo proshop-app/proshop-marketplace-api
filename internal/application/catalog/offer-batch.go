@@ -25,7 +25,7 @@ func (i *Indexer) HandleOfferBatch(ctx context.Context, tasks []ports.Task) []er
 	positions := map[ids.OfferID][]int{}
 	for n, task := range tasks {
 		tenant, product, err := decodeTask(task)
-		if err != nil || task.Kind != TaskSyncOffer {
+		if err != nil || task.Kind != ports.TaskSyncOffer {
 			if err == nil {
 				err = ErrInvalidTask
 			}

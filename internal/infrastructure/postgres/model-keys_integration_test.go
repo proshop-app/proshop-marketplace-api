@@ -131,7 +131,7 @@ func TestModelKeysStoredAndReportedAcrossSellers(t *testing.T) {
 
 // Конфликт возникает в настоящем PostgreSQL между чтением индексатором и Save.
 
-func (r *concurrentModelResolver) Resolve(context.Context, string) (string, bool, error) {
+func (r *concurrentModelResolver) ResolveDictionary(context.Context, string, string) (string, bool, error) {
 	r.once.Do(func() {
 		r.err = r.update()
 	})
@@ -163,7 +163,7 @@ func TestModelKeyConflictDoesNotAbortRebuild(t *testing.T) {
 				if err := tx.Products().Save(ctx, product); err != nil {
 					return err
 				}
-				return tx.Outbox().Enqueue(ctx, appcatalog.SyncOfferTask("one", "first", at(4)))
+				return tx.Outbox().Enqueue(ctx, ports.SyncOfferTask("one", "first", at(4)))
 			})
 		},
 	}
@@ -175,7 +175,7 @@ func TestModelKeyConflictDoesNotAbortRebuild(t *testing.T) {
 		fake.NewClock(at(3)),
 		1,
 		&fake.IndexRebuildLock{},
-		appcatalog.NewModelKeys(resolver, observer, true),
+		appcatalog.NewPointwiseModelKeys(resolver, observer, true),
 		30*time.Second,
 	)
 	if _, err := indexer.Rebuild(ctx); err != nil {

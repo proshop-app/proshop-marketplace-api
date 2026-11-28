@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -45,9 +44,9 @@ func TestSearchPurchaseRetriesAndExpires(t *testing.T) {
 		store,
 		clock,
 		messaging.DispatcherConfig{Batch: 4, PerTenant: 1},
-		map[string]messaging.Handler{searchfeedback.TaskPurchase: searchfeedback.NewPurchases(sink, clock).Deliver},
+		map[string]messaging.Handler{ports.TaskSearchPurchase: searchfeedback.NewPurchases(sink, clock).Deliver},
 	)
-	kinds := []string{searchfeedback.TaskPurchase}
+	kinds := []string{ports.TaskSearchPurchase}
 	first, _, _, err := dispatcher.RunWork(ctx, kinds)
 	if err != nil || len(first) != 1 || errs.CodeOf(first[0].Err) != errs.Unavailable {
 		t.Fatal(first, err)
@@ -69,10 +68,10 @@ func TestSearchPurchaseRetriesAndExpires(t *testing.T) {
 	if len(outcomes) != 1 || outcomes[0].Err != nil || err != nil || len(got) != 2 {
 		t.Fatal("просроченная покупка должна завершиться без вызова поиска", outcomes, err, got)
 	}
-	if !slices.Contains(searchLaneKinds, searchfeedback.TaskPurchase) ||
+	if !slices.Contains(searchLaneKinds, ports.TaskSearchPurchase) ||
 		!slices.Contains(searchLaneKinds, ports.TaskPurgeTenant) ||
-		!slices.Contains(searchLaneKinds, appcatalog.TaskShopVisibilitySweep) ||
-		slices.Contains(searchLaneKinds, appcatalog.TaskShopVisibility) {
+		!slices.Contains(searchLaneKinds, ports.TaskShopVisibilitySweep) ||
+		slices.Contains(searchLaneKinds, ports.TaskShopVisibility) {
 		t.Fatal("сигнал скрытия должен идти отдельно от записей индекса", searchLaneKinds)
 	}
 }
@@ -99,7 +98,7 @@ func enqueuePurchaseTask(
 	}
 	if err := store.Do(context.Background(), func(ctx context.Context, tx ports.Tx) error {
 		return tx.Outbox().Enqueue(ctx, ports.NewTask{
-			Kind:     searchfeedback.TaskPurchase,
+			Kind:     ports.TaskSearchPurchase,
 			TenantID: tenantID,
 			DedupKey: event.EventID,
 			Payload:  payload,

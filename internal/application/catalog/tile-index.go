@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/offerview"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -30,12 +32,12 @@ func tileOfferID(key ports.TileKey) ids.OfferID {
 }
 
 func syncFormerTileTask(tenant ids.TenantID, key string, at time.Time) ports.NewTask {
-	payload, _ := json.Marshal(taskPayload{TenantID: string(tenant), TileKey: key})
+	payload, _ := json.Marshal(ports.CatalogSyncPayload{TenantID: string(tenant), TileKey: key})
 	digest := sha256.Sum256([]byte(key))
 	return ports.NewTask{
-		Kind:     TaskSyncOffer,
+		Kind:     ports.TaskSyncOffer,
 		TenantID: tenant,
-		DedupKey: TaskSyncOffer + ":" + string(tenant) + "~tile~" + hex.EncodeToString(digest[:]),
+		DedupKey: ports.TaskSyncOffer + ":" + string(tenant) + "~tile~" + hex.EncodeToString(digest[:]),
 		Payload:  payload,
 		At:       at,
 	}
@@ -96,7 +98,7 @@ func tileDocument(tile ports.TileState) ports.OfferDocument {
 	members := make([]ports.OfferDocument, 0, len(tile.Members))
 	updatedAt := tile.UpdatedAt
 	for _, member := range tile.Members {
-		if doc, ok := Document(member.State); ok {
+		if doc, ok := offerview.Document(member.State); ok {
 			if doc.UpdatedAt.After(updatedAt) {
 				updatedAt = doc.UpdatedAt
 			}

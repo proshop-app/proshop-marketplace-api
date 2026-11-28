@@ -3,7 +3,20 @@ package ports
 import (
 	"context"
 	"time"
+
+	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
+
+// TaskSearchPurchase и SearchPurchaseVersion закрепляют формат фоновой задачи оплаты.
+const (
+	TaskSearchPurchase    = "search.purchase"
+	SearchPurchaseVersion = 1
+)
+
+// SearchBuyerKey вычисляет псевдоним покупателя для поискового события.
+type SearchBuyerKey interface {
+	Key(ids.UUID) string
+}
 
 // SearchFeedback — органическое событие и проверенный псевдоним для клика.
 type SearchFeedback struct {

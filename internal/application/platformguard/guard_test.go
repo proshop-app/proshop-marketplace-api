@@ -116,7 +116,7 @@ func TestStrictTimeoutsAndCodes(t *testing.T) {
 			metrics := &fake.PlatformMetrics{}
 			c := New(upstream, testConfig(), clock, metrics, nil)
 			err := strictCall(c, operation)
-			if !errors.Is(err, ErrTimeout) || errs.CodeOf(err) != errs.Unavailable {
+			if !errors.Is(err, ports.ErrPlatformTimeout) || errs.CodeOf(err) != errs.Unavailable {
 				t.Fatal(err)
 			}
 			if metrics.Count(operation, "timeout") != 1 {

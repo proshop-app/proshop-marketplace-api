@@ -85,7 +85,7 @@ func TestOfferStatusBatchSQLAndPartialDelivery(t *testing.T) {
 					`UPDATE outbox SET tenant_id = 't2',
                     payload = jsonb_set(payload, '{tenantId}', '"t2"')
                     WHERE kind = $1 AND payload->>'productId' = 'p000'`,
-					moderationstatus.TaskOffer,
+					ports.TaskModerationOfferStatus,
 				); err != nil {
 					t.Fatal(err)
 				}
@@ -109,7 +109,7 @@ func TestOfferStatusBatchSQLAndPartialDelivery(t *testing.T) {
 					ctx,
 					`UPDATE outbox SET payload = '{}' WHERE kind = $1
                     AND payload->>'productId' = 'p002'`,
-					moderationstatus.TaskOffer,
+					ports.TaskModerationOfferStatus,
 				); err != nil {
 					t.Fatal(err)
 				}
@@ -127,9 +127,10 @@ func TestOfferStatusBatchSQLAndPartialDelivery(t *testing.T) {
 				messaging.DispatcherConfig{Batch: 200, PerTenant: 200},
 				nil,
 			)
-			dispatcher.RegisterBatch(moderationstatus.TaskOffer, statuses.HandleOfferBatch)
+			dispatcher.RegisterBatch(ports.TaskModerationOfferStatus, statuses.HandleOfferBatch)
 			// Исключаем остальные виды из этого измерения доставки статусов.
-			if _, err := pool.Exec(ctx, "DELETE FROM outbox WHERE kind <> $1", moderationstatus.TaskOffer); err != nil {
+			const cleanupSQL = "DELETE FROM outbox WHERE kind <> $1"
+			if _, err := pool.Exec(ctx, cleanupSQL, ports.TaskModerationOfferStatus); err != nil {
 				t.Fatal(err)
 			}
 			outcomes, _, _, err := dispatcher.RunWork(ctx, nil)

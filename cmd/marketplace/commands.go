@@ -43,7 +43,8 @@ func reindex(ctx context.Context, cfg config.Config, logger *slog.Logger) error 
 
 	uow := postgres.NewUnitOfWork(pool)
 	references := appreference.NewService(uow, clock.System{}, random.IDs{}, nil, appreference.Config{})
-	models := appcatalog.NewModelKeys(referencecatalog.New(references), nil, cfg.ModelKeys)
+	resolver := referencecatalog.New(references)
+	models := appcatalog.NewModelKeys(resolver, resolver, nil, cfg.ModelKeys)
 	indexer := appcatalog.NewIndexer(
 		uow,
 		index,
@@ -116,7 +117,7 @@ func runReferenceDelivery(ctx context.Context, cfg config.Config, args []string,
 	}
 	defer pool.Close()
 	// событие уходит через outbox: публикует его процесс serve
-	wake, closeWake := redis.CommandWorkSignal(cfg.Redis.URL, slog.Default())
+	wake, closeWake := redis.CommandWorkSignal(cfg.Redis.URL, slog.Default(), random.IDs{})
 	defer closeWake()
 	uow := postgres.NewUnitOfWork(pool).WithWorkSignal(wake)
 	service := appreference.NewService(uow, clock.System{}, random.IDs{}, nil, appreference.Config{})
@@ -154,7 +155,7 @@ func moderationReevaluate(ctx context.Context, cfg config.Config, _ *slog.Logger
 		return err
 	}
 	defer pool.Close()
-	wake, closeWake := redis.CommandWorkSignal(cfg.Redis.URL, slog.Default())
+	wake, closeWake := redis.CommandWorkSignal(cfg.Redis.URL, slog.Default(), random.IDs{})
 	defer closeWake()
 	service := appmoderation.NewService(
 		postgres.NewUnitOfWork(pool).WithWorkSignal(wake),
@@ -198,7 +199,7 @@ func runReferenceImport(ctx context.Context, cfg config.Config, args []string, o
 		return errors.New("не удалось подключиться к PostgreSQL")
 	}
 	defer pool.Close()
-	wake, closeWake := redis.CommandWorkSignal(cfg.Redis.URL, slog.Default())
+	wake, closeWake := redis.CommandWorkSignal(cfg.Redis.URL, slog.Default(), random.IDs{})
 	defer closeWake()
 	service := appreference.NewService(
 		postgres.NewUnitOfWork(pool).WithWorkSignal(wake),

@@ -163,7 +163,7 @@ func TestCandidateReviewLifecycle(t *testing.T) {
 	assertQueue(0)
 	publisher := &fake.Publisher{}
 	events := moderationstatus.NewService(store, clock, publisher, "offers", "participants")
-	if err := events.HandleTask(ctx, taskOf(moderationstatus.ParticipantTask("t1", t0))); err != nil {
+	if err := events.HandleTask(ctx, taskOf(ports.ModerationParticipantStatusTask("t1", t0))); err != nil {
 		t.Fatal(err)
 	}
 	var event moderationstatus.ParticipantEvent

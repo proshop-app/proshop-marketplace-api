@@ -68,7 +68,7 @@ func TestPostgresStoreCardTriggerFollowsSnapshotNotStock(t *testing.T) {
 	}
 	index := fake.NewIndex()
 	indexer := appcatalog.NewIndexer(uow, index, clock, 200, nil, nil, time.Minute)
-	offers := claim(appcatalog.TaskSyncOffer, 1)
+	offers := claim(ports.TaskSyncOffer, 1)
 	if result := indexer.HandleOfferBatch(ctx, offers); len(result) != 1 || result[0] != nil {
 		t.Fatal(result)
 	}
@@ -78,7 +78,7 @@ func TestPostgresStoreCardTriggerFollowsSnapshotNotStock(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Незавершённая индексация повторится после аренды, дельты уже запланированы.
-	offers = claim(appcatalog.TaskSyncOffer, 1)
+	offers = claim(ports.TaskSyncOffer, 1)
 	if result := indexer.HandleOfferBatch(ctx, offers); len(result) != 1 || result[0] != nil {
 		t.Fatal(result)
 	}

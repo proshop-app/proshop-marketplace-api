@@ -130,7 +130,7 @@ func (s *server) scheduledJobs() []jobs.Loop {
 			s.metrics,
 		).WithSchedule(s.shortSchedules).Run},
 		{Name: "model-key-stats", Run: jobs.NewModelKeyStatsRunner(
-			postgres.NewModelKeyStats(s.store.pool(ports.DatabaseBackground)),
+			postgres.NewModelKeyStats(s.store.pools.Class(ports.DatabaseBackground)),
 			s.logger,
 			s.metrics,
 		).WithSchedule(s.shortSchedules).Run},
@@ -153,7 +153,7 @@ func (s *server) scheduledJobs() []jobs.Loop {
 
 // schedule — общий владелец интервала: работу выполняет одна реплика.
 func (s *server) schedule(name string, interval time.Duration) *postgres.ScheduledWork {
-	return postgres.NewScheduledWork(s.store.pool(ports.DatabaseBackground), s.store.sessions, name, interval)
+	return postgres.NewScheduledWork(s.store.pools.Class(ports.DatabaseBackground), s.store.sessions, name, interval)
 }
 
 // orderRecovery — восстановление покупок: проход за интервал делает одна реплика установки,
@@ -199,7 +199,7 @@ func (s *server) httpServer() *http.Server {
 		Catalog:         s.app.queries,
 		SearchFeedback:  s.app.searchFeedback,
 		SearchBuyerKeys: s.app.searchBuyerKeys,
-		SellersCounts:   postgres.NewSellersCounts(s.store.pool(ports.DatabaseRead)),
+		SellersCounts:   postgres.NewSellersCounts(s.store.pools.Class(ports.DatabaseRead)),
 		Participants:    s.app.participants,
 		Auth:            s.app.auth,
 		Carts:           s.app.carts,

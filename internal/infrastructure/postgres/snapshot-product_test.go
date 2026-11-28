@@ -140,7 +140,7 @@ func snapshotProductPipeline(
 		clock,
 		100,
 		nil,
-		appcatalog.NewModelKeys(nil, nil, true),
+		appcatalog.NewPointwiseModelKeys(nil, nil, true),
 		time.Second,
 	)
 	// Прогрев не входит в измерение: версия на последующих событиях не меняется.

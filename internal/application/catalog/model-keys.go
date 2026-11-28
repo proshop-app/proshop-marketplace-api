@@ -15,18 +15,35 @@ const modelResolveTimeout = 300 * time.Millisecond
 
 // ModelKeys вычисляет идентичность по схеме в режиме наблюдения.
 type ModelKeys struct {
-	resolver ports.BrandResolver
-	observer ports.ModelKeyObserver
-	enabled  bool
+	resolver     ports.DictionaryResolver
+	observer     ports.ModelKeyObserver
+	enabled      bool
+	resolveBatch func(context.Context, string, []string) map[string]string
 }
 
-// NewModelKeys создаёт вычислитель ключей модели.
-func NewModelKeys(resolver ports.BrandResolver, observer ports.ModelKeyObserver, enabled bool) *ModelKeys {
-	return &ModelKeys{
-		resolver: resolver,
-		observer: observer,
-		enabled:  enabled,
+// NewModelKeys выбирает пакетное разрешение для страниц.
+func NewModelKeys(
+	resolver ports.DictionaryResolver,
+	batch ports.DictionaryBatchResolver,
+	observer ports.ModelKeyObserver,
+	enabled bool,
+) *ModelKeys {
+	models := &ModelKeys{resolver: resolver, observer: observer, enabled: enabled}
+	models.resolveBatch = func(ctx context.Context, dictionary string, texts []string) map[string]string {
+		return models.resolvePage(ctx, batch, dictionary, texts)
 	}
+	return models
+}
+
+// NewPointwiseModelKeys разрешает страницу по значениям с отдельным сроком для каждого.
+func NewPointwiseModelKeys(
+	resolver ports.DictionaryResolver,
+	observer ports.ModelKeyObserver,
+	enabled bool,
+) *ModelKeys {
+	models := &ModelKeys{resolver: resolver, observer: observer, enabled: enabled}
+	models.resolveBatch = models.resolveIndividually
+	return models
 }
 
 // Apply пересчитывает ключи, не меняя публикацию товара.
@@ -121,14 +138,7 @@ func (m *ModelKeys) resolve(ctx context.Context, dictionary, value string) strin
 	}
 	attempt, cancel := context.WithTimeout(ctx, modelResolveTimeout)
 	defer cancel()
-	var id string
-	var found bool
-	var err error
-	if resolver, ok := m.resolver.(ports.DictionaryResolver); ok {
-		id, found, err = resolver.ResolveDictionary(attempt, dictionary, value)
-	} else if dictionary == "brand" {
-		id, found, err = m.resolver.Resolve(attempt, value)
-	}
+	id, found, err := m.resolver.ResolveDictionary(attempt, dictionary, value)
 	if err != nil && m.observer != nil {
 		m.observer.ResolveFailed()
 	}

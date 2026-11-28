@@ -5,8 +5,6 @@ import (
 	"context"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
-	"github.com/proshop-app/proshop-marketplace/internal/application/moderationstatus"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
@@ -84,8 +82,8 @@ func (s *Service) evaluate(
 
 func evaluationTasks(p catalog.ProductState, now time.Time) []ports.NewTask {
 	return []ports.NewTask{
-		moderationstatus.OfferTask(p.TenantID, p.ProductID, now),
-		appcatalog.SyncOfferTask(p.TenantID, p.ProductID, now),
+		ports.ModerationOfferStatusTask(p.TenantID, p.ProductID, now),
+		ports.SyncOfferTask(p.TenantID, p.ProductID, now),
 	}
 }
 

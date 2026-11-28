@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
@@ -276,7 +275,7 @@ func (e *Executor) release(task ports.Task) {
 
 // resolution — итог задачи; ожидание подтверждения магазина — отложенный повтор, не сбой.
 func (e *Executor) resolution(task ports.Task, err error) ports.TaskResolution {
-	resolution := messaging.Resolution(task, err, e.clock.Now(), e.maxAttempts)
+	resolution := ports.ResolveTask(task, err, e.clock.Now(), e.maxAttempts)
 	if CreationPending(err) {
 		resolution.FailureReason = ""
 		next := e.clock.Now().Add(checkout.CreationRetryDelay)

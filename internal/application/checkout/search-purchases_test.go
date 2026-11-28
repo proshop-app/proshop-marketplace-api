@@ -274,7 +274,7 @@ func TestSearchPurchaseEventWithoutPaidTransitionDoesNotOpenExtraTransaction(t *
 func assertSearchPurchases(t *testing.T, e *env, original checkout.State, key string, times []time.Time) {
 	t.Helper()
 	rows := e.store.OutboxRows()
-	rows = slices.DeleteFunc(rows, func(row fake.OutboxRow) bool { return row.Kind != searchfeedback.TaskPurchase })
+	rows = slices.DeleteFunc(rows, func(row fake.OutboxRow) bool { return row.Kind != ports.TaskSearchPurchase })
 	if len(rows) != len(times) {
 		t.Fatalf("событий оплаты %d, ожидалось %d", len(rows), len(times))
 	}

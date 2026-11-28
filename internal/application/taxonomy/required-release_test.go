@@ -46,7 +46,7 @@ func TestReleaseRequiresSellerEnumAndHidesMissingValue(t *testing.T) {
 		t.Fatal("исходная карточка не опубликована")
 	}
 	initialSync, err := fake.TasksOf(store.Claim(ctx, ports.ClaimRequest{
-		Kinds:      []string{appcatalog.TaskSyncOffer},
+		Kinds:      []string{ports.TaskSyncOffer},
 		Limit:      1,
 		PerTenant:  1,
 		Now:        clock.Now(),
@@ -73,7 +73,7 @@ func TestReleaseRequiresSellerEnumAndHidesMissingValue(t *testing.T) {
 		t.Fatal("перепроверка должна обновить проекцию без события продавца")
 	}
 	if !slices.ContainsFunc(store.OutboxRows(), func(row fake.OutboxRow) bool {
-		return row.Kind == appcatalog.TaskSyncOffer && row.ID > initialSync[0].ID && row.DoneAt == nil
+		return row.Kind == ports.TaskSyncOffer && row.ID > initialSync[0].ID && row.DoneAt == nil
 	}) {
 		t.Fatal("перепроверка должна поставить новую задачу синхронизации индекса")
 	}

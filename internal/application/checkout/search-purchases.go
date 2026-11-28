@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/application/searchfeedback"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 )
 
@@ -67,7 +66,7 @@ func searchPurchaseTask(state checkout.State, group checkout.Group, buyerKey str
 	eventID := "marketplace-paid:" + string(state.ID) + ":" +
 		url.QueryEscape(string(group.TenantID)) + ":" + url.QueryEscape(group.OrderID)
 	purchase := ports.SearchPurchase{
-		Version:        searchfeedback.PurchaseVersion,
+		Version:        ports.SearchPurchaseVersion,
 		EventID:        eventID,
 		BuyerKey:       buyerKey,
 		OrderCreatedAt: group.AwaitingSince.UTC(),
@@ -79,7 +78,7 @@ func searchPurchaseTask(state checkout.State, group checkout.Group, buyerKey str
 		return ports.NewTask{}, err
 	}
 	return ports.NewTask{
-		Kind:     searchfeedback.TaskPurchase,
+		Kind:     ports.TaskSearchPurchase,
 		TenantID: group.TenantID,
 		DedupKey: eventID,
 		Payload:  payload,

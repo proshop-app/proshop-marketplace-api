@@ -30,11 +30,11 @@ func TestStockSyncUpdatesIndexWithoutStoreCardTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := store.OutboxRows()
-	if len(rows) != 1 || rows[0].Kind != appcatalog.TaskSyncOffer {
+	if len(rows) != 1 || rows[0].Kind != ports.TaskSyncOffer {
 		t.Fatalf("изменение остатков должно поставить только индексацию: %+v", rows)
 	}
 	idx := indexer(store, index, clock)
-	task := taskOf(appcatalog.SyncOfferTask("t1", "p1", t1))
+	task := taskOf(ports.SyncOfferTask("t1", "p1", t1))
 	if err := idx.HandleTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestStockSyncUpdatesIndexWithoutStoreCardTask(t *testing.T) {
 	if !ok || doc.Available != 5 || doc.Price != 10000 || len(index.PutBatches) != 2 {
 		t.Fatalf("индекс должен принять остаток и сохранить цену витрины: %+v", doc)
 	}
-	if rows := store.OutboxRows(); len(rows) != 1 || rows[0].Kind != appcatalog.TaskSyncOffer {
+	if rows := store.OutboxRows(); len(rows) != 1 || rows[0].Kind != ports.TaskSyncOffer {
 		t.Fatalf("индексация поставила пересчёт: %+v", rows)
 	}
 }
@@ -67,7 +67,7 @@ func TestUnpublishedSnapshotDoesNotQueueStoreCardTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	work, err := store.Claim(ctx, ports.ClaimRequest{
-		Kinds:      []string{appcatalog.TaskSyncOffer},
+		Kinds:      []string{ports.TaskSyncOffer},
 		Now:        clock.Now(),
 		LeaseUntil: clock.Now().Add(time.Minute),
 		Limit:      1,
@@ -126,7 +126,7 @@ func TestStoreCardMarkSurvivesCoalescingAndIsTransferredOnce(t *testing.T) {
 		return result.Tasks
 	}
 	idx := indexer(store, index, clock)
-	offers := claim(appcatalog.TaskSyncOffer, 1)
+	offers := claim(ports.TaskSyncOffer, 1)
 	index.FailPut = errors.New("поиск недоступен")
 	if results := idx.HandleOfferBatch(ctx, offers); len(results) != 1 || !errors.Is(results[0], index.FailPut) {
 		t.Fatal(results)
@@ -136,7 +136,7 @@ func TestStoreCardMarkSurvivesCoalescingAndIsTransferredOnce(t *testing.T) {
 	if err := store.Complete(ctx, summary.ID, summary.Attempts, clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	retry := claim(appcatalog.TaskSyncOffer, 1)
+	retry := claim(ports.TaskSyncOffer, 1)
 	index.FailPut = nil
 	if err := idx.HandleTask(ctx, retry[0]); err != nil {
 		t.Fatal(err)

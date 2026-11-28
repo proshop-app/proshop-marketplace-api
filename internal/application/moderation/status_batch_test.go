@@ -221,7 +221,7 @@ func TestStatusOutboxUsesSingleItemBatch(t *testing.T) {
 		"offer",
 		"participant",
 	)
-	task := moderationstatus.OfferTask("t1", "p0", e.clock.Now())
+	task := ports.ModerationOfferStatusTask("t1", "p0", e.clock.Now())
 	err := service.HandleTask(context.Background(), ports.Task{
 		Kind:     task.Kind,
 		TenantID: task.TenantID,

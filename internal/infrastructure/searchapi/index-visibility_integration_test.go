@@ -108,7 +108,7 @@ func TestHiddenShopDisappearsAfterVisibilityPublication(t *testing.T) {
 	indexer := appcatalog.NewIndexer(observed, publisher, clock, 7, lock, nil, time.Minute)
 	dispatcher := visibilityDispatcher(postgres.NewTaskQueue(postgres.Single(observedPool)), clock, indexer)
 	started = time.Now()
-	if err := runVisibilityPage(ctx, dispatcher, appcatalog.TaskShopVisibility); err != nil {
+	if err := runVisibilityPage(ctx, dispatcher, ports.TaskShopVisibility); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf(
@@ -125,7 +125,7 @@ func TestHiddenShopDisappearsAfterVisibilityPublication(t *testing.T) {
 	}
 	indexer = appcatalog.NewIndexer(observed, index, clock, 7, lock, nil, time.Minute)
 	dispatcher = visibilityDispatcher(postgres.NewTaskQueue(postgres.Single(observedPool)), clock, indexer)
-	if err := runVisibilityPage(ctx, dispatcher, appcatalog.TaskShopVisibilitySweep); err != nil {
+	if err := runVisibilityPage(ctx, dispatcher, ports.TaskShopVisibilitySweep); err != nil {
 		t.Fatal(err)
 	}
 	t.Log("после первой страницы уборки")
@@ -301,7 +301,7 @@ func TestLateShopVisibilityPublicationDoesNotHideReenabledShop(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := appcatalog.NewIndexer(uow, delayed, clock, 30, lock, nil, time.Minute)
-	go func() { finished <- runVisibilityPage(ctx, dispatcher(first), appcatalog.TaskShopVisibility) }()
+	go func() { finished <- runVisibilityPage(ctx, dispatcher(first), ports.TaskShopVisibility) }()
 	select {
 	case <-delayed.entered:
 	case err := <-finished:
@@ -322,14 +322,14 @@ func TestLateShopVisibilityPublicationDoesNotHideReenabledShop(t *testing.T) {
 		t.Fatalf("обходов после Enable: %d, ошибка %v", sweeps, err)
 	}
 	t.Logf("Enable: %d обход", sweeps)
-	if err := runVisibilityPage(ctx, dispatcher(worker), appcatalog.TaskShopVisibilitySweep); err != nil {
+	if err := runVisibilityPage(ctx, dispatcher(worker), ports.TaskShopVisibilitySweep); err != nil {
 		t.Fatal(err)
 	}
 	close(delayed.release)
 	if err := <-finished; err != nil {
 		t.Fatal(err)
 	}
-	if err := runVisibilityPage(ctx, dispatcher(worker), appcatalog.TaskShopVisibilitySweep); err != nil {
+	if err := runVisibilityPage(ctx, dispatcher(worker), ports.TaskShopVisibilitySweep); err != nil {
 		t.Fatal(err)
 	}
 	if err := index.Activate(ctx, generation); err != nil {
@@ -349,14 +349,14 @@ func visibilityDispatcher(
 		queue,
 		clock,
 		messaging.DispatcherConfig{
-			Kinds:     []string{appcatalog.TaskShopVisibility, appcatalog.TaskShopVisibilitySweep},
+			Kinds:     []string{ports.TaskShopVisibility, ports.TaskShopVisibilitySweep},
 			Batch:     10,
 			PerTenant: 10,
 			Lease:     time.Minute,
 		},
 		map[string]messaging.Handler{
-			appcatalog.TaskShopVisibility:      indexer.PublishShopVisibility,
-			appcatalog.TaskShopVisibilitySweep: indexer.SweepShopVisibility,
+			ports.TaskShopVisibility:      indexer.PublishShopVisibility,
+			ports.TaskShopVisibilitySweep: indexer.SweepShopVisibility,
 		},
 	)
 }
@@ -375,7 +375,7 @@ func TestRebuildReplaysShopVisibilityBeforeActivation(t *testing.T) {
 			// Выдача уже записана в новое поколение, задача outbox ещё не взята.
 			err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 				source := ports.ShopVisibilityRegistry
-				_, err := appcatalog.ScheduleShopVisibility(ctx, tx, "t1", source, false, clock.Now())
+				_, err := appparticipant.ScheduleShopVisibility(ctx, tx, "t1", source, false, clock.Now())
 				return err
 			})
 			if err != nil {

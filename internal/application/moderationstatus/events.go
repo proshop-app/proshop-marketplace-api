@@ -13,12 +13,6 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-// Имена задач стабильны: уже записанные строки outbox переживают обновление сервиса.
-const (
-	TaskOffer       = "moderation.offer.status"
-	TaskParticipant = "moderation.participant.status"
-)
-
 // Reason различает структурный запрет и решение модерации для админки магазина.
 type Reason struct {
 	Source  string `json:"source"`
@@ -60,11 +54,6 @@ type ParticipantEvent struct {
 	At            string                 `json:"at"`
 }
 
-type payload struct {
-	TenantID  ids.TenantID  `json:"tenantId"`
-	ProductID ids.ProductID `json:"productId,omitempty"`
-}
-
 // Service читает состояние в транзакции, а брокер вызывает после её завершения.
 type Service struct {
 	uow              ports.UnitOfWork
@@ -88,30 +77,6 @@ func NewService(
 		publisher:        publisher,
 		offerTopic:       offerTopic,
 		participantTopic: participantTopic,
-	}
-}
-
-// OfferTask склеивает ожидающие изменения карточки и вердикта одного предложения.
-func OfferTask(tenant ids.TenantID, product ids.ProductID, now time.Time) ports.NewTask {
-	body, _ := json.Marshal(payload{TenantID: tenant, ProductID: product})
-	return ports.NewTask{
-		Kind:     TaskOffer,
-		TenantID: tenant,
-		DedupKey: TaskOffer + ":" + (ids.OfferID{Tenant: tenant, Product: product}).String(),
-		Payload:  body,
-		At:       now,
-	}
-}
-
-// ParticipantTask склеивает решения участника: обработчик прочитает последнее.
-func ParticipantTask(tenant ids.TenantID, now time.Time) ports.NewTask {
-	body, _ := json.Marshal(payload{TenantID: tenant})
-	return ports.NewTask{
-		Kind:     TaskParticipant,
-		TenantID: tenant,
-		DedupKey: TaskParticipant + ":" + string(tenant),
-		Payload:  body,
-		At:       now,
 	}
 }
 
@@ -147,7 +112,7 @@ func Status(publication taxonomy.Publication, verdict *moderation.Verdict) (stri
 
 // HandleTask читает последнее состояние, поэтому склейка не теряет поздние решения.
 func (s *Service) HandleTask(ctx context.Context, task ports.Task) error {
-	var p payload
+	var p ports.ModerationStatusPayload
 	if err := json.Unmarshal(task.Payload, &p); err != nil {
 		return moderation.ErrInvalid.Wrap(err)
 	}
@@ -162,7 +127,7 @@ func (s *Service) HandleTask(ctx context.Context, task ports.Task) error {
 		var body any
 		at := s.clock.Now().UTC().Format(time.RFC3339)
 		switch task.Kind {
-		case TaskOffer:
+		case ports.TaskModerationOfferStatus:
 			if _, err := ids.ParseProductID(string(p.ProductID)); err != nil {
 				return moderation.ErrInvalid.Wrap(err)
 			}
@@ -173,7 +138,7 @@ func (s *Service) HandleTask(ctx context.Context, task ports.Task) error {
 			body = events[0]
 			message.Topic = s.offerTopic
 			message.Key, _ = json.Marshal([]string{string(p.TenantID), string(p.ProductID)})
-		case TaskParticipant:
+		case ports.TaskModerationParticipantStatus:
 			var err error
 			body, err = participantEvent(ctx, tx, p.TenantID, at)
 			if err != nil {
