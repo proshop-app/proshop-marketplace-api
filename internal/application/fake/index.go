@@ -8,16 +8,18 @@ import (
 	"sync"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
 // Index — индекс предложений в памяти с поколениями и версиями документов.
 type Index struct {
-	BeforeGet   func(context.Context, string) error
-	Facets      []ports.Facet
-	mu          sync.Mutex
-	generations map[string]map[string]ports.OfferDocument
-	active      string
-	counter     int
+	BeforeGetMany func(context.Context, []ids.OfferID) error
+	BeforeGet     func(context.Context, string) error
+	Facets        []ports.Facet
+	mu            sync.Mutex
+	generations   map[string]map[string]ports.OfferDocument
+	active        string
+	counter       int
 	// FailPut, если задан, возвращается из записи документов.
 	FailPut error
 	// PutBatches и RejectPut позволяют проверить групповые отправки и изоляцию отказа.
@@ -97,9 +99,14 @@ func (x *Index) Get(ctx context.Context, id string) (ports.OfferDocument, bool, 
 	x.mu.Lock()
 	defer x.mu.Unlock()
 
+	doc, found := x.getLocked(id)
+	return doc, found, nil
+}
+
+func (x *Index) getLocked(id string) (ports.OfferDocument, bool) {
 	doc, ok := x.generations[x.active][id]
 	if ok {
-		return doc, true, nil
+		return doc, true
 	}
 	for _, tile := range x.generations[x.active] {
 		if tile.Tile == nil {
@@ -107,11 +114,11 @@ func (x *Index) Get(ctx context.Context, id string) (ports.OfferDocument, bool, 
 		}
 		for _, member := range tile.Tile.Members {
 			if member.ID == id {
-				return member, true, nil
+				return member, true
 			}
 		}
 	}
-	return ports.OfferDocument{}, false, nil
+	return ports.OfferDocument{}, false
 }
 
 // Search — выдача рабочего поколения: только предложения в выдаче.

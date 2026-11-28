@@ -157,18 +157,26 @@ func (q *Queries) Search(ctx context.Context, query ports.OfferQuery) (OfferList
 
 // Offer — карточка предложения; скрытое предложение не отдаётся.
 func (q *Queries) Offer(ctx context.Context, offerID ids.OfferID) (OfferCard, error) {
-	doc, found, err := q.index.Get(ctx, offerID.String())
+	doc, err := visibleOffer(ctx, q.index, offerID)
 	if err != nil {
 		return OfferCard{}, err
-	}
-	if !found || !doc.Visible {
-		return OfferCard{}, catalog.ErrOfferNotFound
 	}
 
 	return OfferCard{
 		Offer:            doc,
 		AttributeDetails: q.display.Load().attributes(doc),
 	}, nil
+}
+
+func visibleOffer(ctx context.Context, index ports.OfferReader, offerID ids.OfferID) (ports.OfferDocument, error) {
+	doc, found, err := index.Get(ctx, offerID.String())
+	if err != nil {
+		return ports.OfferDocument{}, err
+	}
+	if !found || !doc.Visible {
+		return ports.OfferDocument{}, catalog.ErrOfferNotFound
+	}
+	return doc, nil
 }
 
 func normalize(query ports.OfferQuery) (ports.OfferQuery, error) {

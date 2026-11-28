@@ -278,8 +278,10 @@ func (s *server) buildCatalogQueries(deps serviceDependencies, app *services) {
 	cfg := s.cfg
 	uow, now, identities := deps.uow, deps.clock, deps.identities
 	resyncing := deps.resyncing
-	features := postgres.NewCatalogFeatures(s.store.pools.Class(ports.DatabaseRead))
+	readPool := s.store.pools.Class(ports.DatabaseRead)
+	features := postgres.NewCatalogFeatures(readPool)
 	queries := appcatalog.NewQueries(uow, s.store.index, resyncing, features, features, now)
+	app.alternatives = appcatalog.NewAlternativeQueries(s.store.index, postgres.NewOfferAlternatives(readPool))
 	promotions := apppromotion.NewService(uow, now, identities, s.store.index, apppromotion.Config{
 		Catalog:         queries,
 		Limiter:         redis.NewLimiter(s.cache, keyPrefix),

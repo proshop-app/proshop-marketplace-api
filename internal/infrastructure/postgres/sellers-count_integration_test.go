@@ -63,10 +63,16 @@ func TestSellersCountsProjection(t *testing.T) {
 			if _, err := hiddenPool.Exec(ctx, query); err != nil {
 				t.Fatal(err)
 			}
-			sellers := postgres.NewSellersCounts(postgres.Single(hiddenPool))
+			readPool := postgres.Single(hiddenPool)
+			sellers := postgres.NewSellersCounts(readPool)
 			counts, err := sellers.CountSellers(ctx, []string{"model", "other"})
 			if err != nil || counts["model"] != 1 || counts["other"] != 1 {
 				t.Fatal(counts, err)
+			}
+			alternatives := postgres.NewOfferAlternatives(readPool)
+			selection, err := alternatives.SelectAlternatives(ctx, "model", "t1")
+			if err != nil || selection.Total != 0 || len(selection.IDs) != 0 || selection.Truncated {
+				t.Fatal(selection, err)
 			}
 		})
 	}
