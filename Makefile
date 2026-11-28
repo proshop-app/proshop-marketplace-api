@@ -7,15 +7,15 @@ export GOTOOLCHAIN := local
 
 GOLANGCI_LINT_VERSION := v2.3.1
 AIR_VERSION           := v1.61.7
+DEADCODE_VERSION      := v0.33.0
 
 GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 AIR           := go run github.com/air-verse/air@$(AIR_VERSION)
+DEADCODE      := go run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION)
 
 # Окружение разработки указывает на docker-compose.yml. В кластере те же
 # переменные задаёт выкат; любую можно переопределить: make dev HTTP_ADDR=:9000
 DATABASE_URL        ?= postgres://marketplace:marketplace@localhost:25432/marketplace?sslmode=disable
-OPENSEARCH_URLS     ?= http://localhost:29200
-OPENSEARCH_REPLICAS ?= 0
 KAFKA_BROKERS       ?= localhost:29094
 KAFKA_TOPIC_PREFIX  ?=
 OPERATOR_TOKEN      ?= local-operator-token-0123456789abcdef
@@ -30,7 +30,7 @@ SEARCH_URL ?= http://localhost:5002
 SEARCH_MARKETPLACE_TOKEN ?= local-marketplace-search-token-0123456789
 export PROMOTION_EVENTS_PER_MINUTE PROMOTION_TICK_INTERVAL
 export PROMOTION_TIMEZONE PROMOTION_SEARCH_RELEVANCE_DEPTH SERVER_API_TOKEN
-export DATABASE_URL OPENSEARCH_URLS OPENSEARCH_REPLICAS KAFKA_BROKERS KAFKA_TOPIC_PREFIX OPERATOR_TOKEN HTTP_ADDR
+export DATABASE_URL KAFKA_BROKERS KAFKA_TOPIC_PREFIX OPERATOR_TOKEN HTTP_ADDR
 export REDIS_URL PLATFORM_API_URL SERVICE_TOKEN_MARKETPLACE SMSRU_MODE SEARCH_URL SEARCH_MARKETPLACE_TOKEN
 
 IMAGE ?= proshop-marketplace:dev
@@ -38,7 +38,7 @@ TAXONOMY_IMAGE ?= proshop-marketplace-taxonomy:dev
 UNO_REFERENCE_DATA_DIR ?= ../uno-reference-data
 TAXONOMY_BUNDLE ?=
 
-.PHONY: dev infra-up infra-down migrate reindex test test-integration lint build image
+.PHONY: dev infra-up infra-down migrate reindex test test-integration lint deadcode build image
 .PHONY: taxonomy-artifact taxonomy-check taxonomy-apply taxonomy-rollback taxonomy-image
 
 ## dev: инфраструктура, миграции, словари, таксономия и сервис с перезапуском при правках
@@ -76,8 +76,15 @@ test-integration: taxonomy-artifact infra-up
 		go test -race -count=1 -timeout 30m -tags integration ./internal/infrastructure/...
 
 ## lint: golangci-lint с depguard по слоям
-lint: taxonomy-artifact
+lint: deadcode
 	$(GOLANGCI_LINT) run ./...
+
+## deadcode: недостижимые функции в fake, портах и хранилищах сессий
+deadcode: taxonomy-artifact
+	@result="$$( $(DEADCODE) -test -tags integration \
+		-filter '/internal/(application/(fake|ports)|domain/(buyer|operator)|infrastructure/redis)$$' ./... )" \
+		|| exit $$?; \
+	if [[ -n "$$result" ]]; then printf '%s\n' "$$result"; exit 1; fi
 
 ## build: бинарники сервиса, миграций и загрузчика таксономии в bin/
 build: taxonomy-artifact

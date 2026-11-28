@@ -9,6 +9,7 @@ import (
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
@@ -101,7 +102,7 @@ func TestLoginByCall(t *testing.T) {
 	if _, err := e.auth.Authenticate(ctx, result.Session.Token); err != nil {
 		t.Fatalf("JWT после выхода действует до exp: %v", err)
 	}
-	if _, err := e.auth.Refresh(ctx, result.Session.Key); !errors.Is(err, buyer.ErrSessionNotFound) {
+	if _, err := e.auth.Refresh(ctx, result.Session.Key); !errors.Is(err, identity.ErrUnauthorized) {
 		t.Fatalf("после выхода refresh закрыт: %v", err)
 	}
 	if me, err := e.auth.Me(ctx, second.Session.Buyer.ID); err != nil || me.Phone != "79251234567" {
@@ -143,7 +144,7 @@ func TestLoginLimitsAndErrors(t *testing.T) {
 		t.Fatalf("шлюз отказал: %v", err)
 	}
 
-	if _, err := e.auth.Authenticate(ctx, ""); !errors.Is(err, buyer.ErrSessionNotFound) {
+	if _, err := e.auth.Authenticate(ctx, ""); !errors.Is(err, identity.ErrUnauthorized) {
 		t.Fatalf("без токена: %v", err)
 	}
 }

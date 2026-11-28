@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
@@ -120,7 +120,7 @@ func (c *Client) Open(ctx context.Context, id string) (ports.HubTokens, error) {
 
 	redirect := "https://backend.identity.invalid/" + c.config.ClientID
 	if code.Code == "" || code.Issuer != c.issuer || code.ClientID != c.config.ClientID || code.Redirect != redirect {
-		return ports.HubTokens{}, buyer.ErrSessionNotFound
+		return ports.HubTokens{}, identity.ErrUnauthorized
 	}
 
 	form := url.Values{
@@ -140,13 +140,13 @@ func (c *Client) Open(ctx context.Context, id string) (ports.HubTokens, error) {
 		return ports.HubTokens{}, err
 	}
 
-	identity, err := c.verify(ctx, response.ID, false, false)
+	idClaims, err := c.verify(ctx, response.ID, false, false)
 	if err != nil {
 		return ports.HubTokens{}, err
 	}
-	if identity.Nonce != nonce || identity.Subject != claims.Subject ||
-		identity.AccessHash != accessHash(response.Access) {
-		return ports.HubTokens{}, buyer.ErrSessionNotFound
+	if idClaims.Nonce != nonce || idClaims.Subject != claims.Subject ||
+		idClaims.AccessHash != accessHash(response.Access) {
+		return ports.HubTokens{}, identity.ErrUnauthorized
 	}
 
 	return ports.HubTokens{
@@ -172,7 +172,7 @@ func (c *Client) Refresh(ctx context.Context, token, subject string) (ports.HubT
 		return ports.HubTokens{}, err
 	}
 	if claims.Subject != subject {
-		return ports.HubTokens{}, buyer.ErrSessionNotFound
+		return ports.HubTokens{}, identity.ErrUnauthorized
 	}
 
 	return ports.HubTokens{
@@ -208,7 +208,7 @@ func (c *Client) exchange(ctx context.Context, form url.Values) (tokenResponse, 
 	}
 
 	if response.Access == "" || response.Refresh == "" || !strings.EqualFold(response.Type, "Bearer") {
-		return tokenResponse{}, buyer.ErrSessionNotFound
+		return tokenResponse{}, identity.ErrUnauthorized
 	}
 
 	return response, nil
@@ -239,7 +239,7 @@ func (c *Client) request(
 
 	if response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnauthorized ||
 		response.StatusCode == http.StatusForbidden {
-		return buyer.ErrSessionNotFound
+		return identity.ErrUnauthorized
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return ErrUnavailable

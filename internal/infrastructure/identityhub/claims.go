@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/pkg/safego"
 )
 
@@ -77,19 +77,19 @@ func (c *Client) Claims(ctx context.Context, token string, allowExpired bool) (p
 func (c *Client) verify(ctx context.Context, token string, allowExpired, accessOnly bool) (jwtClaims, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 || len(token) > 16384 {
-		return jwtClaims{}, buyer.ErrSessionNotFound
+		return jwtClaims{}, identity.ErrUnauthorized
 	}
 
 	var header jwtHeader
 	if !decode(parts[0], &header) || header.Algorithm != "ES256" || header.KeyID == "" || len(header.Critical) > 0 {
-		return jwtClaims{}, buyer.ErrSessionNotFound
+		return jwtClaims{}, identity.ErrUnauthorized
 	}
 
 	// Сначала разбираем формат, чтобы мусор не инициировал JWKS-запрос.
 	var claims jwtClaims
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if !decode(parts[1], &claims) || err != nil || len(signature) != 64 {
-		return jwtClaims{}, buyer.ErrSessionNotFound
+		return jwtClaims{}, identity.ErrUnauthorized
 	}
 
 	key, err := c.key(ctx, header.KeyID)
@@ -101,7 +101,7 @@ func (c *Client) verify(ctx context.Context, token string, allowExpired, accessO
 	first := new(big.Int).SetBytes(signature[:32])
 	second := new(big.Int).SetBytes(signature[32:])
 	if !ecdsa.Verify(key, hash[:], first, second) {
-		return jwtClaims{}, buyer.ErrSessionNotFound
+		return jwtClaims{}, identity.ErrUnauthorized
 	}
 
 	now := c.now().Unix()
@@ -109,11 +109,11 @@ func (c *Client) verify(ctx context.Context, token string, allowExpired, accessO
 		claims.Realm != c.config.Realm || claims.Tenant != "" || !hasAudience(claims.Audience, c.config.ClientID) ||
 		claims.Issued <= 0 || claims.Issued > now || claims.NotBefore > now || claims.Expires <= claims.Issued ||
 		(accessOnly && claims.JTI == "") {
-		return jwtClaims{}, buyer.ErrSessionNotFound
+		return jwtClaims{}, identity.ErrUnauthorized
 	}
 
 	if claims.Expires <= now && !allowExpired {
-		return jwtClaims{}, buyer.ErrAccessExpired
+		return jwtClaims{}, identity.ErrAccessExpired
 	}
 
 	return claims, nil
@@ -169,7 +169,7 @@ func (c *Client) key(ctx context.Context, kid string) (publicKey, error) {
 	} else if unavailable {
 		return nil, ErrUnavailable
 	}
-	return nil, buyer.ErrSessionNotFound
+	return nil, identity.ErrUnauthorized
 }
 
 // finishRefresh закрывает общее обновление ключей при любом итоге, в том числе при

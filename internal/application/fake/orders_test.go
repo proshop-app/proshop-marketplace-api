@@ -11,6 +11,11 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
+type observedOrderClock struct {
+	*fake.Clock
+	onRead func()
+}
+
 func TestOrderIdempotencyComparesRequestBody(t *testing.T) {
 	platform := fake.NewPlatform()
 	request := ports.CreateOrderRequest{
@@ -95,4 +100,30 @@ func TestFakeOrderTimesUseMilliseconds(t *testing.T) {
 	if err != nil || !held.PaymentHeldUntil.Equal(clock.Now().Add(5*time.Minute).Truncate(time.Millisecond)) {
 		t.Fatal(held, err)
 	}
+}
+
+func TestCreateOrderUsesRecordedItems(t *testing.T) {
+	platform := fake.NewPlatform()
+	items := []ports.OrderItem{{ProductID: "p1", Quantity: 1, Price: money.FromKopecks(100)}}
+	platform.OrderClock = observedOrderClock{
+		Clock: fake.NewClock(platform.OrderNow),
+		onRead: func() {
+			items[0].Quantity = 2
+		},
+	}
+
+	order, err := platform.CreateOrder(context.Background(), "t1", ports.CreateOrderRequest{
+		PaymentDueAt:       platform.OrderNow.Add(10 * time.Minute),
+		ExternalCheckoutID: "checkout:t1",
+		GroupID:            "t1",
+		Items:              items,
+	})
+	if err != nil || order.Total.Kopecks() != 100 {
+		t.Fatalf("сумма должна считаться по сохранённым позициям: %v, %v", order.Total, err)
+	}
+}
+
+func (c observedOrderClock) Now() time.Time {
+	c.onRead()
+	return c.Clock.Now()
 }

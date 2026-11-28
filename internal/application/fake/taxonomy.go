@@ -4,10 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
-	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
 type taxonomies struct{ d *data }
@@ -55,24 +52,4 @@ func (s *Store) SeedTaxonomy(d taxonomy.Definition) {
 		data.taxonomy = cloneTaxonomy(d)
 		data.taxonomyVersions[d.Version] = cloneTaxonomy(d)
 	})
-}
-
-func (r products) Page(
-	_ context.Context,
-	tenant ids.TenantID,
-	product ids.ProductID,
-	limit int,
-) ([]*catalog.Product, error) {
-	o := offers(r)
-	keys := o.keys(func(key productKey) bool {
-		return after(key, ports.OfferKey{TenantID: tenant, ProductID: product})
-	})
-	out := []*catalog.Product{}
-	for _, key := range keys {
-		if len(out) == limit {
-			break
-		}
-		out = append(out, catalog.RestoreProduct(r.d.products[key]))
-	}
-	return out, nil
 }

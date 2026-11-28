@@ -9,6 +9,28 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/event"
 )
 
+type parkedKey struct {
+	topic     string
+	partition int
+	offset    int64
+}
+
+type parked struct{ d *data }
+
+func (p parked) Park(_ context.Context, event ports.ParkedEvent) error {
+	key := parkedKey{event.Topic, event.Partition, event.Offset}
+	if _, ok := p.d.parked[key]; !ok {
+		event.Control.Status = "parked"
+		event.Control.Version = 1
+		p.d.nextParkedID++
+		event.Control.ID = p.d.nextParkedID
+		event.Control.UpdatedAt = event.ParkedAt
+		p.d.parked[key] = event
+	}
+
+	return nil
+}
+
 func (p parked) Get(_ context.Context, id int64) (ports.ParkedEvent, error) {
 	for _, value := range p.d.parked {
 		if value.Control.ID == id {
@@ -63,4 +85,19 @@ func (p parked) Decision(_ context.Context, key string, now time.Time) (ports.Ev
 func (p parked) SaveDecision(_ context.Context, key string, decision ports.EventDecision) error {
 	p.d.decisions[key] = decision
 	return nil
+}
+
+// ParkedEvents — отравленные сообщения.
+func (s *Store) ParkedEvents() []ports.ParkedEvent {
+	var events []ports.ParkedEvent
+
+	s.read(func(d *data) {
+		for _, event := range d.parked {
+			events = append(events, event)
+		}
+	})
+
+	sort.Slice(events, func(i, j int) bool { return events[i].Offset < events[j].Offset })
+
+	return events
 }

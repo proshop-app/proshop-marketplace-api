@@ -1,7 +1,6 @@
 package buyer
 
 import (
-	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
@@ -19,8 +18,6 @@ var (
 	// ErrInvalidTarget — целевая цена не может быть отрицательной.
 	ErrInvalidTarget = errs.New(errs.Invalid, "buyer.invalid_target", "цель должна быть неотрицательной")
 
-	// ErrAccessExpired — подпись и границы JWT верны, истёк только access.
-	ErrAccessExpired = identity.ErrAccessExpired
 	// ErrInvalidPhone — номер не похож на телефон.
 	ErrInvalidPhone = errs.New(errs.Invalid, "buyer.invalid_phone", "некорректный номер телефона")
 	// ErrNotFound — покупателя нет.
@@ -49,8 +46,6 @@ var (
 		"buyer.challenge_conflict",
 		"проверка изменена параллельно, повторите запрос",
 	)
-	// ErrSessionNotFound — сессии нет или она истекла.
-	ErrSessionNotFound = identity.ErrUnauthorized
 	// ErrTooManyAttempts — превышен лимит попыток входа.
 	ErrTooManyAttempts = errs.New(
 		errs.TooManyRequests,

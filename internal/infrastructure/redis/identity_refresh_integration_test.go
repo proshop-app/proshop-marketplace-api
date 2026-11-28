@@ -13,7 +13,7 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/redis"
 )
 
@@ -81,7 +81,7 @@ func TestIdentityRefreshActiveExchangeAndCAS(t *testing.T) {
 	if _, err := store.Delete(ctx, "key"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Finish(ctx, "key", "owner-two", record); !errors.Is(err, buyer.ErrSessionNotFound) {
+	if err := store.Finish(ctx, "key", "owner-two", record); !errors.Is(err, identity.ErrUnauthorized) {
 		t.Fatal("logout не должен воскреснуть после Finish", err)
 	}
 }
@@ -113,19 +113,19 @@ func TestIdentityRefreshAbandonedExchangeRequiresLogin(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if _, err := store.Claim(ctx, "key", "foreign-owner", "two"); !errors.Is(err, buyer.ErrSessionNotFound) {
+			if _, err := store.Claim(ctx, "key", "foreign-owner", "two"); !errors.Is(err, identity.ErrUnauthorized) {
 				t.Fatal(err)
 			}
 			if client.Exists(ctx, key).Val() != 1 {
 				t.Fatal("чужой аккаунт не должен изменять даже зависшую запись")
 			}
-			if _, err := store.Claim(ctx, "key", "next-owner", "one"); !errors.Is(err, buyer.ErrSessionNotFound) {
+			if _, err := store.Claim(ctx, "key", "next-owner", "one"); !errors.Is(err, identity.ErrUnauthorized) {
 				t.Fatal("зависший обмен требует входа вместо вечного busy", err)
 			}
 			if client.Exists(ctx, key).Val() != 0 {
 				t.Fatal("неопределённый refresh не должен выдаваться новому владельцу")
 			}
-			if err := store.Finish(ctx, "key", "abandoned-owner", record); !errors.Is(err, buyer.ErrSessionNotFound) {
+			if err := store.Finish(ctx, "key", "abandoned-owner", record); !errors.Is(err, identity.ErrUnauthorized) {
 				t.Fatal("поздний результат не должен восстанавливать закрытый вход", err)
 			}
 		})

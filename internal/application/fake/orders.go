@@ -32,14 +32,9 @@ func (p *Platform) CreateOrder(
 		return checkout.SellerOrder{}, &ports.OrderRefusal{Code: "ORDER_CHECKOUT_CANCELLED"}
 	}
 	request.Items = append([]ports.OrderItem(nil), request.Items...)
-	p.orderRequests[tenant] = append(p.orderRequests[tenant], request)
-	identity := request
-	identity.PaymentDueAt = time.Time{}
-	raw, _ := json.Marshal(identity)
-	if body, ok := p.orderBodies[key]; ok && body != string(raw) {
-		return checkout.SellerOrder{}, &ports.OrderRefusal{Code: "IDEMPOTENCY_CONFLICT"}
+	if err := p.recordOrderRequest(tenant, key, request); err != nil {
+		return checkout.SellerOrder{}, err
 	}
-	p.orderBodies[key] = string(raw)
 	if err := p.failing[tenant]; err != nil {
 		return checkout.SellerOrder{}, err
 	}
@@ -61,51 +56,12 @@ func (p *Platform) CreateOrder(
 		}
 		return checkout.SellerOrder{}, err
 	}
-	if request.PromoCode != "" {
-		promo, ok := p.promos[tenant]
-		if !ok || promo.PromoCode == nil || !promo.PromoCode.Valid {
-			refusal := checkout.ErrPromoInvalid
-			if promo.PromoCode != nil && promo.PromoCode.Message != nil {
-				refusal = refusal.WithMessage(*promo.PromoCode.Message)
-			}
-			p.orderRefusals[key] = refusal
-			return checkout.SellerOrder{}, refusal
-		}
+	if err := p.validateOrderPromo(tenant, key, request.PromoCode); err != nil {
+		return checkout.SellerOrder{}, err
 	}
-	total := request.DeliveryPrice
-	for _, item := range request.Items {
-		discounts := item.Discounts
-		current := p.promos[tenant]
-		if request.PromoCode == "" && current.PromoCode != nil {
-			current = ports.GroupPricing{}
-		}
-		actual := current.Discounts[item.ProductID]
-		if !sameDiscounts(discounts, actual) {
-			refused := &ports.PriceChanged{
-				Items: []checkout.PriceChange{
-					{ProductID: item.ProductID, Price: item.Price},
-				},
-			}
-			p.orderRefusals[key] = refused
-			return checkout.SellerOrder{}, refused
-		}
-		amount, err := cart.DiscountedAmount(item.Price, item.Quantity, actual)
-		if err != nil {
-			return checkout.SellerOrder{}, err
-		}
-		total, err = total.Add(amount)
-		if err != nil {
-			return checkout.SellerOrder{}, err
-		}
-		if current, ok := p.items[tenant][item.ProductID]; ok && current.Price != item.Price {
-			refused := &ports.PriceChanged{
-				Items: []checkout.PriceChange{
-					{ProductID: item.ProductID, Price: current.Price},
-				},
-			}
-			p.orderRefusals[key] = refused
-			return checkout.SellerOrder{}, refused
-		}
+	total, err := p.orderTotal(tenant, key, request)
+	if err != nil {
+		return checkout.SellerOrder{}, err
 	}
 	if err := p.validateOrderDelivery(tenant, request); err != nil {
 		p.orderRefusals[key] = err
@@ -125,6 +81,76 @@ func (p *Platform) CreateOrder(
 		p.AfterCreate()
 	}
 	return order, nil
+}
+
+func (p *Platform) recordOrderRequest(tenant ids.TenantID, key string, request ports.CreateOrderRequest) error {
+	p.orderRequests[tenant] = append(p.orderRequests[tenant], request)
+	identity := request
+	identity.PaymentDueAt = time.Time{}
+	raw, err := json.Marshal(identity)
+	if err != nil {
+		return fmt.Errorf("тело заказа для проверки повтора: %w", err)
+	}
+	if body, ok := p.orderBodies[key]; ok && body != string(raw) {
+		return &ports.OrderRefusal{Code: "IDEMPOTENCY_CONFLICT"}
+	}
+	p.orderBodies[key] = string(raw)
+	return nil
+}
+
+func (p *Platform) validateOrderPromo(tenant ids.TenantID, key, code string) error {
+	if code == "" {
+		return nil
+	}
+	promo, ok := p.promos[tenant]
+	if !ok || promo.PromoCode == nil || !promo.PromoCode.Valid {
+		refusal := checkout.ErrPromoInvalid
+		if promo.PromoCode != nil && promo.PromoCode.Message != nil {
+			refusal = refusal.WithMessage(*promo.PromoCode.Message)
+		}
+		p.orderRefusals[key] = refusal
+		return refusal
+	}
+	return nil
+}
+
+func (p *Platform) orderTotal(tenant ids.TenantID, key string, request ports.CreateOrderRequest) (money.Money, error) {
+	total := request.DeliveryPrice
+	for _, item := range request.Items {
+		discounts := item.Discounts
+		current := p.promos[tenant]
+		if request.PromoCode == "" && current.PromoCode != nil {
+			current = ports.GroupPricing{}
+		}
+		actual := current.Discounts[item.ProductID]
+		if !sameDiscounts(discounts, actual) {
+			refused := &ports.PriceChanged{
+				Items: []checkout.PriceChange{
+					{ProductID: item.ProductID, Price: item.Price},
+				},
+			}
+			p.orderRefusals[key] = refused
+			return money.Money{}, refused
+		}
+		amount, err := cart.DiscountedAmount(item.Price, item.Quantity, actual)
+		if err != nil {
+			return money.Money{}, err
+		}
+		total, err = total.Add(amount)
+		if err != nil {
+			return money.Money{}, err
+		}
+		if current, ok := p.items[tenant][item.ProductID]; ok && current.Price != item.Price {
+			refused := &ports.PriceChanged{
+				Items: []checkout.PriceChange{
+					{ProductID: item.ProductID, Price: current.Price},
+				},
+			}
+			p.orderRefusals[key] = refused
+			return money.Money{}, refused
+		}
+	}
+	return total, nil
 }
 
 // GetOrder отдаёт заданный тестом статус заказа этого магазина.

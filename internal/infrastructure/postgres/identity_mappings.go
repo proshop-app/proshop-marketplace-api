@@ -6,7 +6,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
@@ -51,12 +51,12 @@ func (s *IdentityMappings) Bind(ctx context.Context, subject string, id string) 
 			return err
 		}
 		if found != id {
-			return buyer.ErrSessionNotFound
+			return identity.ErrUnauthorized
 		}
 
 		return nil
 	})
-	if err != nil && !errors.Is(err, buyer.ErrSessionNotFound) {
+	if err != nil && !errors.Is(err, identity.ErrUnauthorized) {
 		return ErrIdentityStorage
 	}
 
@@ -72,7 +72,7 @@ func (s *IdentityMappings) Find(ctx context.Context, subject string) (string, er
 		id, err = s.find(ctx, db, subject)
 		return err
 	})
-	if err != nil && !errors.Is(err, buyer.ErrSessionNotFound) {
+	if err != nil && !errors.Is(err, identity.ErrUnauthorized) {
 		return "", ErrIdentityStorage
 	}
 
@@ -83,7 +83,7 @@ func (s *IdentityMappings) find(ctx context.Context, db *gorm.DB, subject string
 	var id string
 	err := rawSQL(ctx, db, findBuyerIdentity, s.issuer, s.client, subject).Row().Scan(&id)
 	if notFound(err) {
-		return "", buyer.ErrSessionNotFound
+		return "", identity.ErrUnauthorized
 	}
 	if err != nil {
 		return "", ErrIdentityStorage

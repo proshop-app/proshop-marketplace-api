@@ -10,7 +10,7 @@ import (
 
 	appidentity "github.com/proshop-app/proshop-marketplace/internal/application/identity"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 )
 
 const refreshWait = 8 * time.Second
@@ -113,7 +113,7 @@ func (s *IdentityRefreshes) Claim(
 			return ports.IdentityRefresh{}, ErrUnavailable
 		}
 		if status == 0 {
-			return ports.IdentityRefresh{}, buyer.ErrSessionNotFound
+			return ports.IdentityRefresh{}, identity.ErrUnauthorized
 		}
 		if status == 1 {
 			var record ports.IdentityRefresh
@@ -152,7 +152,7 @@ func (s *IdentityRefreshes) Finish(ctx context.Context, hash, owner string, reco
 		return ErrUnavailable
 	}
 	if result != 1 {
-		return buyer.ErrSessionNotFound
+		return identity.ErrUnauthorized
 	}
 
 	return nil
@@ -162,7 +162,7 @@ func (s *IdentityRefreshes) Finish(ctx context.Context, hash, owner string, reco
 func (s *IdentityRefreshes) Delete(ctx context.Context, hash string) (ports.IdentityRefresh, error) {
 	raw, err := s.client.GetDel(ctx, s.prefix+hash).Bytes()
 	if errors.Is(err, goredis.Nil) {
-		return ports.IdentityRefresh{}, buyer.ErrSessionNotFound
+		return ports.IdentityRefresh{}, identity.ErrUnauthorized
 	}
 	if err != nil {
 		return ports.IdentityRefresh{}, ErrUnavailable

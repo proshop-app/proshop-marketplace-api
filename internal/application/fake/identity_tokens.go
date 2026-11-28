@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 )
 
 // IdentityTokens — контракт выдачи для тестов сценариев, без настоящей криптографии.
@@ -63,10 +63,10 @@ func (s *IdentityTokens) Authenticate(_ context.Context, token string) (ports.Id
 
 	access, ok := s.access[token]
 	if !ok {
-		return ports.IdentityAccess{}, buyer.ErrSessionNotFound
+		return ports.IdentityAccess{}, identity.ErrUnauthorized
 	}
 	if !s.clock.Now().Before(access.AccessExpiresAt) {
-		return ports.IdentityAccess{}, buyer.ErrAccessExpired
+		return ports.IdentityAccess{}, identity.ErrAccessExpired
 	}
 
 	return ports.IdentityAccess{
@@ -82,7 +82,7 @@ func (s *IdentityTokens) Refresh(_ context.Context, key string) (ports.IdentityA
 
 	access, ok := s.keys[key]
 	if !ok || !s.clock.Now().Before(access.ExpiresAt) {
-		return ports.IdentityAccess{}, buyer.ErrSessionNotFound
+		return ports.IdentityAccess{}, identity.ErrUnauthorized
 	}
 
 	access.Token = s.generator.NewToken()
@@ -110,7 +110,7 @@ func (s *IdentityTokens) Bootstrap(ctx context.Context, token, key string) (port
 		refresh, exists := s.keys[key]
 		s.mu.Unlock()
 		if !known || !exists || prior.LocalID != refresh.LocalID {
-			return ports.IdentityAccess{}, buyer.ErrSessionNotFound
+			return ports.IdentityAccess{}, identity.ErrUnauthorized
 		}
 	}
 

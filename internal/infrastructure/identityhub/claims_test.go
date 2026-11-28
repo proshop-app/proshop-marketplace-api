@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 )
 
 type jwtFixture struct {
@@ -119,7 +119,7 @@ func TestClaimsBoundaries(t *testing.T) {
 			claims := f.validClaims()
 			claims[field] = value
 			_, err := f.client.Claims(ctx, f.sign(t, claims, "key-one"), true)
-			if !errors.Is(err, buyer.ErrSessionNotFound) {
+			if !errors.Is(err, identity.ErrUnauthorized) {
 				t.Fatalf("неверный %s принят: %v", field, err)
 			}
 		})
@@ -128,7 +128,7 @@ func TestClaimsBoundaries(t *testing.T) {
 	claims := f.validClaims()
 	claims["exp"] = time.Now().Unix() - 1
 	token := f.sign(t, claims, "key-one")
-	if _, err := f.client.Claims(ctx, token, false); !errors.Is(err, buyer.ErrAccessExpired) {
+	if _, err := f.client.Claims(ctx, token, false); !errors.Is(err, identity.ErrAccessExpired) {
 		t.Fatalf("подписанный истёкший access: %v", err)
 	}
 	if _, err := f.client.Claims(ctx, token, true); err != nil {
@@ -137,7 +137,7 @@ func TestClaimsBoundaries(t *testing.T) {
 
 	parts := strings.Split(token, ".")
 	parts[1] = base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"forged"}`))
-	if _, err := f.client.Claims(ctx, strings.Join(parts, "."), true); !errors.Is(err, buyer.ErrSessionNotFound) {
+	if _, err := f.client.Claims(ctx, strings.Join(parts, "."), true); !errors.Is(err, identity.ErrUnauthorized) {
 		t.Fatalf("поддельный JWT: %v", err)
 	}
 }
@@ -177,7 +177,7 @@ func TestKeysOutageAndUnknownKidCooldown(t *testing.T) {
 func TestMalformedJWTDoesNotReadKeys(t *testing.T) {
 	f := newJWTFixture(t)
 	for _, token := range []string{"", "opaque-old-token", "a.b.c", "e30.e30.c2ln", strings.Repeat("x", 17000)} {
-		if _, err := f.client.Claims(context.Background(), token, true); !errors.Is(err, buyer.ErrSessionNotFound) {
+		if _, err := f.client.Claims(context.Background(), token, true); !errors.Is(err, identity.ErrUnauthorized) {
 			t.Fatalf("malformed: %v", err)
 		}
 	}

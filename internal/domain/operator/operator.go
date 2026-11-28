@@ -1,10 +1,9 @@
-// Package operator — служебная учётная запись платформы и её сессия.
+// Package operator — служебная учётная запись платформы.
 package operator
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"time"
 )
 
 // Role — единственная роль с доступом к операторским операциям.
@@ -18,14 +17,6 @@ type Principal struct {
 	Role  string `json:"role"`
 }
 
-// Session — сессия с абсолютным сроком и отпечатком конфигурации доступа.
-type Session struct {
-	TokenHash      string
-	Principal      Principal
-	CredentialHash string
-	ExpiresAt      time.Time
-}
-
 // Require проверяет роль также при непосредственном вызове сценария.
 func Require(p Principal) error {
 	if p.ID == "" {
@@ -37,7 +28,7 @@ func Require(p Principal) error {
 	return nil
 }
 
-// Hash — только отпечаток секрета попадает в хранилище.
+// Hash вычисляет отпечаток для ключей входа оператора.
 func Hash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
