@@ -121,11 +121,6 @@ func (d *Draft) Track(e *Entry) *Entry {
 	return e
 }
 
-// Tracked — запись, уже взятая в изменение; иначе nil.
-func (d *Draft) Tracked(id ids.UUID) *Entry {
-	return d.entries[id]
-}
-
 // Delete отмечает удаление записи: так откат убирает запись, заведённую поставкой.
 func (d *Draft) Delete(e *Entry) {
 	d.Track(e)

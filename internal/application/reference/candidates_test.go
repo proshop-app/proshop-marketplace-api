@@ -5,13 +5,30 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
+
+type candidateWriteTrace struct {
+	ports.UnitOfWork
+	calls []string
+}
+
+type candidateWriteTx struct {
+	ports.Tx
+	trace *candidateWriteTrace
+}
+
+type candidateWriteRepository struct {
+	reference.Repository
+	trace *candidateWriteTrace
+}
 
 func candidateDefinition() taxonomy.Definition {
 	return taxonomy.Definition{
@@ -187,6 +204,83 @@ func TestCandidatesPageRollbackAndRepeatedCursor(t *testing.T) {
 	if !errors.Is(err, reference.ErrInvalid) || result.Created != 0 {
 		t.Fatal("повтор курсора не обнаружен", result, err)
 	}
+}
+
+func TestCandidatePageWriteOrder(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.store.SeedReferenceDictionary(reference.DictionaryState{
+		Code:       "a1",
+		Kind:       reference.KindOpen,
+		AliasKinds: reference.AliasKinds,
+		Limits:     reference.DefaultLimits(),
+	})
+	trace := &candidateWriteTrace{UnitOfWork: h.store}
+	h.service.uow = trace
+	scope := taxonomy.CandidateScope{Attribute: "a2", Dictionaries: []string{testDict, "a1"}}
+	if created, err := h.service.createCandidates(ctx, testDict, scope, nil); err != nil || created != 0 ||
+		len(trace.calls) != 0 {
+		t.Fatalf("пустая страница: создано %d, вызовы %v, ошибка %v", created, trace.calls, err)
+	}
+	items := []ports.AttributeValue{{Value: "Одна"}, {Value: "Другая"}}
+	created, err := h.service.createCandidates(ctx, testDict, scope, items)
+	if err != nil || created != len(items) {
+		t.Fatalf("создано %d из %d кандидатов: %v", created, len(items), err)
+	}
+	want := []string{
+		"транзакция",
+		"блокировка a1",
+		"ключи a1",
+		"блокировка " + testDict,
+		"ключи " + testDict,
+		"журнал",
+		"ключи " + testDict,
+		"сохранение записей",
+		"сохранение словаря",
+	}
+	if !slices.Equal(trace.calls, want) || len(h.events(t)) != 1 {
+		t.Fatalf("вызовы %v, ожидались %v и одна задача outbox", trace.calls, want)
+	}
+}
+
+func (trace *candidateWriteTrace) Do(ctx context.Context, run func(context.Context, ports.Tx) error) error {
+	trace.calls = append(trace.calls, "транзакция")
+	return trace.UnitOfWork.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		return run(ctx, candidateWriteTx{Tx: tx, trace: trace})
+	})
+}
+
+func (tx candidateWriteTx) Reference() reference.Repository {
+	return candidateWriteRepository{Repository: tx.Tx.Reference(), trace: tx.trace}
+}
+
+func (repo candidateWriteRepository) LockDictionary(ctx context.Context, code string) (*reference.Dictionary, error) {
+	repo.trace.calls = append(repo.trace.calls, "блокировка "+code)
+	return repo.Repository.LockDictionary(ctx, code)
+}
+
+func (repo candidateWriteRepository) KeyOwners(
+	ctx context.Context,
+	code string,
+	keys []string,
+) (map[string]ids.UUID, error) {
+	repo.trace.calls = append(repo.trace.calls, "ключи "+code)
+	return repo.Repository.KeyOwners(ctx, code, keys)
+}
+
+func (repo candidateWriteRepository) Append(ctx context.Context, change reference.Change) (int64, error) {
+	repo.trace.calls = append(repo.trace.calls, "журнал")
+	return repo.Repository.Append(ctx, change)
+}
+
+func (repo candidateWriteRepository) Save(ctx context.Context, saved, deleted []*reference.Entry) error {
+	repo.trace.calls = append(repo.trace.calls, "сохранение записей")
+	return repo.Repository.Save(ctx, saved, deleted)
+}
+
+func (repo candidateWriteRepository) SaveDictionary(ctx context.Context, dict *reference.Dictionary) error {
+	repo.trace.calls = append(repo.trace.calls, "сохранение словаря")
+	return repo.Repository.SaveDictionary(ctx, dict)
 }
 
 func TestCandidatesKnownKeyInEveryStatus(t *testing.T) {
