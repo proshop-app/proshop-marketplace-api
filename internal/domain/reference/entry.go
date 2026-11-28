@@ -1,15 +1,9 @@
-// Package reference — реестр справочных сущностей: словари, записи со
-// стабильным id, варианты написания и журнал ревизий. Бренд — первый
-// открытый словарь; код не знает о нём ничего, кроме настроек словаря.
+// Package reference описывает словари, их записи и журнал изменений.
 package reference
 
 import (
-	"bytes"
 	"encoding/json"
-	"regexp"
 	"slices"
-	"sort"
-	"strconv"
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -17,9 +11,6 @@ import (
 
 // Status — статус записи.
 type Status string
-
-// AliasKind — вид варианта написания.
-type AliasKind string
 
 // Source — откуда пришла запись или вариант.
 type Source string
@@ -37,15 +28,6 @@ const (
 	StatusRejected Status = "rejected"
 )
 
-// Виды вариантов написания.
-const (
-	AliasSpelling     AliasKind = "spelling"
-	AliasTranslit     AliasKind = "translit"
-	AliasAbbreviation AliasKind = "abbreviation"
-	AliasFormer       AliasKind = "former"
-	AliasLocale       AliasKind = "locale"
-)
-
 // Источники пополнения первого этапа.
 const (
 	SourceSeed     Source = "seed"
@@ -53,38 +35,10 @@ const (
 	SourceCatalog  Source = "catalog"
 )
 
-const (
-	maxMetadataBytes = 4096
-	maxAliasWeight   = 100
-)
-
-var (
-	localePattern = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$`)
-	// transitions — переходы статуса, доступные методу ChangeStatus; объединение — только MergeInto.
-	transitions = map[Status][]Status{
-		StatusCandidate: {StatusConfirmed, StatusRejected},
-		StatusConfirmed: {StatusDeprecated},
-	}
-)
-
-// AliasState — вариант написания записи; ключ уникален в пределах словаря.
-type AliasState struct {
-	ID     ids.UUID  `json:"id"`
-	Text   string    `json:"text"`
-	Key    string    `json:"key"`
-	Kind   AliasKind `json:"kind"`
-	Locale string    `json:"locale,omitempty"`
-	Source Source    `json:"source"`
-	Weight int16     `json:"weight"`
-}
-
-// AliasInput — новый вариант написания.
-type AliasInput struct {
-	ID     ids.UUID
-	Text   string
-	Kind   AliasKind
-	Locale string
-	Weight int16
+// transitions — переходы статуса, доступные методу ChangeStatus; объединение — только MergeInto.
+var transitions = map[Status][]Status{
+	StatusCandidate: {StatusConfirmed, StatusRejected},
+	StatusConfirmed: {StatusDeprecated},
 }
 
 // EntryState — плоский снимок записи. Поля без JSON-имени не входят в образы
@@ -184,6 +138,7 @@ func NewEntry(dict *Dictionary, input NewEntryInput, now time.Time) (*Entry, err
 
 // RestoreEntry поднимает запись из хранилища. Свободные поля приводятся к
 // каноническому виду: jsonb переставляет ключи, а образ журнала сравнивается побайтно.
+// Повреждённые метаданные сохраняются в исходном виде для диагностики потребителем.
 func RestoreEntry(state EntryState) *Entry {
 	state = cloneState(state)
 	if metadata, err := canonicalJSON(state.Metadata); err == nil {
@@ -202,28 +157,6 @@ func RevivedEntry(image EntryState, now time.Time) *Entry {
 	state.Version = 0
 	state.UpdatedAt = moment(now)
 	return &Entry{state: state}
-}
-
-// CleanMetadata проверяет свободные поля записи: объект не больше 4 КиБ;
-// metadata.directions — подсказка направлений, только массив строк, ничего не запрещает.
-func CleanMetadata(raw json.RawMessage) (json.RawMessage, error) {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return json.RawMessage("{}"), nil
-	}
-	if len(raw) > maxMetadataBytes {
-		return nil, ErrLimit.WithMessage("metadata больше 4 КиБ")
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
-		return nil, ErrInvalid.WithMessage("metadata — JSON-объект")
-	}
-	if directions, ok := fields["directions"]; ok {
-		var codes []string
-		if err := json.Unmarshal(directions, &codes); err != nil || codes == nil {
-			return nil, ErrInvalid.WithMessage("metadata.directions — массив строк")
-		}
-	}
-	return canonicalJSON(raw)
 }
 
 // State — снимок записи; варианты упорядочены по ключу.
@@ -256,28 +189,6 @@ func (e *Entry) MergedInto() ids.UUID { return e.state.MergedInto }
 // Revision — ревизия журнала, которая последней меняла запись; по ней If-Match.
 func (e *Entry) Revision() int64 { return e.state.Revision }
 
-// Metadata — свободные поля записи.
-func (e *Entry) Metadata() json.RawMessage { return slices.Clone(e.state.Metadata) }
-
-// Keys — ключи всех вариантов записи.
-func (e *Entry) Keys() []string {
-	keys := make([]string, 0, len(e.state.Aliases))
-	for _, alias := range e.state.Aliases {
-		keys = append(keys, alias.Key)
-	}
-	return keys
-}
-
-// Alias — вариант записи по ключу.
-func (e *Entry) Alias(key string) (AliasState, bool) {
-	for _, alias := range e.state.Aliases {
-		if alias.Key == key {
-			return alias, true
-		}
-	}
-	return AliasState{}, false
-}
-
 // Resolvable — точное совпадение с ключом записи считается совпадением.
 func (e *Entry) Resolvable() bool {
 	return e.state.Status == StatusCandidate || e.state.Status == StatusConfirmed
@@ -302,30 +213,6 @@ func (e *Entry) Meet(now time.Time) {
 	e.Bump(now)
 }
 
-// Rename меняет каноническое имя. Новый ключ становится вариантом записи,
-// прежний вариант остаётся: старое написание продолжает разрешаться.
-func (e *Entry) Rename(dict *Dictionary, name string, aliasID ids.UUID, now time.Time) (bool, error) {
-	if err := e.editable(); err != nil {
-		return false, err
-	}
-	clean, key, err := dict.CanonicalSpelling(name)
-	if err != nil {
-		return false, err
-	}
-	if clean == e.state.CanonicalName {
-		return false, nil
-	}
-	if _, ok := e.Alias(key); !ok {
-		spelling := AliasInput{ID: aliasID, Text: clean, Kind: AliasSpelling}
-		if _, _, err := e.AddAlias(dict, spelling, SourceOperator, now); err != nil {
-			return false, err
-		}
-	}
-	e.state.CanonicalName = clean
-	e.state.CanonicalKey = key
-	return true, nil
-}
-
 // ChangeStatus — переход статуса: кандидат подтверждается или отклоняется,
 // подтверждённая запись выводится из оборота. Повтор статуса — не изменение.
 func (e *Entry) ChangeStatus(target Status, _ time.Time) (bool, error) {
@@ -337,103 +224,6 @@ func (e *Entry) ChangeStatus(target Status, _ time.Time) (bool, error) {
 		return false, ErrTransition.WithMessage(message)
 	}
 	e.state.Status = target
-	return true, nil
-}
-
-// SetMetadata заменяет свободные поля записи целиком.
-func (e *Entry) SetMetadata(raw json.RawMessage) (bool, error) {
-	metadata, err := CleanMetadata(raw)
-	if err != nil {
-		return false, err
-	}
-	if bytes.Equal(metadata, e.state.Metadata) {
-		return false, nil
-	}
-	e.state.Metadata = metadata
-	return true, nil
-}
-
-// AddAlias добавляет вариант. Тот же ключ у этой записи — повтор, вариант не
-// меняется; занятость ключа другой записью проверяет сценарий по хранилищу.
-func (e *Entry) AddAlias(dict *Dictionary, input AliasInput, source Source, _ time.Time) (AliasState, bool, error) {
-	if err := e.editable(); err != nil {
-		return AliasState{}, false, err
-	}
-	text, key, err := dict.Spelling(input.Text)
-	if err != nil {
-		return AliasState{}, false, err
-	}
-	if existing, ok := e.Alias(key); ok {
-		return existing, false, nil
-	}
-	kind := input.Kind
-	if kind == "" {
-		kind = AliasSpelling
-	}
-	if !dict.AllowsKind(kind) {
-		return AliasState{}, false, ErrInvalid.WithMessage("словарь не принимает вариант вида " + string(kind))
-	}
-	if input.Locale != "" && !localePattern.MatchString(input.Locale) {
-		return AliasState{}, false, ErrInvalid.WithMessage("locale — код языка BCP 47")
-	}
-	if input.Weight < 0 || input.Weight > maxAliasWeight {
-		return AliasState{}, false, ErrInvalid.WithMessage("вес варианта — от 0 до 100")
-	}
-	if len(e.state.Aliases) >= dict.Limits().MaxAliases {
-		return AliasState{}, false, ErrLimit.WithMessage(
-			"у записи не больше " + strconv.Itoa(dict.Limits().MaxAliases) + " вариантов",
-		)
-	}
-	alias := AliasState{
-		ID:     input.ID,
-		Text:   text,
-		Key:    key,
-		Kind:   kind,
-		Locale: input.Locale,
-		Source: source,
-		Weight: input.Weight,
-	}
-	e.state.Aliases = sortedAliases(append(e.state.Aliases, alias))
-	return alias, true, nil
-}
-
-// RemoveAlias удаляет вариант. Вариант канонического имени удаляется только
-// переименованием: иначе запись перестала бы разрешаться своим именем.
-func (e *Entry) RemoveAlias(id ids.UUID, _ time.Time) (AliasState, error) {
-	if err := e.editable(); err != nil {
-		return AliasState{}, err
-	}
-	for i, alias := range e.state.Aliases {
-		if alias.ID != id {
-			continue
-		}
-		if alias.Key == e.state.CanonicalKey {
-			return AliasState{}, ErrCanonicalAlias
-		}
-		e.state.Aliases = slices.Delete(slices.Clone(e.state.Aliases), i, i+1)
-		return alias, nil
-	}
-	return AliasState{}, ErrAliasNotFound
-}
-
-// MergeInto объединяет запись в target: варианты переходят к выжившей записи
-// с теми же id, эта запись получает merged и навсегда разрешается в target.
-func (e *Entry) MergeInto(dict *Dictionary, target *Entry, _ time.Time) (bool, error) {
-	if e.state.Status == StatusMerged && e.state.MergedInto == target.ID() {
-		return false, nil
-	}
-	if e.ID() == target.ID() || e.state.Status != StatusConfirmed || target.state.Status != StatusConfirmed {
-		return false, ErrMergeTarget
-	}
-	if len(e.state.Aliases)+len(target.state.Aliases) > dict.Limits().MaxAliases {
-		return false, ErrLimit.WithMessage(
-			"после объединения у записи больше " + strconv.Itoa(dict.Limits().MaxAliases) + " вариантов",
-		)
-	}
-	target.state.Aliases = sortedAliases(append(target.state.Aliases, e.state.Aliases...))
-	e.state.Aliases = []AliasState{}
-	e.state.Status = StatusMerged
-	e.state.MergedInto = target.ID()
 	return true, nil
 }
 
@@ -461,61 +251,11 @@ func (e *Entry) Revert(image EntryState) bool {
 	return true
 }
 
-// SameContent сравнивает содержимое записей без версии, ревизии и времени:
-// по нему откат проверяет, что запись не менялась после откатываемой ревизии.
-func SameContent(a, b *EntryState) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	left, right := content(*a), content(*b)
-	return bytes.Equal(left, right)
-}
-
-// canonicalJSON — JSON с ключами по алфавиту и без пробелов; числа не теряют точность.
-func canonicalJSON(raw json.RawMessage) (json.RawMessage, error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, ErrInvalid.WithMessage("metadata — JSON-объект")
-	}
-	canonical, err := json.Marshal(value)
-	if err != nil {
-		return nil, ErrInvalid.WithMessage("metadata — JSON-объект")
-	}
-	return canonical, nil
-}
-
 func (e *Entry) editable() error {
 	if e.state.Status == StatusCandidate || e.state.Status == StatusConfirmed {
 		return nil
 	}
 	return ErrTransition.WithMessage("запись в статусе " + string(e.state.Status) + " не меняется")
-}
-
-func content(state EntryState) []byte {
-	state = cloneState(state)
-	state.CreatedAt = time.Time{}
-	raw, _ := json.Marshal(state)
-	return raw
-}
-
-func cloneState(state EntryState) EntryState {
-	state.Aliases = sortedAliases(slices.Clone(state.Aliases))
-	if state.Aliases == nil {
-		state.Aliases = []AliasState{}
-	}
-	if len(state.Metadata) == 0 {
-		state.Metadata = json.RawMessage("{}")
-	} else {
-		state.Metadata = slices.Clone(state.Metadata)
-	}
-	return state
-}
-
-func sortedAliases(aliases []AliasState) []AliasState {
-	sort.Slice(aliases, func(i, j int) bool { return aliases[i].Key < aliases[j].Key })
-	return aliases
 }
 
 // moment — время с точностью базы: образ из журнала и строка из базы совпадают.

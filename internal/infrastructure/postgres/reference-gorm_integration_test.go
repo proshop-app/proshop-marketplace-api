@@ -5,16 +5,21 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/random"
+	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
 const (
@@ -39,6 +44,11 @@ type referenceBatchPanicTrace struct {
 type referenceBatchPanicResult struct {
 	recovered any
 	err       error
+}
+
+type referenceBatchOrderTrace struct {
+	queries []string
+	batches [][]string
 }
 
 // Отмена приходит при активной native-пачке: database/sql одновременно пытается
@@ -305,3 +315,154 @@ func (*referenceBatchPanicTrace) TraceBatchQuery(context.Context, *pgx.Conn, pgx
 }
 
 func (*referenceBatchPanicTrace) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatchEndData) {}
+
+func TestReferenceSaveBatchOrder(t *testing.T) {
+	service, observer, _ := referenceService(t)
+	source := createReference(t, service, "Одна", reference.StatusConfirmed, "Первая")
+	target := createReference(t, service, "Другая", reference.StatusConfirmed)
+	removed := createReference(t, service, "Лишняя", reference.StatusCandidate)
+	ctx := context.Background()
+	trace := &referenceBatchOrderTrace{}
+	config := observer.Config()
+	config.ConnConfig.Tracer = trace
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+
+	err = postgres.NewUnitOfWork(pool).Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		repo := tx.Reference()
+		dict, err := repo.LockDictionary(ctx, referenceDict)
+		if err != nil {
+			return err
+		}
+		saved, deleted, err := referenceBatchMerge(ctx, repo, dict, source.Entry.ID, target.Entry.ID, removed.Entry.ID)
+		if err != nil {
+			return err
+		}
+		trace.queries = nil
+		if err := repo.Save(ctx, nil, nil); err != nil {
+			return err
+		}
+		if len(trace.queries) != 0 || len(trace.batches) != 0 {
+			t.Fatalf("пустое изменение обратилось к базе: %v %v", trace.queries, trace.batches)
+		}
+		if err := repo.Save(ctx, saved, deleted); err != nil {
+			return err
+		}
+		want := []string{
+			"DELETE FROM reference.entries",
+			"DELETE FROM reference.aliases",
+			"DELETE FROM reference.aliases",
+			"UPDATE reference.entries SET",
+			"UPDATE reference.entries SET",
+			"INSERT INTO reference.aliases",
+			"INSERT INTO reference.aliases",
+		}
+		if len(trace.queries) != 0 || len(trace.batches) != 1 || !slices.Equal(trace.batches[0], want) {
+			t.Fatalf("ожидалась одна пачка в заданном порядке: запросы %v, пачки %v", trace.queries, trace.batches)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func referenceBatchMerge(
+	ctx context.Context,
+	repo reference.Repository,
+	dict *reference.Dictionary,
+	source, target, removed ids.UUID,
+) ([]*reference.Entry, []*reference.Entry, error) {
+	entries := make(map[ids.UUID]*reference.Entry, 3)
+	for _, id := range []ids.UUID{source, target, removed} {
+		entry, err := repo.Entry(ctx, dict.Code(), id)
+		if err != nil {
+			return nil, nil, err
+		}
+		entries[id] = entry
+	}
+	now := time.Now()
+	if _, err := entries[source].MergeInto(dict, entries[target], now); err != nil {
+		return nil, nil, err
+	}
+	entries[source].Bump(now)
+	entries[target].Bump(now)
+
+	return []*reference.Entry{entries[source], entries[target]}, []*reference.Entry{entries[removed]}, nil
+}
+
+func TestReferenceSaveKeepsConflictCause(t *testing.T) {
+	service, pool, _ := referenceService(t)
+	stored := createReference(t, service, "Запись", reference.StatusCandidate)
+	gen := random.IDs{}
+	uow := postgres.NewUnitOfWork(pool)
+	for _, check := range []struct {
+		name string
+		id   ids.UUID
+		want error
+	}{
+		{name: "Запись", id: gen.NewUUID(), want: reference.ErrKeyTaken},
+		{name: "Другая", id: stored.Entry.ID, want: reference.ErrEntryChanged},
+	} {
+		err := uow.Do(context.Background(), func(ctx context.Context, tx ports.Tx) error {
+			repo := tx.Reference()
+			dict, err := repo.LockDictionary(ctx, referenceDict)
+			if err != nil {
+				return err
+			}
+			now := time.Now()
+			input := reference.NewEntryInput{
+				ID:               check.id,
+				CanonicalAliasID: gen.NewUUID(),
+				Name:             check.name,
+				Status:           reference.StatusCandidate,
+				Source:           reference.SourceOperator,
+			}
+			entry, err := reference.NewEntry(dict, input, now)
+			if err != nil {
+				return err
+			}
+			entry.Touch(stored.Revision, now)
+
+			return repo.Save(ctx, []*reference.Entry{entry}, nil)
+		})
+		var cause *pgconn.PgError
+		if !errors.Is(err, check.want) || !errors.As(err, &cause) || cause.Code != "23505" {
+			t.Fatalf("ожидался конфликт %v с причиной PostgreSQL: %v", check.want, err)
+		}
+	}
+}
+
+func (trace *referenceBatchOrderTrace) TraceQueryStart(
+	ctx context.Context,
+	_ *pgx.Conn,
+	data pgx.TraceQueryStartData,
+) context.Context {
+	trace.queries = append(trace.queries, data.SQL)
+	return ctx
+}
+
+func (*referenceBatchOrderTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func (trace *referenceBatchOrderTrace) TraceBatchStart(
+	ctx context.Context,
+	_ *pgx.Conn,
+	data pgx.TraceBatchStartData,
+) context.Context {
+	operations := make([]string, 0, data.Batch.Len())
+	for _, command := range data.Batch.QueuedQueries {
+		parts := strings.Fields(command.SQL)
+		operations = append(operations, strings.Join(parts[:min(3, len(parts))], " "))
+	}
+	trace.batches = append(trace.batches, operations)
+	return ctx
+}
+
+func (*referenceBatchOrderTrace) TraceBatchQuery(context.Context, *pgx.Conn, pgx.TraceBatchQueryData) {
+}
+
+func (*referenceBatchOrderTrace) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatchEndData) {}
