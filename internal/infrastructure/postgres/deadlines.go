@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -63,9 +64,23 @@ func verifyRoleBudget(ctx context.Context, pool *pgxpool.Pool, budget Budget) er
 // poolBudget восстанавливает сроки пула, открытого не через OpenPools: CLI и тесты.
 func poolBudget(pool *pgxpool.Pool) Budget {
 	params := pool.Config().ConnConfig.RuntimeParams
-	statement, _ := time.ParseDuration(params["statement_timeout"])
-	transaction, _ := time.ParseDuration(params["idle_in_transaction_session_timeout"])
-	return defaultBudget(Budget{Statement: statement, Transaction: transaction})
+	return defaultBudget(Budget{
+		Statement:   parsePoolTimeout(params, "statement_timeout"),
+		Transaction: parsePoolTimeout(params, "idle_in_transaction_session_timeout"),
+	})
+}
+
+func parsePoolTimeout(params map[string]string, name string) time.Duration {
+	value := params[name]
+	if value == "" {
+		return 0
+	}
+	duration, err := time.ParseDuration(value)
+	if err != nil {
+		slog.Warn("Не удалось восстановить срок пула из параметра соединения", "setting", name, "err", err)
+		return 0
+	}
+	return duration
 }
 
 func defaultBudget(budget Budget) Budget {

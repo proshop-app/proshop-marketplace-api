@@ -1,9 +1,13 @@
 package storecache_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,11 +19,13 @@ import (
 )
 
 type memoryCache struct {
-	mu      sync.Mutex
-	now     time.Time
-	values  map[string]cacheValue
-	fail    bool
-	lastTTL time.Duration
+	mu       sync.Mutex
+	now      time.Time
+	values   map[string]cacheValue
+	fail     bool
+	writeErr error
+	calls    []string
+	lastTTL  time.Duration
 }
 
 type cacheValue struct {
@@ -47,6 +53,7 @@ type sourceUOW struct{ cards *sourceCards }
 func (c *memoryCache) Get(_ context.Context, key string) ([]byte, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.calls = append(c.calls, "get")
 	if c.fail {
 		return nil, false, errors.New("Redis недоступен")
 	}
@@ -57,12 +64,48 @@ func (c *memoryCache) Get(_ context.Context, key string) ([]byte, bool, error) {
 func (c *memoryCache) Set(_ context.Context, key string, raw []byte, ttl time.Duration) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.calls = append(c.calls, "set")
 	c.lastTTL = ttl
 	if c.fail {
 		return errors.New("Redis недоступен")
 	}
+	if c.writeErr != nil {
+		return c.writeErr
+	}
 	c.values[key] = cacheValue{raw: raw, expires: c.now.Add(ttl)}
 	return nil
+}
+
+func TestStoreCardCacheIOSequence(t *testing.T) {
+	uow, source, cache := cachedFixture()
+	for range 2 {
+		if _, err := readPage(uow); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"get", "get", "set", "get"}; !slices.Equal(cache.calls, want) || source.calls.Load() != 1 {
+		t.Fatalf("Redis %v, запросов к источнику %d", cache.calls, source.calls.Load())
+	}
+}
+
+func TestStoreCardCacheWriteFailureKeepsResponseAndCause(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	uow, source, cache := cachedFixture()
+	cache.writeErr = errors.New("отказ записи Redis")
+	page, err := readPage(uow)
+	if err != nil || len(page.Items) != 1 || source.calls.Load() != 1 {
+		t.Fatalf("страница %v, запросов к источнику %d, ошибка %v", page, source.calls.Load(), err)
+	}
+	if want := []string{"get", "get", "set"}; !slices.Equal(cache.calls, want) {
+		t.Fatalf("Redis %v, ожидался порядок %v", cache.calls, want)
+	}
+	if !strings.Contains(logs.String(), cache.writeErr.Error()) {
+		t.Fatalf("в журнале потеряна причина записи: %s", &logs)
+	}
 }
 
 func (u sourceUOW) Do(ctx context.Context, fn func(context.Context, ports.Tx) error) error {
