@@ -190,8 +190,15 @@ type OfferCapacityError struct {
 // ErrOfferCapacity оставляет задачу предложения для повтора.
 var ErrOfferCapacity = errs.New(errs.Unavailable, "search.generation_capacity", "часть индекса предложений заполнена")
 
+// OfferReader читает одну карточку предложения из индекса.
+type OfferReader interface {
+	// Get — документ по идентификатору; нет — found=false.
+	Get(ctx context.Context, id string) (doc OfferDocument, found bool, err error)
+}
+
 // OfferIndex — индекс предложений.
 type OfferIndex interface {
+	OfferReader
 	SetShopVisibility(context.Context, ShopOfferVisibility) error
 	Group(context.Context, string, string) (OfferGroup, error)
 	// NeedsRebuild сообщает о незавершённой сборке или росте каталога.
@@ -201,8 +208,6 @@ type OfferIndex interface {
 	// Put пишет документы в рабочий индекс, пропуская устаревшие версии.
 	// Частичное подтверждение возвращается как OfferCapacityError.
 	Put(ctx context.Context, docs []OfferDocument) error
-	// Get — документ по идентификатору; нет — found=false.
-	Get(ctx context.Context, id string) (doc OfferDocument, found bool, err error)
 	// Search — выдача по запросу.
 	Search(ctx context.Context, query OfferQuery) (OfferPage, error)
 	// NewGeneration заводит пустое поколение индекса для перестроения.

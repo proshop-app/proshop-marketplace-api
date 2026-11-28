@@ -2641,6 +2641,7 @@ paths:
       description: >-
         Публичная цена читается из индекса. HTTP 200 для существующего видимого предложения;
         оформление проверяет цену и наличие заново.
+        sellersCount рассчитывается по ключу модели тем же способом, что в выдаче.
       operationId: getOffer
       parameters:
         - { $ref: "#/components/parameters/MoneyUnit" }
@@ -2662,6 +2663,36 @@ paths:
               schema: { $ref: "#/components/schemas/Offer" }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/catalog/offers/{offerId}/alternatives:
+    get:
+      tags: [catalog]
+      operationId: getOfferAlternatives
+      summary: Тот же товар в других магазинах
+      description: >-
+        По видимому предложению выбирает варианты с тем же ключом модели, исключая его магазин.
+        Если у предложения нет ключа модели, возвращает пустой список.
+      security: []
+      parameters:
+        - { $ref: "#/components/parameters/MoneyUnit" }
+        - { $ref: "#/components/parameters/OfferId" }
+        - name: deliveryCarrier
+          in: query
+          schema: { type: string, maxLength: 64 }
+          description: Код перевозчика; передаётся вместе с deliveryRegion.
+        - name: deliveryRegion
+          in: query
+          schema: { type: string, maxLength: 128 }
+          description: Код ISO 3166-2 RU из ПВЗ; передаётся вместе с deliveryCarrier.
+      responses:
+        "200":
+          description: Другие магазины и их варианты
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OfferAlternatives" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/auth/call:
     post:
       tags: [auth]
@@ -8188,6 +8219,61 @@ components:
         updatedAt:
           type: string
           format: date-time
+    OfferAlternatives:
+      type: object
+      required: [shops, total, truncated]
+      properties:
+        shops:
+          type: array
+          maxItems: 20
+          description: Сначала магазины с товаром в наличии, затем по minPrice и tenantId.
+          items:
+            type: object
+            required: [tenantId, seller, minPrice, inStock, offers]
+            properties:
+              tenantId: { type: string }
+              seller: { $ref: "#/components/schemas/Seller" }
+              minPrice:
+                type: number
+                multipleOf: 0.01
+                minimum: 0
+                description: Минимальная цена в рублях среди вариантов в наличии, иначе среди всех вариантов.
+              inStock: { type: boolean }
+              deliveryAvailable:
+                type: boolean
+                description: Присутствует при передаче deliveryCarrier и deliveryRegion.
+              offers:
+                type: array
+                minItems: 1
+                maxItems: 50
+                description: Сначала варианты в наличии, затем по цене и id.
+                items: { $ref: "#/components/schemas/AlternativeOffer" }
+        total:
+          type: integer
+          minimum: 0
+          description: Число подходящих магазинов без текущего, до применения потолков.
+        truncated:
+          type: boolean
+          description: Пропущены магазины или варианты из-за потолков или неполных данных индекса.
+    AlternativeOffer:
+      type: object
+      required: [id, price, basePrice, available, inStock, checkoutAvailable, axes]
+      properties:
+        id: { type: string, description: Идентификатор для ссылки на карточку предложения. }
+        price: { type: number, multipleOf: 0.01, minimum: 0, description: Цена в рублях. }
+        basePrice: { type: number, multipleOf: 0.01, minimum: 0, description: Базовая цена в рублях. }
+        available: { type: integer, minimum: 0 }
+        inStock: { type: boolean }
+        checkoutAvailable: { type: boolean }
+        image: { type: string }
+        axes:
+          type: array
+          items:
+            type: object
+            required: [code, value]
+            properties:
+              code: { type: string }
+              value: { type: string }
     OfferVariants:
       type: object
       required:

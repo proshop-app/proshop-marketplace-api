@@ -197,6 +197,7 @@ func (s *server) httpServer() *http.Server {
 		Moderation:      s.app.moderation,
 		Taxonomy:        s.app.taxonomy,
 		Catalog:         s.app.queries,
+		Alternatives:    s.app.alternatives,
 		SearchFeedback:  s.app.searchFeedback,
 		SearchBuyerKeys: s.app.searchBuyerKeys,
 		SellersCounts:   postgres.NewSellersCounts(s.store.pools.Class(ports.DatabaseRead)),

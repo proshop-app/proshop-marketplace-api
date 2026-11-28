@@ -68,6 +68,7 @@ type services struct {
 	projector         *appcatalog.Projector
 	indexer           *appcatalog.Indexer
 	queries           *appcatalog.Queries
+	alternatives      *appcatalog.AlternativeQueries
 	participants      *appparticipant.Service
 	registry          *appparticipant.Registry
 	settings          *appparticipant.Settings

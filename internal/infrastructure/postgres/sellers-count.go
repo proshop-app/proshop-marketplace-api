@@ -6,19 +6,12 @@ import (
 	"gorm.io/gorm"
 )
 
-const (
-	// Вычисляемые колонки повторяют ComposeOffer; остаток не ограничивает видимость.
-	visibleOfferSQL = `p.on_sale AND p.price IS NOT NULL
-        AND pa.enabled AND pa.delivery_valid AND t.status = 'active' AND mv.status = 'allowed'`
-	selectSellersCounts = `SELECT p.model_key, COUNT(DISTINCT p.tenant_id)
+const selectSellersCounts = `SELECT p.model_key, COUNT(DISTINCT p.tenant_id)
         FROM catalog_products p
-        JOIN participants pa ON pa.tenant_id = p.tenant_id
-        JOIN tenants t ON t.tenant_id = p.tenant_id
-        JOIN moderation_verdicts mv ON mv.tenant_id = p.tenant_id AND mv.product_id = p.product_id
+        ` + visibleOfferJoinsSQL + `
         WHERE p.model_key IS NOT NULL AND p.model_key = ANY($1::text[])
             AND ` + visibleOfferSQL + `
         GROUP BY p.model_key`
-)
 
 // SellersCounts читает актуальную видимость отдельно от запаздывающего поискового индекса.
 type SellersCounts struct {

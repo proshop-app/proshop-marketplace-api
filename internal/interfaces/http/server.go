@@ -52,6 +52,7 @@ type Deps struct {
 	Taxonomy               *apptaxonomy.Service
 	SellersCounts          ports.SellersCounts
 	Catalog                *appcatalog.Queries
+	Alternatives           *appcatalog.AlternativeQueries
 	SearchFeedback         *searchfeedback.Feedback
 	SearchBuyerKeys        *searchfeedback.BuyerKeys
 	Participants           *appparticipant.Service

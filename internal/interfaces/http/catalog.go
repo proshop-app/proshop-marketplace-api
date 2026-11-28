@@ -72,9 +72,10 @@ type offerCorrectionJSON struct {
 }
 
 type catalogHandlers struct {
-	sellers ports.SellersCounts
-	queries *appcatalog.Queries
-	search  *searchHandlers
+	alternativeQueries *appcatalog.AlternativeQueries
+	sellers            ports.SellersCounts
+	queries            *appcatalog.Queries
+	search             *searchHandlers
 }
 
 func toOfferJSON(card appcatalog.OfferCard, withDescription bool) offerJSON {
@@ -226,12 +227,16 @@ func (h *catalogHandlers) card(w http.ResponseWriter, r *http.Request) {
 }
 
 func annotateDelivery(item *offerJSON, r *http.Request) {
+	item.DeliveryAvailable = deliveryAvailability(item.Seller.Delivery, r)
+}
+
+func deliveryAvailability(delivery participant.DeliverySettings, r *http.Request) *bool {
 	carrier, region := r.URL.Query().Get("deliveryCarrier"), r.URL.Query().Get("deliveryRegion")
 	if carrier == "" {
-		return
+		return nil
 	}
-	allowed := item.Seller.Delivery.Allows(carrier, region)
-	item.DeliveryAvailable = &allowed
+	allowed := delivery.Allows(carrier, region)
+	return &allowed
 }
 
 func validateDeliveryContext(r *http.Request) error {
