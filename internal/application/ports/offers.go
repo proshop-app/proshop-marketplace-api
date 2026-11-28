@@ -122,6 +122,11 @@ const (
 // Глобальный справочник таксономии имеет собственный, больший предел.
 const MaxSearchAttributes = 256
 
+// OfferQueryPreparer применяет правила каталога к поисковому запросу.
+type OfferQueryPreparer interface {
+	PrepareQuery(context.Context, OfferQuery) (OfferQuery, error)
+}
+
 // OfferQuery — поиск по выдаче каталога.
 type OfferQuery struct {
 	FacetTaxonomyVersion int64

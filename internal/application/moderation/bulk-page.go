@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
-	"github.com/proshop-app/proshop-marketplace/internal/application/moderationstatus"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
@@ -100,8 +98,8 @@ func (s *Service) decidePage(
 		counts[state.TenantID]++
 		tasks = append(
 			tasks,
-			appcatalog.SyncOfferTask(state.TenantID, state.ProductID, now),
-			moderationstatus.OfferTask(state.TenantID, state.ProductID, now),
+			ports.SyncOfferTask(state.TenantID, state.ProductID, now),
+			ports.ModerationOfferStatusTask(state.TenantID, state.ProductID, now),
 		)
 		s.recordVerdict(tx, input.Verdict.State())
 		if s.config.Metrics != nil {
@@ -170,8 +168,8 @@ func (s *Service) applyParticipantApprovals(
 			}
 			page.tasks = append(
 				page.tasks,
-				moderationstatus.ParticipantTask(tenant, now),
-				AllowTrustedTask(tenant, "", now),
+				ports.ModerationParticipantStatusTask(tenant, now),
+				ports.AllowTrustedTask(tenant, "", now),
 			)
 		}
 	}

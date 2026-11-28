@@ -1,4 +1,4 @@
-// Package referencecatalog связывает каталог с реестром через порт бренда.
+// Package referencecatalog связывает каталог с реестром через порт словарей.
 package referencecatalog
 
 import (
@@ -7,7 +7,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/reference"
 )
 
-// Resolver адаптирует реестр брендов для вычисления ключа модели.
+// Resolver адаптирует реестр словарей для вычисления ключа модели.
 type Resolver struct {
 	service *reference.Service
 }
@@ -17,11 +17,6 @@ func New(service *reference.Service) *Resolver {
 	return &Resolver{
 		service: service,
 	}
-}
-
-// Resolve возвращает канонический идентификатор бренда.
-func (r *Resolver) Resolve(ctx context.Context, text string) (string, bool, error) {
-	return r.ResolveDictionary(ctx, "brand", text)
 }
 
 // ResolveDictionary возвращает канонический id записи указанного словаря.

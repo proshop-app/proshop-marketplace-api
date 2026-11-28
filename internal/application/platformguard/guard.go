@@ -12,12 +12,8 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-var (
-	// ErrTimeout — строгая операция не завершилась за отведённое время.
-	ErrTimeout = ports.ErrPlatformTimeout
-	// ErrUnavailable — размыкатель открыт или очередь заполнена.
-	ErrUnavailable = errs.New(errs.Unavailable, "platform.unavailable", "магазин временно недоступен, попробуйте позже")
-)
+// ErrUnavailable — размыкатель открыт или очередь заполнена.
+var ErrUnavailable = errs.New(errs.Unavailable, "platform.unavailable", "магазин временно недоступен, попробуйте позже")
 
 // Config приходит из точки сборки; окружение проверяется до создания клиента.
 type Config struct {

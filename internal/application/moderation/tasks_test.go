@@ -9,7 +9,6 @@ import (
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
-	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
@@ -24,7 +23,7 @@ func TestReevaluationTaskYieldsAndContinuesOnePage(t *testing.T) {
 	if err := e.service.AddStopPhrase(context.Background(), "Товар", moderation.Actor{}); err != nil {
 		t.Fatal(err)
 	}
-	initial := appmoderation.ReevaluateTask("t1", e.clock.Now())
+	initial := ports.ReevaluateTask("t1", e.clock.Now())
 	task := ports.Task{ID: 10000, Kind: initial.Kind, TenantID: initial.TenantID, Payload: initial.Payload}
 	if err := e.service.HandleTask(context.Background(), task); err != nil {
 		t.Fatal(err)
@@ -38,7 +37,7 @@ func TestReevaluationTaskYieldsAndContinuesOnePage(t *testing.T) {
 			ProductAfter string `json:"productAfter"`
 		}
 		decoded := json.Unmarshal(row.Payload, &payload) == nil
-		if row.Kind == appmoderation.TaskReevaluate && decoded && payload.ProductAfter != "" {
+		if row.Kind == ports.TaskReevaluate && decoded && payload.ProductAfter != "" {
 			task = ports.Task{ID: row.ID, Kind: row.Kind, TenantID: row.TenantID, Payload: row.Payload}
 			found = true
 		}
@@ -86,7 +85,7 @@ func TestReevaluationQueuesStoreCardOnlyWhenVisibilityChanges(t *testing.T) {
 			}
 		}
 	}
-	initial := claim(appcatalog.TaskSyncOffer)
+	initial := claim(ports.TaskSyncOffer)
 	for _, err := range index.HandleOfferBatch(ctx, initial) {
 		if err != nil {
 			t.Fatal(err)
@@ -101,7 +100,7 @@ func TestReevaluationQueuesStoreCardOnlyWhenVisibilityChanges(t *testing.T) {
 		if err := e.service.Reevaluate(ctx, "t1"); err != nil {
 			t.Fatal(err)
 		}
-		offers := claim(appcatalog.TaskSyncOffer)
+		offers := claim(ports.TaskSyncOffer)
 		for _, err := range index.HandleOfferBatch(ctx, offers) {
 			if err != nil {
 				t.Fatal(err)

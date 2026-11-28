@@ -275,7 +275,7 @@ func checkOrdinaryTenantContinuation(
 ) *messaging.Dispatcher {
 	t.Helper()
 	if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		return tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask("t1", clock.Now()))
+		return tx.Outbox().Enqueue(ctx, ports.SyncTenantTask("t1", clock.Now()))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -283,13 +283,13 @@ func checkOrdinaryTenantContinuation(
 		postgres.NewTaskQueue(postgres.Single(pool)),
 		clock,
 		messaging.DispatcherConfig{
-			Kinds:        []string{appcatalog.TaskSyncTenant},
-			OrderedKinds: []string{appcatalog.TaskSyncTenant},
+			Kinds:        []string{ports.TaskSyncTenant},
+			OrderedKinds: []string{ports.TaskSyncTenant},
 			Batch:        10,
 			PerTenant:    10,
 			Lease:        time.Minute,
 		},
-		map[string]messaging.Handler{appcatalog.TaskSyncTenant: replica.HandleTask},
+		map[string]messaging.Handler{ports.TaskSyncTenant: replica.HandleTask},
 	)
 	*attempts = nil
 	runTenantIndexPage(t, dispatcher, clock)
@@ -328,13 +328,13 @@ func checkVisibilityContinuations(
 		}
 	}
 	visibility := visibilityDispatcher(postgres.NewTaskQueue(postgres.Single(pool)), clock, replica)
-	if err := runVisibilityPage(ctx, visibility, appcatalog.TaskShopVisibility); err != nil {
+	if err := runVisibilityPage(ctx, visibility, ports.TaskShopVisibility); err != nil {
 		t.Fatal(err)
 	}
 	// Двадцать плиток обрабатываются двумя задачами по десять.
 	*attempts = nil
 	for range 2 {
-		outcomes, _, _, err := visibility.RunWork(ctx, []string{appcatalog.TaskShopVisibilitySweep})
+		outcomes, _, _, err := visibility.RunWork(ctx, []string{ports.TaskShopVisibilitySweep})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -3,68 +3,14 @@ package catalog
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-// Виды задач видимости регистрируются в разных полосах outbox.
-const (
-	TaskShopVisibility      = ports.TaskShopVisibility
-	TaskShopVisibilitySweep = ports.TaskShopVisibilitySweep
-)
-
-type shopVisibilityPage struct {
-	After    string `json:"after,omitempty"`
-	Revision int64  `json:"revision,omitempty"`
-}
-
-// ScheduleShopVisibility меняет справочник и планирует публикацию новой видимости.
-func ScheduleShopVisibility(
-	ctx context.Context,
-	tx ports.Tx,
-	tenant ids.TenantID,
-	source ports.ShopVisibilitySource,
-	available bool,
-	now time.Time,
-) (bool, error) {
-	changed, err := tx.StoreCards().SetOfferVisibility(ctx, tenant, source, available)
-	if err != nil || !changed {
-		return changed, err
-	}
-	if available {
-		return true, tx.Outbox().Enqueue(ctx, shopVisibilityTask(tenant, shopVisibilityPage{}, now))
-	}
-	return true, tx.Outbox().Enqueue(ctx, ports.NewTask{
-		Kind:     TaskShopVisibility,
-		TenantID: tenant,
-		DedupKey: TaskShopVisibility + ":" + string(tenant),
-		Payload:  []byte("{}"),
-		At:       now,
-	})
-}
-
-func shopVisibilityTask(tenant ids.TenantID, page shopVisibilityPage, at time.Time) ports.NewTask {
-	payload, _ := json.Marshal(page)
-	key := TaskShopVisibilitySweep + ":" + string(tenant)
-	if page.Revision != 0 {
-		// Продолжение не вытесняет новый полный обход после смены ревизии.
-		key = fmt.Sprintf("%s:%d:%s", key, page.Revision, page.After)
-	}
-	return ports.NewTask{
-		Kind:     TaskShopVisibilitySweep,
-		TenantID: tenant,
-		DedupKey: key,
-		Payload:  payload,
-		At:       at,
-	}
-}
-
 // PublishShopVisibility сообщает о скрытии до постановки фоновой уборки.
 func (i *Indexer) PublishShopVisibility(ctx context.Context, task ports.Task) error {
-	if task.Kind != TaskShopVisibility {
+	if task.Kind != ports.TaskShopVisibility {
 		return ErrInvalidTask
 	}
 	change, err := i.shopVisibility(ctx, task.TenantID)
@@ -74,7 +20,7 @@ func (i *Indexer) PublishShopVisibility(ctx context.Context, task ports.Task) er
 	if err := i.index.SetShopVisibility(ctx, change); err != nil {
 		return err
 	}
-	return i.enqueueShopVisibility(ctx, task.TenantID, shopVisibilityPage{Revision: change.Revision})
+	return i.enqueueShopVisibility(ctx, task.TenantID, ports.ShopVisibilityPage{Revision: change.Revision})
 }
 
 func (i *Indexer) shopVisibility(ctx context.Context, tenant ids.TenantID) (ports.ShopOfferVisibility, error) {
@@ -89,8 +35,8 @@ func (i *Indexer) shopVisibility(ctx context.Context, tenant ids.TenantID) (port
 
 // SweepShopVisibility подтверждает страницу и сохраняет продолжение в outbox.
 func (i *Indexer) SweepShopVisibility(ctx context.Context, task ports.Task) error {
-	var page shopVisibilityPage
-	if task.Kind != TaskShopVisibilitySweep {
+	var page ports.ShopVisibilityPage
+	if task.Kind != ports.TaskShopVisibilitySweep {
 		return ErrInvalidTask
 	}
 	if err := json.Unmarshal(task.Payload, &page); err != nil {
@@ -112,7 +58,7 @@ func (i *Indexer) SweepShopVisibility(ctx context.Context, task ports.Task) erro
 	}
 	i.observeIndexSkips(ctx, "tenant", "", skipped)
 	if hasMore {
-		return i.enqueueShopVisibility(ctx, task.TenantID, shopVisibilityPage{
+		return i.enqueueShopVisibility(ctx, task.TenantID, ports.ShopVisibilityPage{
 			After:    states[len(states)-1].Key.Key,
 			Revision: change.Revision,
 		})
@@ -130,7 +76,7 @@ func (i *Indexer) SweepShopVisibility(ctx context.Context, task ports.Task) erro
 func (i *Indexer) loadShopVisibilityPage(
 	ctx context.Context,
 	tenant ids.TenantID,
-	page shopVisibilityPage,
+	page ports.ShopVisibilityPage,
 ) (ports.ShopOfferVisibility, []ports.TileState, error) {
 	var change ports.ShopOfferVisibility
 	var states []ports.TileState
@@ -162,9 +108,9 @@ func (i *Indexer) loadShopVisibilityPage(
 	return change, states, err
 }
 
-func (i *Indexer) enqueueShopVisibility(ctx context.Context, tenant ids.TenantID, page shopVisibilityPage) error {
+func (i *Indexer) enqueueShopVisibility(ctx context.Context, tenant ids.TenantID, page ports.ShopVisibilityPage) error {
 	return i.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		return tx.Outbox().Enqueue(ctx, shopVisibilityTask(tenant, page, i.clock.Now()))
+		return tx.Outbox().Enqueue(ctx, ports.ShopVisibilitySweepTask(tenant, page, i.clock.Now()))
 	})
 }
 

@@ -6,19 +6,20 @@ import (
 	"errors"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/application/offerview"
+	"github.com/proshop-app/proshop-marketplace/internal/application/pricing"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
-	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
 // allTenants выбирает все группы при перепроверке корзины.
 const allTenants ids.TenantID = ""
 
-// ErrSellerUnreachable — магазин не ответил на перепроверку.
-var ErrSellerUnreachable = errs.New(errs.Unavailable, "cart.seller_unreachable", "магазин не ответил, попробуйте позже")
+// ErrSellerUnreachable сохраняет проверку сценария добавления из соседнего задания.
+var ErrSellerUnreachable = pricing.ErrSellerUnreachable
 
 // cartChange — одно изменение корзины: чья, какой магазин перепроверить, какое предложение принято,
 // удаление ли это, что прочитать в транзакции корзины и как изменить агрегат.
@@ -198,7 +199,7 @@ func (s *Service) applyChange(
 	if request.removing && !changed && !reset {
 		return c.State(), nil
 	}
-	results, err := PriceGroups(ctx, s.platform, groupsOf(c, request.tenant))
+	results, err := pricing.PriceGroups(ctx, s.platform, groupsOf(c, request.tenant))
 	// Удаление должно работать и при отказе магазина; оставшиеся скидки уже сброшены агрегатом.
 	if err != nil && !request.removing {
 		return cart.State{}, err
@@ -323,7 +324,7 @@ func (s *Service) offer(ctx context.Context, tx ports.Tx, offerID ids.OfferID) (
 	if err != nil {
 		return cart.Offer{}, err
 	}
-	offer, ok := appcatalog.BuyerOffer(state)
+	offer, ok := offerview.BuyerOffer(state)
 	if !ok || !offer.Visible {
 		return cart.Offer{ID: offerID}, cart.ErrOfferUnavailable
 	}

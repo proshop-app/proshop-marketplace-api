@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/proshop-app/proshop-marketplace/internal/application/moderationstatus"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -96,9 +95,9 @@ func (p *Projector) applyProduct(ctx context.Context, tx ports.Tx, snapshot cata
 	state := product.State()
 	tasks := make([]ports.NewTask, 0, 2)
 	if !reused {
-		tasks = append(tasks, moderationstatus.OfferTask(state.TenantID, state.ProductID, now))
+		tasks = append(tasks, ports.ModerationOfferStatusTask(state.TenantID, state.ProductID, now))
 	}
-	tasks = append(tasks, SyncOfferTask(state.TenantID, state.ProductID, now))
+	tasks = append(tasks, ports.SyncOfferTask(state.TenantID, state.ProductID, now))
 	if previous != nil && productTileKey(*previous) != productTileKey(state) {
 		tasks = append(tasks, syncFormerTileTask(state.TenantID, productTileKey(*previous), now))
 	}
@@ -155,6 +154,6 @@ func (p *Projector) applySignals(
 			return err
 		}
 
-		return tx.Outbox().Enqueue(ctx, SyncOfferTask(tenantID, productID, now))
+		return tx.Outbox().Enqueue(ctx, ports.SyncOfferTask(tenantID, productID, now))
 	})
 }

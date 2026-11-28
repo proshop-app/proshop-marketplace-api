@@ -12,7 +12,7 @@ const revalidationBatch = 50
 
 // Service атомарно публикует схему и задания; товары перепроверяются фоновыми страницами.
 type Service struct {
-	evaluator ports.ModerationEvaluator
+	evaluator ports.RevalidationEvaluator
 	uow       ports.UnitOfWork
 	clock     ports.Clock
 }
@@ -23,7 +23,7 @@ type LoadOptions struct {
 }
 
 // NewService собирает сценарии поверх транзакций и часов.
-func NewService(uow ports.UnitOfWork, clock ports.Clock, evaluator ports.ModerationEvaluator) *Service {
+func NewService(uow ports.UnitOfWork, clock ports.Clock, evaluator ports.RevalidationEvaluator) *Service {
 	return &Service{uow: uow, clock: clock, evaluator: evaluator}
 }
 

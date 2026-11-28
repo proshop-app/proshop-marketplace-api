@@ -180,14 +180,6 @@ type StoreCardCache interface {
 }
 
 const (
-	// TaskSyncOffer — актуализация одного предложения в индексе.
-	TaskSyncOffer = "catalog.offer.sync"
-	// TaskSyncTenant переписывает все плитки магазина.
-	TaskSyncTenant = "catalog.tenant.sync"
-	// TaskShopVisibility передаёт сигнал скрытия до обхода плиток.
-	TaskShopVisibility = "catalog.shop.visibility"
-	// TaskShopVisibilitySweep обновляет плитки после смены видимости.
-	TaskShopVisibilitySweep = "catalog.shop.visibility.sweep"
 	// TaskStoreCard — пересчёт готовой сводки, склеенный по магазину.
 	TaskStoreCard = "participant.store-card.refresh"
 )

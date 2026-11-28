@@ -18,7 +18,6 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/application/searchfeedback"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/searchapi"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -71,7 +70,7 @@ func TestOutboxSearchOutageAcrossThreeReplicas(t *testing.T) {
 				}
 			}
 			now := clock.Now()
-			add(appcatalog.SyncOfferTask("t1", "p1", now), appcatalog.SyncOfferTask("t1", "p2", now))
+			add(ports.SyncOfferTask("t1", "p1", now), ports.SyncOfferTask("t1", "p2", now))
 			failed := runSearchOutagePass(ctx, t, replicas[0])
 			if len(failed) != 2 || probes.Load() != 1 {
 				t.Fatalf("две задачи должны дать одну проверку доступности: %v, проб %d", failed, probes.Load())
@@ -82,8 +81,8 @@ func TestOutboxSearchOutageAcrossThreeReplicas(t *testing.T) {
 				}
 			}
 			for i, task := range []ports.NewTask{
-				appcatalog.SyncOfferTask("t2", "p1", now),
-				appcatalog.SyncTenantTask("t3", now),
+				ports.SyncOfferTask("t2", "p1", now),
+				ports.SyncTenantTask("t3", now),
 			} {
 				add(task, ports.NewTask{
 					Kind:     "settings",
@@ -208,22 +207,22 @@ func newSearchOutageReplica(
 		clock,
 		messaging.DispatcherConfig{Batch: 4, PerTenant: 4},
 		map[string]messaging.Handler{
-			appcatalog.TaskSyncTenant:   indexer.HandleTask,
-			searchfeedback.TaskPurchase: func(context.Context, ports.Task) error { return nil },
-			ports.TaskPurgeTenant:       func(context.Context, ports.Task) error { return nil },
-			"settings":                  func(context.Context, ports.Task) error { return nil },
+			ports.TaskSyncTenant:     indexer.HandleTask,
+			ports.TaskSearchPurchase: func(context.Context, ports.Task) error { return nil },
+			ports.TaskPurgeTenant:    func(context.Context, ports.Task) error { return nil },
+			"settings":               func(context.Context, ports.Task) error { return nil },
 		},
 	)
-	dispatcher.RegisterBatch(appcatalog.TaskSyncOffer, indexer.HandleOfferBatch)
+	dispatcher.RegisterBatch(ports.TaskSyncOffer, indexer.HandleOfferBatch)
 	return messaging.NewIndependentLane(
 		dispatcher,
 		ports.TaskLaneGate{
 			Key: "offer-index",
 			Kinds: []string{
-				appcatalog.TaskSyncOffer,
-				appcatalog.TaskSyncTenant,
+				ports.TaskSyncOffer,
+				ports.TaskSyncTenant,
 				ports.TaskPurgeTenant,
-				searchfeedback.TaskPurchase,
+				ports.TaskSearchPurchase,
 			},
 		},
 		searchOutagePause,

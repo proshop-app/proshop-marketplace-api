@@ -63,7 +63,7 @@ func TestStatusEvents(t *testing.T) {
 	publisher := &fake.Publisher{}
 	service := moderationstatus.NewService(e.store, e.clock, publisher, "p1.offer", "p1.participant")
 	e.project(t, "p1", 1)
-	task := statusTask(t, e, moderationstatus.TaskOffer)
+	task := statusTask(t, e, ports.TaskModerationOfferStatus)
 	if err := service.HandleTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestStatusEvents(t *testing.T) {
 	if _, err := e.service.Allow(ctx, cmd); err != nil {
 		t.Fatal(err)
 	}
-	task = statusTask(t, e, moderationstatus.TaskOffer)
+	task = statusTask(t, e, ports.TaskModerationOfferStatus)
 	if err := service.HandleTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestStatusEvents(t *testing.T) {
 	if err := e.service.PutReason(ctx, moderation.ReasonCode{Code: "r1", Text: "Изменено"}); err != nil {
 		t.Fatal(err)
 	}
-	task = statusTask(t, e, moderationstatus.TaskParticipant)
+	task = statusTask(t, e, ports.TaskModerationParticipantStatus)
 	if err := service.HandleTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestStatusTasksCoalesceAndSkipDeleted(t *testing.T) {
 	service := moderationstatus.NewService(e.store, e.clock, publisher, "offer", "participant")
 	e.project(t, "p1", 1)
 	e.project(t, "p1", 2)
-	task := statusTask(t, e, moderationstatus.TaskOffer)
+	task := statusTask(t, e, ports.TaskModerationOfferStatus)
 	if err := service.HandleTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestParticipantStatusLatestDecisionAndRollback(t *testing.T) {
 	if _, err := members.Disable(ctx, "t1", decision); err != nil {
 		t.Fatal(err)
 	}
-	task := statusTask(t, e, moderationstatus.TaskParticipant)
+	task := statusTask(t, e, ports.TaskModerationParticipantStatus)
 	if err := service.HandleTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestParticipantStatusLatestDecisionAndRollback(t *testing.T) {
 	if _, err := members.Enable(ctx, "t1", decision); err != nil {
 		t.Fatal(err)
 	}
-	task = statusTask(t, e, moderationstatus.TaskParticipant)
+	task = statusTask(t, e, ports.TaskModerationParticipantStatus)
 	if err := service.HandleTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}

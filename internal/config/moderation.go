@@ -19,3 +19,11 @@ func LoadModeration(env func(string) (string, bool)) (Moderation, error) {
 	}
 	return result, r.err()
 }
+
+func (r *reader) moderation() Moderation {
+	return Moderation{
+		MetricsInterval: r.duration("MODERATION_METRICS_INTERVAL", time.Minute),
+		ProbationOffers: r.positive("MODERATION_PROBATION_OFFERS", 50),
+		RequireImage:    r.boolean("MODERATION_REQUIRE_IMAGE", true),
+	}
+}

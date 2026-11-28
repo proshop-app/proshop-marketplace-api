@@ -75,7 +75,7 @@ func openProjectionRecovery(
 	if err != nil {
 		return nil, nil, err
 	}
-	wake, closeWake := redis.CommandWorkSignal(cfg.Redis.URL, slog.Default())
+	wake, closeWake := redis.CommandWorkSignal(cfg.Redis.URL, slog.Default(), random.IDs{})
 	service := appmoderation.NewService(
 		postgres.NewUnitOfWork(pool).WithWorkSignal(wake),
 		clock.System{},

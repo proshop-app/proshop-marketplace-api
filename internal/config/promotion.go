@@ -8,7 +8,7 @@ import (
 
 // Promotion хранит настройки календаря и учёта маячков.
 type Promotion struct {
-	Timezone             string
+	Location             *time.Location
 	SearchRelevanceDepth int
 	ServerAPIToken       string
 	EventsPerMinute      int
@@ -17,14 +17,17 @@ type Promotion struct {
 
 func (r *reader) promotion() Promotion {
 	p := Promotion{
-		EventsPerMinute:      r.positive("PROMOTION_EVENTS_PER_MINUTE", 120),
-		TickInterval:         r.duration("PROMOTION_TICK_INTERVAL", 15*time.Minute),
-		Timezone:             r.required("PROMOTION_TIMEZONE"),
-		SearchRelevanceDepth: r.positive("PROMOTION_SEARCH_RELEVANCE_DEPTH", 100),
-		ServerAPIToken:       r.str("SERVER_API_TOKEN", ""),
+		EventsPerMinute: r.positive("PROMOTION_EVENTS_PER_MINUTE", 120),
+		TickInterval:    r.duration("PROMOTION_TICK_INTERVAL", 15*time.Minute),
 	}
-	if _, err := time.LoadLocation(p.Timezone); err != nil || p.Timezone == "" || p.Timezone == "Local" {
+	timezone := r.required("PROMOTION_TIMEZONE")
+	p.SearchRelevanceDepth = r.positive("PROMOTION_SEARCH_RELEVANCE_DEPTH", 100)
+	p.ServerAPIToken = r.str("SERVER_API_TOKEN", "")
+	location, err := time.LoadLocation(timezone)
+	if err != nil || timezone == "" || timezone == "Local" {
 		r.fail("PROMOTION_TIMEZONE", "нужен явный часовой пояс IANA")
+	} else {
+		p.Location = location
 	}
 	if p.SearchRelevanceDepth < 10 || p.SearchRelevanceDepth > 100 {
 		r.fail("PROMOTION_SEARCH_RELEVANCE_DEPTH", "от 10 до 100")

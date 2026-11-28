@@ -6,7 +6,8 @@ import (
 	"errors"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/application/offerview"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
@@ -16,7 +17,7 @@ import (
 
 // Config передаёт календарь, ротацию и внешние зависимости без чтения окружения.
 type Config struct {
-	Catalog         *appcatalog.Queries
+	Catalog         ports.OfferQueryPreparer
 	Location        *time.Location
 	SearchDepth     int
 	Random          promotion.Random
@@ -74,7 +75,7 @@ func (s *Service) prepare(ctx context.Context, tx ports.Tx, input *promotion.Cam
 	if err != nil {
 		return err
 	}
-	doc, ok := appcatalog.Document(offer)
+	doc, ok := offerview.Document(offer)
 	if !ok || !doc.Listed {
 		return promotion.ErrInvalid
 	}

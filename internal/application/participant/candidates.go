@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
-	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -43,10 +41,10 @@ func createCandidate(
 	if err := recordCandidate(ctx, tx, p, identities, now); err != nil {
 		return err
 	}
-	if err := tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask(tenant.ID(), now)); err != nil {
+	if err := tx.Outbox().Enqueue(ctx, ports.SyncTenantTask(tenant.ID(), now)); err != nil {
 		return err
 	}
-	return tx.Outbox().Enqueue(ctx, appmoderation.ReevaluateTask(tenant.ID(), now))
+	return tx.Outbox().Enqueue(ctx, ports.ReevaluateTask(tenant.ID(), now))
 }
 
 func recordCandidate(

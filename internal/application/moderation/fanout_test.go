@@ -99,7 +99,7 @@ func TestStopPhraseQueuesKeysetFanout(t *testing.T) {
 	var continuation fake.OutboxRow
 	first := 0
 	for _, row := range e.store.OutboxRows() {
-		if row.Kind == appmoderation.TaskReevaluate {
+		if row.Kind == ports.TaskReevaluate {
 			first++
 		}
 		if row.Kind == appmoderation.TaskReevaluateAll && row.ID != root.ID {
@@ -115,7 +115,7 @@ func TestStopPhraseQueuesKeysetFanout(t *testing.T) {
 	}
 	members := map[ids.TenantID]int{}
 	for _, row := range e.store.OutboxRows() {
-		if row.Kind == appmoderation.TaskReevaluate {
+		if row.Kind == ports.TaskReevaluate {
 			members[row.TenantID]++
 		}
 	}

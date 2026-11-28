@@ -92,7 +92,7 @@ func TestQueueDeadlineUsesOperationBudgetWithoutCallingServer(t *testing.T) {
 		clock.Advance(min(budget, c.cfg.StrictTimeout))
 		err := <-done
 		cancel()
-		if !errors.Is(err, ErrTimeout) || !errors.Is(err, context.DeadlineExceeded) {
+		if !errors.Is(err, ports.ErrPlatformTimeout) || !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatal(err)
 		}
 	}

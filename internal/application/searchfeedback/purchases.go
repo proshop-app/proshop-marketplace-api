@@ -9,10 +9,8 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
-// Контракт задачи и бюджет одной попытки доставки покупки.
+// Срок доставки покупки и бюджет одной попытки.
 const (
-	TaskPurchase        = "search.purchase"
-	PurchaseVersion     = 1
 	purchaseLifetime    = 2 * time.Hour
 	PurchaseCallTimeout = time.Second
 )
@@ -36,7 +34,7 @@ func (p *Purchases) Deliver(ctx context.Context, task ports.Task) error {
 	if err := json.Unmarshal(task.Payload, &purchase); err != nil {
 		return errInvalidPurchase.Wrap(err)
 	}
-	if purchase.Version != PurchaseVersion || purchase.EventID == "" || purchase.BuyerKey == "" ||
+	if purchase.Version != ports.SearchPurchaseVersion || purchase.EventID == "" || purchase.BuyerKey == "" ||
 		purchase.PaidObservedAt.IsZero() || purchase.OrderCreatedAt.IsZero() || len(purchase.OfferIDs) == 0 {
 		return errInvalidPurchase
 	}

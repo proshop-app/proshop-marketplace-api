@@ -20,9 +20,6 @@ var ErrInvalidTask = errs.New(errs.Invalid, "messaging.invalid_task", "неко�
 // ErrUnknownTask — для вида задачи нет обработчика.
 var ErrUnknownTask = errs.New(errs.Invalid, "messaging.unknown_task", "нет обработчика задачи")
 
-// MaxBackoff — наибольшая пауза перед повтором задачи.
-const MaxBackoff = 10 * time.Minute
-
 // DefaultMaxAttempts ограничивает только ошибки без установленной причины.
 const DefaultMaxAttempts = 10
 
@@ -324,7 +321,7 @@ func (d *Dispatcher) executeGroup(
 				outcome.Err = failures[n]
 			}
 		}
-		resolution := Resolution(task, outcome.Err, finished, d.config.MaxAttempts)
+		resolution := ports.ResolveTask(task, outcome.Err, finished, d.config.MaxAttempts)
 		outcome.FailureReason = resolution.FailureReason
 		results = append(results, outcome)
 		resolutions = append(resolutions, resolution)
@@ -398,59 +395,9 @@ func (d *Dispatcher) run(ctx context.Context, task ports.Task) error {
 	return handler(ctx, task)
 }
 
-// Backoff — пауза перед повтором: 1, 2, 4… секунд, не больше MaxBackoff.
+// Backoff сохраняет алгоритм повтора для фоновых циклов.
 func Backoff(attempts int) time.Duration {
-	if attempts < 1 {
-		attempts = 1
-	}
-	if attempts > 16 {
-		return MaxBackoff
-	}
-
-	delay := time.Second << (attempts - 1)
-	if delay > MaxBackoff {
-		return MaxBackoff
-	}
-
-	return delay
-}
-
-// FailureReason отделяет постоянный отказ и исчерпание попыток от повторяемого сбоя.
-func FailureReason(err error, unknownFailures, maxAttempts int) string {
-	if err == nil || errs.RetryKindOf(err) == errs.RetryTransient {
-		return ""
-	}
-	if errs.RetryKindOf(err) == errs.RetryPermanent {
-		typed, _ := errs.As(err)
-		return typed.Key()
-	}
-	if unknownFailures >= maxAttempts {
-		return "attempts_exhausted"
-	}
-	return ""
-}
-
-// Resolution считает неизвестные сбои отдельно от токена аренды и сетевых повторов.
-func Resolution(task ports.Task, err error, at time.Time, maxAttempts int) ports.TaskResolution {
-	result := ports.TaskResolution{
-		ID:              task.ID,
-		Attempts:        task.Attempts,
-		UnknownFailures: task.UnknownFailures,
-		At:              at,
-	}
-	if err == nil {
-		return result
-	}
-	if errs.RetryKindOf(err) == errs.RetryUnknown {
-		result.UnknownFailures++
-	}
-	result.Error = err.Error()
-	result.FailureReason = FailureReason(err, result.UnknownFailures, maxAttempts)
-	if result.FailureReason == "" {
-		next := at.Add(Backoff(task.Attempts))
-		result.NextAt = &next
-	}
-	return result
+	return ports.TaskBackoff(attempts)
 }
 
 // Failures читает карантин по курсору без COUNT и обхода живой очереди.

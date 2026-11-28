@@ -107,7 +107,7 @@ func TestReviewedProjectionStatusKeepsHistoricalApproval(t *testing.T) {
 	applyReviewedProjection(t, e, reviewedProjectionSnapshot(e, 2))
 	publisher := &fake.Publisher{}
 	statuses := moderationstatus.NewService(e.store, e.clock, publisher, "offer", "participant")
-	if err := statuses.HandleTask(context.Background(), statusTask(t, e, moderationstatus.TaskOffer)); err != nil {
+	if err := statuses.HandleTask(context.Background(), statusTask(t, e, ports.TaskModerationOfferStatus)); err != nil {
 		t.Fatal(err)
 	}
 	var event moderationstatus.OfferEvent

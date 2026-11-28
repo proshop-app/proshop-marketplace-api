@@ -7,6 +7,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/offerview"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -103,7 +105,7 @@ func (q *Queries) Recommend(ctx context.Context, request RecommendationRequest) 
 		if err != nil {
 			return result, err
 		}
-		doc, ok := Document(state)
+		doc, ok := offerview.Document(state)
 		if !ok || !doc.Visible {
 			return result, catalog.ErrOfferNotFound
 		}
@@ -144,7 +146,7 @@ func appendRecommendations(
 	otherTenant ids.TenantID,
 ) {
 	for _, state := range states {
-		doc, ok := Document(state)
+		doc, ok := offerview.Document(state)
 		if !ok || !doc.Visible {
 			continue
 		}

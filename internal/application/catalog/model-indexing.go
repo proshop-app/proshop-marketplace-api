@@ -69,7 +69,7 @@ func (i *Indexer) saveModelKeys(ctx context.Context, products []*catalog.Product
 		tasks := make([]ports.NewTask, 0, len(keys))
 		for _, key := range keys {
 			saved[key] = true
-			tasks = append(tasks, SyncOfferTask(key.Tenant, key.Product, i.clock.Now()))
+			tasks = append(tasks, ports.SyncOfferTask(key.Tenant, key.Product, i.clock.Now()))
 		}
 		return tx.Outbox().EnqueueBatch(ctx, tasks)
 	})

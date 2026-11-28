@@ -2,6 +2,31 @@ package config
 
 import "time"
 
+// Platform — внутренний API сервера установки.
+type Platform struct {
+	URL                   string
+	Token                 string
+	Timeout               time.Duration
+	ReadTimeout           time.Duration
+	CacheTTL              time.Duration
+	StaleTTL              time.Duration
+	CacheSize             int
+	MaxConcurrent         int
+	TenantMaxConcurrent   int
+	CheckoutMaxConcurrent int
+	ReadMaxConcurrent     int
+	QueueSize             int
+	TenantQueueSize       int
+	TenantStateSize       int
+	TenantIdleTTL         time.Duration
+	FailureThreshold      int
+	FailureWindow         time.Duration
+	FailureMinCalls       int
+	FailurePercent        int
+	OpenInterval          time.Duration
+	LogInterval           time.Duration
+}
+
 func (r *reader) platform() Platform {
 	total := r.positive("PLATFORM_MAX_CONCURRENT", 128)
 	// Стартовые пулы равны; пересчёт по числу вызовов и длительностям — docs/platform-dependency.md.

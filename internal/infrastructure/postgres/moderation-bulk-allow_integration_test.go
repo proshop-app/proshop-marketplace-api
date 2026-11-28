@@ -255,7 +255,7 @@ func TestBulkApprovalAutomaticTrust(t *testing.T) {
 			}); err != nil || pending.Total < 200 {
 				t.Fatal("одобрение выполнено в запросе", pending, err)
 			}
-			task := appmoderation.AllowTrustedTask("t1", "", time.Now())
+			task := ports.AllowTrustedTask("t1", "", time.Now())
 			if err := service.HandleTask(ctx, ports.Task{
 				Kind:     task.Kind,
 				TenantID: task.TenantID,
@@ -272,7 +272,7 @@ func TestBulkApprovalAutomaticTrust(t *testing.T) {
 				page, err := tx.BulkModeration().Page(ctx, selector, 200)
 				if err == nil && len(page) > 0 {
 					// Читаем курсор продолжения из outbox, а не начинаем обход заново.
-					continuation.Kind = appmoderation.TaskAllowTrusted
+					continuation.Kind = ports.TaskAllowTrusted
 					continuation.TenantID = "t1"
 					return pool.QueryRow(ctx, bulkContinuation).Scan(&continuation.Payload)
 				}

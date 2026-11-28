@@ -61,7 +61,7 @@ func TestPurchaseDeliveryDropsExpiredAndRejectsBroken(t *testing.T) {
 	if err := purchases.Deliver(context.Background(), task); err != nil || len(sink.got) != 0 {
 		t.Fatal("просроченная покупка завершается без вызова поиска", err, sink.got)
 	}
-	broken := ports.Task{Kind: TaskPurchase, Payload: []byte(`{"version":1}`)}
+	broken := ports.Task{Kind: ports.TaskSearchPurchase, Payload: []byte(`{"version":1}`)}
 	if err := purchases.Deliver(context.Background(), broken); errs.CodeOf(err) != errs.Invalid {
 		t.Fatal("неполное событие — ошибка формы", err)
 	}
@@ -69,7 +69,7 @@ func TestPurchaseDeliveryDropsExpiredAndRejectsBroken(t *testing.T) {
 
 func purchaseEvent(paidAt time.Time) ports.SearchPurchase {
 	return ports.SearchPurchase{
-		Version:        PurchaseVersion,
+		Version:        ports.SearchPurchaseVersion,
 		EventID:        "marketplace-paid:checkout-17:t1:o1",
 		BuyerKey:       "e414f05f65a0bfe8e784db84e0678c60035d13dfa7b0e65f4a1f31f250cbb5b2",
 		OrderCreatedAt: paidAt.Add(-time.Minute),
@@ -84,5 +84,5 @@ func purchaseTask(t *testing.T, event ports.SearchPurchase) ports.Task {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ports.Task{Kind: TaskPurchase, TenantID: "t1", Payload: payload}
+	return ports.Task{Kind: ports.TaskSearchPurchase, TenantID: "t1", Payload: payload}
 }

@@ -55,7 +55,7 @@ func TestReasonDictionaryAndDecisionSnapshot(t *testing.T) {
 	}
 	publisher := &fake.Publisher{}
 	service := moderationstatus.NewService(e.store, e.clock, publisher, "offer", "participant")
-	if err := service.HandleTask(ctx, statusTask(t, e, moderationstatus.TaskOffer)); err != nil {
+	if err := service.HandleTask(ctx, statusTask(t, e, ports.TaskModerationOfferStatus)); err != nil {
 		t.Fatal(err)
 	}
 	var event moderationstatus.OfferEvent
@@ -67,7 +67,7 @@ func TestReasonDictionaryAndDecisionSnapshot(t *testing.T) {
 		t.Fatal(event)
 	}
 	e.project(t, "p1", 2)
-	if err := service.HandleTask(ctx, statusTask(t, e, moderationstatus.TaskOffer)); err != nil {
+	if err := service.HandleTask(ctx, statusTask(t, e, ports.TaskModerationOfferStatus)); err != nil {
 		t.Fatal(err)
 	}
 	event = moderationstatus.OfferEvent{}

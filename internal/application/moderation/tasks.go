@@ -11,50 +11,13 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-// TaskReevaluate отделяет переоценку политики от синхронизации индекса.
-const TaskReevaluate = "moderation.tenant.reevaluate"
-
-// TaskAllowTrusted продолжает фоновое одобрение по одной странице на аренду outbox.
-const TaskAllowTrusted = "moderation.tenant.allow_trusted"
-
 // TaskReevaluateAll раздаёт страницы участников после фиксации правки правил.
 const TaskReevaluateAll = "moderation.all.reevaluate"
 
 const batchSize = 200
 
-type taskPayload struct {
-	TenantID     ids.TenantID  `json:"tenantId"`
-	After        ids.UUID      `json:"after,omitempty"`
-	ProductAfter ids.ProductID `json:"productAfter,omitempty"`
-	Traversal    int64         `json:"traversal,omitempty"`
-}
-
 type reevaluateAllPayload struct {
 	After ids.TenantID `json:"after,omitempty"`
-}
-
-// ReevaluateTask склеивает ожидающие задачи одного участника.
-func ReevaluateTask(tenant ids.TenantID, now time.Time) ports.NewTask {
-	payload, _ := json.Marshal(taskPayload{TenantID: tenant})
-	return ports.NewTask{
-		Kind:     TaskReevaluate,
-		TenantID: tenant,
-		DedupKey: TaskReevaluate + ":" + string(tenant),
-		Payload:  payload,
-		At:       now,
-	}
-}
-
-// AllowTrustedTask не запускает переоценку дел с другими причинами.
-func AllowTrustedTask(tenant ids.TenantID, after ids.UUID, now time.Time) ports.NewTask {
-	payload, _ := json.Marshal(taskPayload{TenantID: tenant, After: after})
-	return ports.NewTask{
-		Kind:     TaskAllowTrusted,
-		TenantID: tenant,
-		DedupKey: TaskAllowTrusted + ":" + string(tenant) + ":" + string(after),
-		Payload:  payload,
-		At:       now,
-	}
 }
 
 // EnqueueAll ставит один обход, который будет читать уже зафиксированные правила.
@@ -101,7 +64,7 @@ func (s *Service) HandleReevaluateAll(ctx context.Context, task ports.Task) erro
 		now := s.clock.Now()
 		tasks := make([]ports.NewTask, 0, len(tenants))
 		for _, tenant := range tenants[:min(len(tenants), batchSize)] {
-			tasks = append(tasks, ReevaluateTask(tenant, now))
+			tasks = append(tasks, ports.ReevaluateTask(tenant, now))
 		}
 		if len(tenants) > batchSize {
 			payload.After = tenants[batchSize-1]
@@ -113,17 +76,17 @@ func (s *Service) HandleReevaluateAll(ctx context.Context, task ports.Task) erro
 
 // HandleTask проверяет совпадение участника в задаче и её полезной нагрузке.
 func (s *Service) HandleTask(ctx context.Context, task ports.Task) error {
-	var payload taskPayload
+	var payload ports.ModerationTaskPayload
 	if err := json.Unmarshal(task.Payload, &payload); err != nil {
 		return moderation.ErrInvalid.Wrap(err)
 	}
-	if (task.Kind != TaskReevaluate && task.Kind != TaskAllowTrusted) || payload.TenantID != task.TenantID {
+	if (task.Kind != ports.TaskReevaluate && task.Kind != ports.TaskAllowTrusted) || payload.TenantID != task.TenantID {
 		return moderation.ErrInvalid
 	}
 	if _, err := ids.ParseTenantID(string(payload.TenantID)); err != nil {
 		return moderation.ErrInvalid.Wrap(err)
 	}
-	if task.Kind == TaskAllowTrusted {
+	if task.Kind == ports.TaskAllowTrusted {
 		return s.allowTrustedProbation(ctx, payload.TenantID, payload.After, task.ID)
 	}
 	return s.reevaluateTaskPage(ctx, task, payload)
@@ -131,7 +94,7 @@ func (s *Service) HandleTask(ctx context.Context, task ports.Task) error {
 
 // Длинная переоценка продолжает курсор отдельной задачей, освобождая слот
 // общего диспетчера. Оценка страницы и её продолжение фиксируются вместе.
-func (s *Service) reevaluateTaskPage(ctx context.Context, task ports.Task, payload taskPayload) error {
+func (s *Service) reevaluateTaskPage(ctx context.Context, task ports.Task, payload ports.ModerationTaskPayload) error {
 	if payload.ProductAfter != "" {
 		if _, err := ids.ParseProductID(string(payload.ProductAfter)); err != nil {
 			return moderation.ErrInvalid.Wrap(err)
@@ -154,9 +117,15 @@ func (s *Service) reevaluateTaskPage(ctx context.Context, task ports.Task, paylo
 			payload.Traversal = task.ID
 		}
 		raw, _ := json.Marshal(payload)
-		key := fmt.Sprintf("%s:%s:%d:%s", TaskReevaluate, payload.TenantID, payload.Traversal, payload.ProductAfter)
+		key := fmt.Sprintf(
+			"%s:%s:%d:%s",
+			ports.TaskReevaluate,
+			payload.TenantID,
+			payload.Traversal,
+			payload.ProductAfter,
+		)
 		return tx.Outbox().Enqueue(ctx, ports.NewTask{
-			Kind:     TaskReevaluate,
+			Kind:     ports.TaskReevaluate,
 			TenantID: payload.TenantID,
 			DedupKey: key,
 			Payload:  raw,

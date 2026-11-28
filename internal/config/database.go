@@ -153,3 +153,11 @@ func (r *reader) databaseBudget(class string, statement, transaction time.Durati
 	}
 	return budget
 }
+
+// LoadDatabase читает только базу — для миграций.
+func LoadDatabase(env func(string) (string, bool)) (Database, error) {
+	r := reader{env: env}
+	db := r.database()
+
+	return db, r.err()
+}

@@ -65,7 +65,7 @@ func (i *Indexer) syncTenantTaskPage(ctx context.Context, tenant ids.TenantID) e
 			}
 		}
 		if !progress.Complete || version > progress.Target {
-			return tx.Outbox().Enqueue(ctx, SyncTenantTask(tenant, i.clock.Now()))
+			return tx.Outbox().Enqueue(ctx, ports.SyncTenantTask(tenant, i.clock.Now()))
 		}
 		return nil
 	})

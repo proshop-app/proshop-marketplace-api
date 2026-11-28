@@ -168,13 +168,13 @@ func TestFiftiethApprovalAndReevaluation(t *testing.T) {
 		}
 	}
 	p, _ := e.store.Participant("t1")
-	statusTask(t, e, moderationstatus.TaskParticipant)
+	statusTask(t, e, ports.TaskModerationParticipantStatus)
 	if p.Trust != participant.Trusted || p.ApprovedOffers != 50 {
 		t.Fatal(p)
 	}
 	queued := false
 	for _, task := range e.store.OutboxRows() {
-		if task.Kind == appmoderation.TaskAllowTrusted && task.TenantID == "t1" {
+		if task.Kind == ports.TaskAllowTrusted && task.TenantID == "t1" {
 			queued = true
 		}
 	}
@@ -189,7 +189,7 @@ func TestFiftiethApprovalAndReevaluation(t *testing.T) {
 	}
 	publisher := &fake.Publisher{}
 	status := moderationstatus.NewService(e.store, e.clock, publisher, "offer", "participant")
-	if err := status.HandleTask(ctx, statusTask(t, e, moderationstatus.TaskParticipant)); err != nil {
+	if err := status.HandleTask(ctx, statusTask(t, e, ports.TaskModerationParticipantStatus)); err != nil {
 		t.Fatal(err)
 	}
 	var event moderationstatus.ParticipantEvent
@@ -347,13 +347,13 @@ func TestOperatorCaseRejectAndNewRevision(t *testing.T) {
 	if !e.document(t).Visible {
 		t.Fatal("чистая карточка скрыта")
 	}
-	initial := statusTask(t, e, moderationstatus.TaskOffer)
+	initial := statusTask(t, e, ports.TaskModerationOfferStatus)
 	completeStatusTask(t, e, initial)
 	c, err := e.service.OpenCase(ctx, ids.OfferID{Tenant: "t1", Product: "p1"}, "Проверка", moderation.Actor{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	task := statusTask(t, e, moderationstatus.TaskOffer)
+	task := statusTask(t, e, ports.TaskModerationOfferStatus)
 	completeStatusTask(t, e, task)
 	if e.document(t).Visible || c.Source != moderation.Operator {
 		t.Fatal(c)
@@ -366,7 +366,7 @@ func TestOperatorCaseRejectAndNewRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	statusTask(t, e, moderationstatus.TaskOffer)
+	statusTask(t, e, ports.TaskModerationOfferStatus)
 	rejected := e.view(t, "p1")
 	if rejected.Verdict.Status != moderation.Rejected || len(rejected.History) != 1 {
 		t.Fatal(rejected)

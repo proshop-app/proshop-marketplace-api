@@ -20,21 +20,21 @@ func TestRetryClassificationAndUnknownBudgetAreIndependentOfLeases(t *testing.T)
 		errs.New(errs.Conflict, "test.conflict", "версия"),
 		errs.New(errs.TooManyRequests, "test.limited", "пауза"),
 	} {
-		result := messaging.Resolution(ports.Task{Attempts: 1000}, err, t0, 3)
+		result := ports.ResolveTask(ports.Task{Attempts: 1000}, err, t0, 3)
 		if result.FailureReason != "" || result.UnknownFailures != 0 || result.NextAt == nil {
 			t.Fatal("зависимость не должна исчерпывать бюджет задачи", result)
 		}
 	}
 	task := ports.Task{Attempts: 1000}
 	for attempt := 1; attempt <= 3; attempt++ {
-		result := messaging.Resolution(task, errors.New("неизвестная причина"), t0, 3)
+		result := ports.ResolveTask(task, errors.New("неизвестная причина"), t0, 3)
 		if (result.FailureReason != "") != (attempt == 3) || result.UnknownFailures != attempt {
 			t.Fatal("неизвестные сбои считаются отдельно", result)
 		}
 		task.UnknownFailures = result.UnknownFailures
 	}
 	for _, code := range []errs.Code{errs.Invalid, errs.NotFound, errs.Forbidden, errs.Unauthorized} {
-		result := messaging.Resolution(ports.Task{}, errs.New(code, "test.permanent", "отказ"), t0, 3)
+		result := ports.ResolveTask(ports.Task{}, errs.New(code, "test.permanent", "отказ"), t0, 3)
 		if result.FailureReason != "test.permanent" || result.NextAt != nil {
 			t.Fatal("постоянный отказ повторяется", result)
 		}

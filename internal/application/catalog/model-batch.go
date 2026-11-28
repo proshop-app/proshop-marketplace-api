@@ -74,29 +74,30 @@ func modelBatchRequests(states []ports.OfferState, definition taxonomy.Definitio
 	return requested
 }
 
-func (m *ModelKeys) resolveBatch(ctx context.Context, dictionary string, texts []string) map[string]string {
-	if resolver, ok := m.resolver.(ports.DictionaryBatchResolver); ok {
-		attempt, cancel := context.WithTimeout(ctx, modelResolveTimeout)
-		defer cancel()
-		result, err := resolver.ResolveDictionaryBatch(attempt, dictionary, texts)
-		if err != nil {
-			if m.observer != nil {
-				m.observer.ResolveFailed()
-			}
-			return nil
+func (m *ModelKeys) resolvePage(
+	ctx context.Context,
+	batch ports.DictionaryBatchResolver,
+	dictionary string,
+	texts []string,
+) map[string]string {
+	attempt, cancel := context.WithTimeout(ctx, modelResolveTimeout)
+	defer cancel()
+	result, err := batch.ResolveDictionaryBatch(attempt, dictionary, texts)
+	if err != nil {
+		if m.observer != nil {
+			m.observer.ResolveFailed()
 		}
-		return result
-	}
-	result := map[string]string{}
-	for _, text := range texts {
-		result[text] = m.resolve(ctx, dictionary, text)
+		return nil
 	}
 	return result
 }
 
-func (v modelBatchValues) Resolve(_ context.Context, text string) (string, bool, error) {
-	id := v["brand"][text]
-	return id, id != "", nil
+func (m *ModelKeys) resolveIndividually(ctx context.Context, dictionary string, texts []string) map[string]string {
+	result := make(map[string]string, len(texts))
+	for _, text := range texts {
+		result[text] = m.resolve(ctx, dictionary, text)
+	}
+	return result
 }
 
 func (v modelBatchValues) ResolveDictionary(_ context.Context, dictionary, text string) (string, bool, error) {

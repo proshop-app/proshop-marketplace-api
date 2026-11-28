@@ -197,7 +197,7 @@ func loseQueuedCreation(t *testing.T, client *platformguard.Client, clock *admis
 	<-clock.entered
 	releaseQuote()
 	resume()
-	if err := <-createDone; !errors.Is(err, platformguard.ErrTimeout) {
+	if err := <-createDone; !errors.Is(err, ports.ErrPlatformTimeout) {
 		t.Fatal("первый ответ должен потеряться после создания", err)
 	}
 	if err := <-quoteDone; err != nil {

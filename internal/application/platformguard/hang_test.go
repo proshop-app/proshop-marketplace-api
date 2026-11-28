@@ -28,7 +28,7 @@ func TestCallerBudgetAsDataCountsHangToTenant(t *testing.T) {
 	c := New(&hungTenant{PlatformAPI: fake.NewPlatform(), tenant: "t1", clock: clock}, cfg, clock, metrics, nil)
 	ctx := ports.WithPlatformCallBudget(context.Background(), cfg.StrictTimeout/4)
 	started := clock.Now()
-	if _, err := c.MarketplaceSettings(ctx, "t1"); !errors.Is(err, ErrTimeout) {
+	if _, err := c.MarketplaceSettings(ctx, "t1"); !errors.Is(err, ports.ErrPlatformTimeout) {
 		t.Fatal(err)
 	}
 	if took := clock.Now().Sub(started); took != cfg.StrictTimeout/4 {
@@ -95,7 +95,7 @@ func TestRepeatedStrictTimeoutsCountOnceBeforeShopBreakerOpens(t *testing.T) {
 	clock := guardTestClock()
 	c := New(upstream, cfg, clock, nil, nil)
 	for range 4 {
-		if _, err := c.MarketplaceSettings(context.Background(), "t1"); !errors.Is(err, ErrTimeout) {
+		if _, err := c.MarketplaceSettings(context.Background(), "t1"); !errors.Is(err, ports.ErrPlatformTimeout) {
 			t.Fatal(err)
 		}
 	}
@@ -217,7 +217,7 @@ func TestRejectionCarriesReopenTimeAndProbeIsSingle(t *testing.T) {
 		t.Fatal("во время пробы второй вызов не получил «не раньше»", err)
 	}
 	clock.Advance(cfg.StrictTimeout)
-	if err := <-probe; !errors.Is(err, ErrTimeout) {
+	if err := <-probe; !errors.Is(err, ports.ErrPlatformTimeout) {
 		t.Fatal("проба не дошла до магазина", err)
 	}
 }

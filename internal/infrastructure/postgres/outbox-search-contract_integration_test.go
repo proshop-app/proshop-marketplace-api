@@ -12,11 +12,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/application/searchfeedback"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/searchapi"
 )
@@ -57,7 +55,7 @@ func checkSearchContractRollout(t *testing.T, search *searchContractFixture) {
 			t.Fatal(err)
 		}
 	}
-	add(appcatalog.SyncOfferTask("t1", "p1", clock.Now()))
+	add(ports.SyncOfferTask("t1", "p1", clock.Now()))
 
 	const passes = messaging.DefaultMaxAttempts + 1
 	for attempt := 1; attempt <= passes; attempt++ {
@@ -71,7 +69,7 @@ func checkSearchContractRollout(t *testing.T, search *searchContractFixture) {
 		}
 	}
 
-	for _, kind := range []string{searchfeedback.TaskPurchase, ports.TaskPurgeTenant, "settings"} {
+	for _, kind := range []string{ports.TaskSearchPurchase, ports.TaskPurgeTenant, "settings"} {
 		add(ports.NewTask{
 			Kind:     kind,
 			TenantID: "t2",
@@ -85,7 +83,7 @@ func checkSearchContractRollout(t *testing.T, search *searchContractFixture) {
 	}
 
 	search.aligned.Store(true)
-	add(appcatalog.SyncOfferTask("t2", "p1", clock.Now()))
+	add(ports.SyncOfferTask("t2", "p1", clock.Now()))
 	got := runSearchOutagePass(ctx, t, second)
 	if len(got) != 1 || got[0].Task.TenantID != "t2" || got[0].Err != nil {
 		t.Fatalf("синхронизация второго магазина должна выполниться сразу: %v", got)
@@ -100,7 +98,7 @@ func checkSearchContractRollout(t *testing.T, search *searchContractFixture) {
 	}
 
 	search.reject.Store(true)
-	add(appcatalog.SyncOfferTask("t1", "p1", clock.Now()))
+	add(ports.SyncOfferTask("t1", "p1", clock.Now()))
 	invalid := runSearchOutagePass(ctx, t, first)
 	if len(invalid) != 1 || !errors.Is(invalid[0].Err, searchapi.ErrInvalid) {
 		t.Fatalf("настоящий 400: %v", invalid)

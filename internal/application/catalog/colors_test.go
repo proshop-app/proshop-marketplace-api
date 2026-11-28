@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/offerview"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -157,7 +159,7 @@ func TestColorRegistryPublicationDocumentAndSearch(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			doc, ok := appcatalog.Document(state)
+			doc, ok := offerview.Document(state)
 			if !ok || !doc.Listed || string(doc.Attributes["color"]) != string(raw) {
 				t.Fatalf("неверная проекция: %+v", doc)
 			}

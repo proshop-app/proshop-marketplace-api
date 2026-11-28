@@ -123,20 +123,20 @@ func newPipelineFixture(
 			Lease:     time.Minute,
 		},
 		map[string]messaging.Handler{
-			appmoderation.TaskReevaluate:       moderationService.HandleTask,
-			appmoderation.TaskReevaluateAll:    moderationService.HandleReevaluateAll,
-			appmoderation.TaskAllowTrusted:     moderationService.HandleTask,
-			appcatalog.TaskSyncOffer:           indexer.HandleTask,
-			appcatalog.TaskSyncTenant:          indexer.HandleTask,
-			appcatalog.TaskShopVisibility:      indexer.PublishShopVisibility,
-			appcatalog.TaskShopVisibilitySweep: indexer.SweepShopVisibility,
-			ports.TaskStoreCard:                participants.RefreshStoreCard,
-			moderationstatus.TaskOffer:         statuses.HandleTask,
-			moderationstatus.TaskParticipant:   statuses.HandleTask,
+			ports.TaskReevaluate:                  moderationService.HandleTask,
+			appmoderation.TaskReevaluateAll:       moderationService.HandleReevaluateAll,
+			ports.TaskAllowTrusted:                moderationService.HandleTask,
+			ports.TaskSyncOffer:                   indexer.HandleTask,
+			ports.TaskSyncTenant:                  indexer.HandleTask,
+			ports.TaskShopVisibility:              indexer.PublishShopVisibility,
+			ports.TaskShopVisibilitySweep:         indexer.SweepShopVisibility,
+			ports.TaskStoreCard:                   participants.RefreshStoreCard,
+			ports.TaskModerationOfferStatus:       statuses.HandleTask,
+			ports.TaskModerationParticipantStatus: statuses.HandleTask,
 		},
 	)
 
-	dispatcher.RegisterBatch(appcatalog.TaskSyncOffer, indexer.HandleOfferBatch)
+	dispatcher.RegisterBatch(ports.TaskSyncOffer, indexer.HandleOfferBatch)
 	if built, err := indexer.Maintain(ctx); err != nil || !built {
 		t.Fatalf("первый запуск собирает индекс: %v, %v", built, err)
 	}

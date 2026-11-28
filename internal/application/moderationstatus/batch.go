@@ -99,7 +99,7 @@ func offerTaskKeys(tasks []ports.Task, failures []error) ([]ids.OfferID, map[ids
 	keys := make([]ids.OfferID, 0, len(tasks))
 	positions := map[ids.OfferID][]int{}
 	for n, task := range tasks {
-		var p payload
+		var p ports.ModerationStatusPayload
 		err := json.Unmarshal(task.Payload, &p)
 		if err == nil {
 			_, err = ids.ParseTenantID(string(p.TenantID))
@@ -107,7 +107,7 @@ func offerTaskKeys(tasks []ports.Task, failures []error) ([]ids.OfferID, map[ids
 		if err == nil {
 			_, err = ids.ParseProductID(string(p.ProductID))
 		}
-		if err != nil || task.Kind != TaskOffer || p.TenantID != task.TenantID {
+		if err != nil || task.Kind != ports.TaskModerationOfferStatus || p.TenantID != task.TenantID {
 			failures[n] = moderation.ErrInvalid.Wrap(err)
 			continue
 		}
