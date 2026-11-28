@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
@@ -34,19 +33,13 @@ func (r *OrdersRunner) WithSchedule(schedule ports.IntervalWork) *OrdersRunner {
 // Run восстанавливает покупки сразу при старте и затем по расписанию.
 func (r *OrdersRunner) Run(ctx context.Context) error {
 	for {
-		err := r.resume(ctx)
-		if err != nil && !errors.Is(err, ports.ErrIntervalTaken) && ctx.Err() == nil {
-			r.logger.Error("восстановление покупок", slog.Any("error", err))
-		}
+		runUnderLease(ctx, optionalLease(r.schedule), r.service.Resume, nil, func(err error) {
+			if ctx.Err() == nil {
+				r.logger.Error("восстановление покупок", slog.Any("error", err))
+			}
+		})
 		if !wait(ctx, r.interval) {
 			return nil
 		}
 	}
-}
-
-func (r *OrdersRunner) resume(ctx context.Context) error {
-	if r.schedule == nil {
-		return r.service.Resume(ctx)
-	}
-	return r.schedule.Run(ctx, r.service.Resume)
 }
