@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -51,111 +52,135 @@ func (s scope) StoreCards() ports.StoreCards {
 }
 
 func (r cards) List(ctx context.Context, category string, limit, offset int) (ports.ShopPage, error) {
-	args := []any{category, limit, offset}
-	valid := func(raw []byte) bool {
-		var page ports.ShopPage
-		return json.Unmarshal(raw, &page) == nil && page.Items != nil &&
-			page.Limit == limit && page.Offset == offset && page.Total >= len(page.Items) && validCards(page.Items)
+	valid := func(page ports.ShopPage) bool {
+		return page.Items != nil && page.Limit == limit && page.Offset == offset &&
+			page.Total >= len(page.Items) && validCards(page.Items)
 	}
-	raw, err := r.read(ctx, "list", args, nil, valid, func() (any, error) {
+	source := func() (ports.ShopPage, error) {
 		return r.StoreCards.List(ctx, category, limit, offset)
-	})
-	var result ports.ShopPage
-	if err == nil {
-		err = json.Unmarshal(raw, &result)
 	}
-	return result, err
+	return readCards(ctx, r, "list", []any{category, limit, offset}, nil, valid, source, clonePage)
 }
 
 func (r cards) BatchPublic(ctx context.Context, tenants []ids.TenantID) ([]ports.ShopCard, error) {
 	if len(tenants) == 0 {
 		return []ports.ShopCard{}, nil
 	}
-	valid := func(raw []byte) bool {
-		var items []ports.ShopCard
-		return json.Unmarshal(raw, &items) == nil && items != nil && validCards(items)
+	valid := func(items []ports.ShopCard) bool {
+		return items != nil && validCards(items)
 	}
-	raw, err := r.read(ctx, "batch", tenants, tenants, valid, func() (any, error) {
+	source := func() ([]ports.ShopCard, error) {
 		return r.StoreCards.BatchPublic(ctx, tenants)
-	})
-	var result []ports.ShopCard
-	if err == nil {
-		err = json.Unmarshal(raw, &result)
 	}
-	return result, err
+	return readCards(ctx, r, "batch", tenants, tenants, valid, source, cloneCards)
 }
 
-func (r cards) read(
+func readCards[T any](
 	ctx context.Context,
+	r cards,
 	kind string,
 	args any,
 	tenants []ids.TenantID,
-	valid func([]byte) bool,
-	source func() (any, error),
-) ([]byte, error) {
+	valid func(T) bool,
+	source func() (T, error),
+	clone func(T) T,
+) (T, error) {
+	var zero T
 	version, err := r.CacheVersion(ctx, tenants...)
 	if err != nil {
-		return r.load(source)
+		slog.WarnContext(ctx, "Не удалось прочитать поколение кэша карточек", "kind", kind, "err", err)
+		value, _, err := loadCards(source)
+		return value, err
 	}
 	encoded, err := json.Marshal(args)
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
 	key := fmt.Sprintf("v3:%d:%s:%x", version, kind, sha256.Sum256(encoded))
-	if raw, hit, err := r.cached(ctx, key, valid); err != nil {
-		return r.load(source)
-	} else if hit {
-		return raw, nil
+	if value, hit, err := cachedCards(ctx, r.owner.cache, key, kind, valid); hit {
+		return value, nil
+	} else if err != nil {
+		value, _, err := loadCards(source)
+		return value, err
 	}
-	result, err, _ := r.owner.flights.Do(key, func() (any, error) {
-		if raw, hit, err := r.cached(ctx, key, valid); err != nil {
-			return r.load(source)
-		} else if hit {
-			return raw, nil
-		}
-		raw, err := r.load(source)
-		if err != nil {
-			return nil, err
-		}
-		// Старый запрос пишет только в своё поколение: следующий GET уже выберет новый ключ.
-		_ = r.owner.cache.Set(ctx, key, raw, cardCacheTTL)
-		return raw, nil
+
+	result, err, shared := r.owner.flights.Do(key, func() (any, error) {
+		return fillCardCache(ctx, r.owner.cache, key, kind, valid, source)
 	})
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return zero, ctx.Err()
 	}
 	if err != nil {
 		// Отмена первого запроса не должна отменять независимых ожидающих читателей.
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return r.load(source)
+			value, _, err := loadCards(source)
+			return value, err
 		}
-		return nil, err
+		return zero, err
 	}
-	return result.([]byte), nil
+	value := result.(T)
+	if shared {
+		// Как и при чтении из Redis, у каждого потребителя свой снимок.
+		value = clone(value)
+	}
+	return value, nil
 }
 
-func (r cards) cached(ctx context.Context, key string, valid func([]byte) bool) ([]byte, bool, error) {
-	raw, hit, err := r.owner.cache.Get(ctx, key)
-	if err != nil || !hit || !valid(raw) {
-		return nil, false, err
+func fillCardCache[T any](
+	ctx context.Context,
+	cache ports.StoreCardCache,
+	key, kind string,
+	valid func(T) bool,
+	source func() (T, error),
+) (T, error) {
+	value, hit, readErr := cachedCards(ctx, cache, key, kind, valid)
+	if hit {
+		return value, nil
 	}
-	return raw, true, nil
+	value, raw, err := loadCards(source)
+	if err != nil || readErr != nil {
+		return value, err
+	}
+	// Старый запрос пишет только в своё поколение: следующий GET уже выберет новый ключ.
+	if err := cache.Set(ctx, key, raw, cardCacheTTL); err != nil {
+		slog.WarnContext(ctx, "Не удалось записать кэш карточек", "kind", kind, "err", err)
+	}
+	return value, nil
 }
 
-func (r cards) load(source func() (any, error)) ([]byte, error) {
-	result, err := source()
+func cachedCards[T any](
+	ctx context.Context,
+	cache ports.StoreCardCache,
+	key, kind string,
+	valid func(T) bool,
+) (T, bool, error) {
+	var zero T
+	raw, hit, err := cache.Get(ctx, key)
 	if err != nil {
-		return nil, err
+		slog.WarnContext(ctx, "Не удалось прочитать кэш карточек", "kind", kind, "err", err)
+		return zero, false, err
 	}
-	return json.Marshal(result)
+	if !hit {
+		return zero, false, nil
+	}
+	value, err := decodeCards(raw, valid)
+	if err != nil {
+		slog.WarnContext(ctx, "Повреждён кэш карточек", "kind", kind, "err", err)
+		return zero, false, nil
+	}
+	return value, true, nil
 }
 
-func validCards(items []ports.ShopCard) bool {
-	for _, card := range items {
-		if card.TenantID == "" || card.Slug == "" || card.Name == "" || card.Products == nil ||
-			len(card.Products) > 3 {
-			return false
-		}
+func loadCards[T any](source func() (T, error)) (T, []byte, error) {
+	var zero T
+	value, err := source()
+	if err != nil {
+		return zero, nil, err
 	}
-	return true
+	// Ошибка кодирования остаётся ошибкой чтения и при обходе Redis.
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return zero, nil, err
+	}
+	return value, raw, nil
 }

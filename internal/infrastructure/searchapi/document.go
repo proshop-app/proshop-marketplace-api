@@ -1,9 +1,6 @@
 package searchapi
 
 import (
-	"bytes"
-	"encoding/json"
-
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
@@ -12,40 +9,11 @@ import (
 
 func toDocument(doc ports.OfferDocument) (offerDocument, error) {
 	if doc.Tile != nil {
-		tile, err := encodeTile(doc.Tile)
-		if err != nil {
-			return offerDocument{}, err
-		}
-		return offerDocument{
-			TenantID:  doc.TenantID,
-			ProductID: doc.ProductID,
-			Version:   doc.Version,
-			Visible:   len(tile.Members) > 0,
-			UpdatedAt: doc.UpdatedAt.UTC(),
-			Tile:      tile,
-		}, nil
+		return toTileDocument(doc)
 	}
-	attributes, err := encodeAttributes(doc.Attributes)
-
+	attributes, err := encodeOfferAttributes(doc)
 	if err != nil {
 		return offerDocument{}, err
-	}
-	for index := range attributes {
-		values, present := doc.AttributeFacetValues[attributes[index].Key]
-		if present {
-			if attributes[index].Type != "" {
-				return offerDocument{}, ErrInvalid.WithMessage("facetValues требуют строковую характеристику")
-			}
-			if err := taxonomy.ValidateFacetValues(values); err != nil {
-				return offerDocument{}, ErrInvalid.Wrap(err)
-			}
-			attributes[index].FacetValues = append([]string(nil), values...)
-		}
-		terms := doc.AttributeSearchTerms[attributes[index].Key]
-		if err := taxonomy.ValidateSearchTerms(terms); err != nil {
-			return offerDocument{}, ErrInvalid.Wrap(err)
-		}
-		attributes[index].SearchTerms = append([]string(nil), terms...)
 	}
 	if doc.SalesTier > 3 {
 		return offerDocument{}, ErrInvalid.WithMessage("некорректная ступень продаж")
@@ -101,9 +69,33 @@ func toDocument(doc ports.OfferDocument) (offerDocument, error) {
 	return out, nil
 }
 
+func encodeOfferAttributes(doc ports.OfferDocument) ([]attribute, error) {
+	attributes, err := encodeAttributes(doc.Attributes)
+	if err != nil {
+		return nil, err
+	}
+	for index := range attributes {
+		values, present := doc.AttributeFacetValues[attributes[index].Key]
+		if present {
+			if attributes[index].Type != "" {
+				return nil, ErrInvalid.WithMessage("facetValues требуют строковую характеристику")
+			}
+			if err := taxonomy.ValidateFacetValues(values); err != nil {
+				return nil, ErrInvalid.Wrap(err)
+			}
+			attributes[index].FacetValues = append([]string(nil), values...)
+		}
+		terms := doc.AttributeSearchTerms[attributes[index].Key]
+		if err := taxonomy.ValidateSearchTerms(terms); err != nil {
+			return nil, ErrInvalid.Wrap(err)
+		}
+		attributes[index].SearchTerms = append([]string(nil), terms...)
+	}
+	return attributes, nil
+}
+
 func fromDocument(doc offerDocument) (ports.OfferDocument, error) {
 	attributes, err := decodeAttributes(doc.Attributes)
-
 	if err != nil {
 		return ports.OfferDocument{}, err
 	}
@@ -155,40 +147,4 @@ func fromDocument(doc offerDocument) (ports.OfferDocument, error) {
 	}
 
 	return out, nil
-}
-
-func encodeTile(doc *ports.TileDocument) (*tileDocument, error) {
-	tile := &tileDocument{
-		Key:     doc.Key,
-		Members: make([]map[string]json.RawMessage, 0, len(doc.Members)),
-	}
-	for _, member := range doc.Members {
-		wire, err := toDocument(member)
-		if err != nil {
-			return nil, err
-		}
-		data, err := json.Marshal(wire)
-		if err != nil {
-			return nil, ErrInvalid.Wrap(err)
-		}
-		var values map[string]json.RawMessage
-		if err := json.Unmarshal(data, &values); err != nil {
-			return nil, ErrInvalid.Wrap(err)
-		}
-		if tile.Base == nil {
-			tile.Base = values
-			tile.Members = append(tile.Members, map[string]json.RawMessage{})
-			continue
-		}
-		for field, base := range tile.Base {
-			value, ok := values[field]
-			if !ok {
-				values[field] = json.RawMessage("null")
-			} else if bytes.Equal(value, base) {
-				delete(values, field)
-			}
-		}
-		tile.Members = append(tile.Members, values)
-	}
-	return tile, nil
 }

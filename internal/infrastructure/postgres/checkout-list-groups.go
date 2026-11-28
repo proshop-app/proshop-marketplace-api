@@ -1,0 +1,137 @@
+package postgres
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
+	"github.com/proshop-app/proshop-marketplace/pkg/ids"
+)
+
+const selectCheckoutListGroups = `
+	SELECT c.id, g.checkout_id IS NOT NULL, ` + groupColumns + `, g.next_work_at, g.work_deferred_at IS NOT NULL
+	FROM unnest($1::uuid[], $2::bigint[]) AS selected (id, version)
+	JOIN checkouts c ON c.id = selected.id AND c.version = selected.version
+	LEFT JOIN LATERAL (
+		SELECT * FROM checkout_groups WHERE checkout_id = c.id OFFSET 0
+	) g ON true
+	ORDER BY c.id, g.tenant_id`
+
+var errCheckoutGroupsMissing = errors.New("группы отсутствуют у сохранённой версии покупки")
+
+// loadedGroups — итог чтения групп страницы: неразобравшиеся покупки и сроки работы.
+type loadedGroups struct {
+	failed   map[ids.UUID][]checkout.ReadFailure
+	nextWork map[ids.UUID]time.Time
+	// deferred — у покупки есть группа с отложенной работой: её снимет сохранение.
+	deferred map[ids.UUID]bool
+}
+
+type checkoutListGroupRow struct {
+	group    groupRow
+	id       string
+	nextWork pgtype.Timestamptz
+	present  bool
+	deferred bool
+}
+
+// loadGroups дописывает группы покупкам страницы одним запросом.
+func (r *Checkouts) loadGroups(ctx context.Context, states []checkout.State) (_ loadedGroups, err error) {
+	loaded := loadedGroups{
+		failed:   map[ids.UUID][]checkout.ReadFailure{},
+		nextWork: map[ids.UUID]time.Time{},
+		deferred: map[ids.UUID]bool{},
+	}
+	if len(states) == 0 {
+		return loaded, nil
+	}
+	checkoutIDs := make([]string, len(states))
+	versions := make([]int64, len(states))
+	byID := make(map[ids.UUID]int, len(states))
+	for i, state := range states {
+		checkoutIDs[i], versions[i] = string(state.ID), state.Version
+		byID[state.ID] = i
+	}
+	rows, err := rawSQL(ctx, r.db, selectCheckoutListGroups, checkoutIDs, versions).Rows()
+	if err != nil {
+		return loadedGroups{}, fmt.Errorf("группы списка покупок: %w", err)
+	}
+	defer func() { keepRowsCloseError(&err, rows.Close()) }()
+	for rows.Next() {
+		var row checkoutListGroupRow
+		if err := row.scan(rows); err != nil {
+			return loadedGroups{}, err
+		}
+		i, found := byID[ids.UUID(row.id)]
+		if !found {
+			return loadedGroups{}, fmt.Errorf("не прочитан ключ покупки группы %q", row.id)
+		}
+		loaded.add(&row, &states[i])
+	}
+	if err := rows.Err(); err != nil {
+		return loadedGroups{}, err
+	}
+	for _, state := range states {
+		if _, found := loaded.failed[state.ID]; !found && len(state.Groups) == 0 {
+			loaded.failed[state.ID] = []checkout.ReadFailure{{
+				ID:      state.ID,
+				BuyerID: state.BuyerID,
+				Cause:   checkout.ErrConflict,
+			}}
+		}
+	}
+	return loaded, nil
+}
+
+func (row *checkoutListGroupRow) scan(rows *sql.Rows) error {
+	targets := append([]any{&row.id, &row.present}, row.group.targets()...)
+	if err := rows.Scan(append(targets, &row.nextWork, &row.deferred)...); err != nil {
+		return fmt.Errorf("строка группы покупки: %w", err)
+	}
+	return nil
+}
+
+// add связывает группу либо причину повреждения с прочитанной версией покупки.
+func (l loadedGroups) add(row *checkoutListGroupRow, state *checkout.State) {
+	if row.deferred {
+		l.deferred[state.ID] = true
+	}
+	tenant, group, err := row.decode()
+	if err != nil {
+		l.failed[state.ID] = append(l.failed[state.ID], checkout.ReadFailure{
+			ID:       state.ID,
+			BuyerID:  state.BuyerID,
+			TenantID: tenant,
+			Cause:    err,
+			Reason:   checkout.ReadGroup,
+		})
+		return
+	}
+	if row.nextWork.Valid {
+		l.noteWork(state.ID, row.nextWork.Time)
+	}
+	state.Groups = append(state.Groups, group)
+}
+
+func (row *checkoutListGroupRow) decode() (ids.TenantID, checkout.Group, error) {
+	if !row.present {
+		return "", checkout.Group{}, errCheckoutGroupsMissing
+	}
+	group, err := row.group.checkoutGroup()
+	if row.nextWork.InfinityModifier != pgtype.Finite {
+		err = errors.Join(err, errors.New("бесконечный срок работы группы"))
+	}
+	return ids.TenantID(*row.group.tenantID), group, err
+}
+
+// noteWork запоминает ближайший срок работы групп покупки.
+func (l loadedGroups) noteWork(id ids.UUID, next time.Time) {
+	if current, found := l.nextWork[id]; !found || next.Before(current) {
+		l.nextWork[id] = next
+	}
+}

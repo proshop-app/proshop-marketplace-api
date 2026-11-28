@@ -57,10 +57,6 @@ func (s *ScheduledWork) WithLock(ctx context.Context, run func(context.Context) 
 	return s.lock.WithLock(ctx, run)
 }
 
-func (s *ScheduledWork) claim(ctx context.Context) (bool, error) {
-	return claimInterval(ctx, s.source, s.name, s.interval)
-}
-
 // Release возвращает интервал после прерванного прохода.
 func (s *ScheduledWork) Release(ctx context.Context) error {
 	return s.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
@@ -69,16 +65,19 @@ func (s *ScheduledWork) Release(ctx context.Context) error {
 	})
 }
 
-// claimInterval — интервал берёт первая реплика после его истечения по часам базы. Действующий
+// claim — интервал берёт первая реплика после его истечения по часам базы. Действующий
 // интервал реплика узнаёт чтением: холостая попытка не пишет в базу.
-func claimInterval(ctx context.Context, source *connectionSource, name string, interval time.Duration) (bool, error) {
+func (s *ScheduledWork) claim(ctx context.Context) (bool, error) {
 	var claimed bool
-	err := source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+	err := s.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
 		var taken bool
-		if err := rawSQL(ctx, db, intervalTaken, name).Row().Scan(&taken); err != nil || taken {
+		if err := rawSQL(ctx, db, intervalTaken, s.name).Row().Scan(&taken); err != nil {
 			return err
 		}
-		affected, err := execSQL(ctx, db, claimScheduledWork, name, interval.Seconds())
+		if taken {
+			return nil
+		}
+		affected, err := execSQL(ctx, db, claimScheduledWork, s.name, s.interval.Seconds())
 		claimed = affected > 0
 		return err
 	})

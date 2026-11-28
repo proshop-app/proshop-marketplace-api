@@ -2,9 +2,7 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"gorm.io/gorm"
@@ -94,7 +92,7 @@ func (r *BulkModeration) Page(
 	ctx context.Context,
 	selector moderation.BulkSelector,
 	limit int,
-) ([]moderation.BulkCase, error) {
+) (_ []moderation.BulkCase, err error) {
 	where, args := bulkSelection(selector)
 	after := selector.After
 	if after == "" {
@@ -107,7 +105,7 @@ func (r *BulkModeration) Page(
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
+	defer func() { keepRowsCloseError(&err, rows.Close()) }()
 	result := []moderation.BulkCase{}
 	for rows.Next() {
 		var value moderation.BulkCase
@@ -132,7 +130,7 @@ func (r *BulkModeration) Count(ctx context.Context, selector moderation.BulkSele
 func (r *BulkModeration) Read(
 	ctx context.Context,
 	cases []ids.UUID,
-) (map[ids.UUID]ports.BulkModerationInput, error) {
+) (_ map[ids.UUID]ports.BulkModerationInput, err error) {
 	keys := uuidStrings(cases)
 	for _, query := range []string{bulkLockProducts, bulkLockVerdicts} {
 		if _, err := execSQL(ctx, r.db, query, keys); err != nil {
@@ -143,7 +141,7 @@ func (r *BulkModeration) Read(
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
+	defer func() { keepRowsCloseError(&err, rows.Close()) }()
 	result := map[ids.UUID]ports.BulkModerationInput{}
 	for rows.Next() {
 		var rawCase, rawVerdict []byte
@@ -172,7 +170,7 @@ func (r *BulkModeration) Read(
 func (r *BulkModeration) Members(
 	ctx context.Context,
 	tenants []ids.TenantID,
-) (map[ids.TenantID]*participant.Participant, error) {
+) (_ map[ids.TenantID]*participant.Participant, err error) {
 	keys := make([]string, 0, len(tenants))
 	for _, tenant := range tenants {
 		keys = append(keys, string(tenant))
@@ -181,7 +179,7 @@ func (r *BulkModeration) Members(
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
+	defer func() { keepRowsCloseError(&err, rows.Close()) }()
 	result := map[ids.TenantID]*participant.Participant{}
 	for rows.Next() {
 		value, err := scanParticipant(rows)
@@ -259,28 +257,10 @@ func (r *BulkModeration) Save(
 
 // Cached удерживает блокировку ключа до атомарного сохранения всей страницы.
 func (r *BulkModeration) Cached(ctx context.Context, key string) (ports.CachedBulkApproval, bool, error) {
-	var value ports.CachedBulkApproval
-	if _, err := execSQL(ctx, r.db, lockModerationDecision, key); err != nil {
-		return value, false, err
-	}
-	var raw []byte
-	err := rawSQL(ctx, r.db, bulkCached, key).Row().Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return value, false, nil
-	}
-	if err != nil {
-		return value, false, err
-	}
-	err = json.Unmarshal(raw, &value)
-	return value, err == nil, err
+	return readDecision[ports.CachedBulkApproval](ctx, r.db, bulkCached, key)
 }
 
 // Cache хранит результат до срока ключа; просроченный ключ отвергается до чтения отбора.
 func (r *BulkModeration) Cache(ctx context.Context, key string, value ports.CachedBulkApproval) error {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	_, err = execSQL(ctx, r.db, bulkCache, key, raw, value.ExpiresAt)
-	return err
+	return saveDecision(ctx, r.db, bulkCache, key, value, value.ExpiresAt)
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -79,15 +80,16 @@ func (u *UnitOfWork) Do(ctx context.Context, fn func(ctx context.Context, tx por
 	tx := shared.orm
 
 	defer func() {
-		if err != nil {
-			_ = tx.Rollback().Error
-		}
-	}()
-
-	defer func() {
 		if recovered := recover(); recovered != nil {
-			_ = tx.Rollback().Error
+			if rollbackErr := rollbackTransaction(tx); rollbackErr != nil {
+				slog.ErrorContext(ctx, "Не удалось откатить транзакцию после паники", "err", rollbackErr)
+			}
 			panic(recovered)
+		}
+		if err != nil {
+			if rollbackErr := rollbackTransaction(tx); rollbackErr != nil {
+				err = errors.Join(err, rollbackErr)
+			}
 		}
 	}()
 
@@ -101,7 +103,8 @@ func (u *UnitOfWork) Do(ctx context.Context, fn func(ctx context.Context, tx por
 		return err
 	}
 
-	if commitErr := tx.Commit().Error; commitErr != nil {
+	// Ошибка Commit остаётся в отдельной сессии ORM, чтобы Rollback вернул только свой результат.
+	if commitErr := tx.Session(&gorm.Session{}).Commit().Error; commitErr != nil {
 		switch {
 		case errors.Is(commitErr, pgx.ErrTxCommitRollback):
 			// сценарий проглотил ошибку запроса, и база уже прервала транзакцию
@@ -123,6 +126,13 @@ func (u *UnitOfWork) Do(ctx context.Context, fn func(ctx context.Context, tx por
 	}
 	for _, observe := range scope.afterCommit {
 		observe()
+	}
+	return nil
+}
+
+func rollbackTransaction(tx *gorm.DB) error {
+	if err := tx.Rollback().Error; err != nil && !errors.Is(err, sql.ErrTxDone) {
+		return fmt.Errorf("откат транзакции: %w", err)
 	}
 	return nil
 }
