@@ -3,7 +3,6 @@ package catalog
 import (
 	"context"
 	"slices"
-	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
@@ -130,16 +129,4 @@ func (o *batchOffers) ParticipantOffers(
 		return nil, err
 	}
 	return o.OfferStates.ParticipantOffers(ctx, after, limit)
-}
-
-func (o *batchOffers) ChangedSince(
-	ctx context.Context,
-	since time.Time,
-	after ports.OfferKey,
-	limit int,
-) ([]ports.OfferState, error) {
-	if err := o.writes.flush(ctx); err != nil {
-		return nil, err
-	}
-	return o.OfferStates.ChangedSince(ctx, since, after, limit)
 }

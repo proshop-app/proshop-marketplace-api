@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
@@ -36,6 +38,17 @@ var w3PipelineIntegrationDelivery = participant.DeliverySettings{
 	Carriers: []string{"cdek", "yandex"},
 }
 
+type pipelineFixture struct {
+	registry     *appparticipant.Registry
+	participants *appparticipant.Service
+	platform     *fake.Platform
+	settings     *appparticipant.Settings
+	queries      *appcatalog.Queries
+	projector    *appcatalog.Projector
+	indexer      *appcatalog.Indexer
+	dispatcher   *messaging.Dispatcher
+}
+
 func TestProjectionToIndex(t *testing.T) {
 	pool := pgtest.Pool(t)
 	index := testSearchIndex(t)
@@ -43,6 +56,19 @@ func TestProjectionToIndex(t *testing.T) {
 	now := clock.System{}
 	uow := postgres.NewUnitOfWork(pool)
 
+	publishPipelineTaxonomy(ctx, t, uow, now)
+	fixture := newPipelineFixture(ctx, t, pool, index, uow, now)
+	drain := pipelineDrain(ctx, t, fixture.dispatcher)
+	applyPipelineActiveTenant(ctx, t, fixture.registry, now)
+	assets := []string{"p/detail.jpg", "p/main.jpg", "p/back.jpg"}
+	projectPipelineOffers(ctx, t, fixture.projector, now, assets)
+	checkPipelineParticipant(ctx, t, fixture, drain)
+	checkPipelinePublicOffers(ctx, t, index, fixture.queries, assets)
+	checkPipelineHiddenOffers(ctx, t, index, fixture, now, drain)
+}
+
+func publishPipelineTaxonomy(ctx context.Context, t *testing.T, uow ports.UnitOfWork, now ports.Clock) {
+	t.Helper()
 	if _, err := apptaxonomy.NewService(uow, now, nil).Apply(ctx, taxonomy.Release{
 		Checksum: strings.Repeat("a", 64),
 		Attributes: []taxonomy.Attribute{
@@ -70,6 +96,13 @@ func TestProjectionToIndex(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func newPipelineFixture(
+	ctx context.Context, t *testing.T, pool *pgxpool.Pool, index ports.OfferIndex,
+	uow ports.UnitOfWork, now ports.Clock,
+) pipelineFixture {
+	t.Helper()
 	moderationService := appmoderation.NewService(uow, now, &fake.IDs{}, appmoderation.Config{ProbationOffers: 50})
 	projector := appcatalog.NewProjector(uow, now, moderationService)
 	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
@@ -90,14 +123,16 @@ func TestProjectionToIndex(t *testing.T) {
 			Lease:     time.Minute,
 		},
 		map[string]messaging.Handler{
-			appmoderation.TaskReevaluate:     moderationService.HandleTask,
-			appmoderation.TaskReevaluateAll:  moderationService.HandleReevaluateAll,
-			appmoderation.TaskAllowTrusted:   moderationService.HandleTask,
-			appcatalog.TaskSyncOffer:         indexer.HandleTask,
-			appcatalog.TaskSyncTenant:        indexer.HandleTask,
-			ports.TaskStoreCard:              participants.RefreshStoreCard,
-			moderationstatus.TaskOffer:       statuses.HandleTask,
-			moderationstatus.TaskParticipant: statuses.HandleTask,
+			appmoderation.TaskReevaluate:       moderationService.HandleTask,
+			appmoderation.TaskReevaluateAll:    moderationService.HandleReevaluateAll,
+			appmoderation.TaskAllowTrusted:     moderationService.HandleTask,
+			appcatalog.TaskSyncOffer:           indexer.HandleTask,
+			appcatalog.TaskSyncTenant:          indexer.HandleTask,
+			appcatalog.TaskShopVisibility:      indexer.PublishShopVisibility,
+			appcatalog.TaskShopVisibilitySweep: indexer.SweepShopVisibility,
+			ports.TaskStoreCard:                participants.RefreshStoreCard,
+			moderationstatus.TaskOffer:         statuses.HandleTask,
+			moderationstatus.TaskParticipant:   statuses.HandleTask,
 		},
 	)
 
@@ -105,7 +140,21 @@ func TestProjectionToIndex(t *testing.T) {
 	if built, err := indexer.Maintain(ctx); err != nil || !built {
 		t.Fatalf("первый запуск собирает индекс: %v, %v", built, err)
 	}
-	drain := func() {
+	return pipelineFixture{
+		registry:     registry,
+		participants: participants,
+		platform:     platform,
+		settings:     settings,
+		queries:      queries,
+		projector:    projector,
+		indexer:      indexer,
+		dispatcher:   dispatcher,
+	}
+}
+
+func pipelineDrain(ctx context.Context, t *testing.T, dispatcher *messaging.Dispatcher) func() {
+	t.Helper()
+	return func() {
 		t.Helper()
 
 		for {
@@ -127,6 +176,10 @@ func TestProjectionToIndex(t *testing.T) {
 		}
 
 	}
+}
+
+func applyPipelineActiveTenant(ctx context.Context, t *testing.T, registry *appparticipant.Registry, now ports.Clock) {
+	t.Helper()
 	active := participant.RegistryEvent{
 		TenantID: "t1",
 		Slug:     "shop-one",
@@ -143,7 +196,12 @@ func TestProjectionToIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assets := []string{"p/detail.jpg", "p/main.jpg", "p/back.jpg"}
+}
+
+func projectPipelineOffers(
+	ctx context.Context, t *testing.T, projector *appcatalog.Projector, now ports.Clock, assets []string,
+) {
+	t.Helper()
 	for i, product := range []ids.ProductID{"p1", "p2"} {
 		err := projector.ApplyProduct(
 			ctx,
@@ -206,6 +264,12 @@ func TestProjectionToIndex(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func checkPipelineParticipant(ctx context.Context, t *testing.T, fixture pipelineFixture, drain func()) {
+	t.Helper()
+	queries, participants := fixture.queries, fixture.participants
+	platform, settings := fixture.platform, fixture.settings
 
 	drain()
 
@@ -245,6 +309,12 @@ func TestProjectionToIndex(t *testing.T) {
 	}
 	drain()
 
+}
+
+func checkPipelinePublicOffers(
+	ctx context.Context, t *testing.T, index ports.OfferIndex, queries *appcatalog.Queries, assets []string,
+) {
+	t.Helper()
 	list, err := queries.Search(ctx, ports.OfferQuery{
 		Text: "товари",
 		Sort: ports.SortPriceDesc,
@@ -308,6 +378,13 @@ func TestProjectionToIndex(t *testing.T) {
 	); err == nil {
 		t.Fatal("карточка без обязательного атрибута стала публичной")
 	}
+}
+
+func checkPipelineHiddenOffers(
+	ctx context.Context, t *testing.T, index ports.OfferIndex, fixture pipelineFixture, now ports.Clock, drain func(),
+) {
+	t.Helper()
+	registry, queries, indexer := fixture.registry, fixture.queries, fixture.indexer
 	suspended := participant.RegistryEvent{
 		TenantID: "t1",
 		Slug:     "shop-one",
@@ -316,7 +393,7 @@ func TestProjectionToIndex(t *testing.T) {
 		At:       now.Now(),
 	}
 
-	err = registry.Apply(ctx, appparticipant.RegistryEvent{
+	err := registry.Apply(ctx, appparticipant.RegistryEvent{
 		EventID: "e2",
 		Event:   suspended,
 	})
@@ -330,7 +407,7 @@ func TestProjectionToIndex(t *testing.T) {
 		t.Fatalf("приостановленный магазин уходит из выдачи: %+v", list)
 	}
 
-	doc, found, err = index.Get(ctx, "t1~p1")
+	doc, found, err := index.Get(ctx, "t1~p1")
 	if err != nil || found || len(doc.Assets) != 0 {
 		t.Fatalf("скрытое предложение вернуло карточку или галерею: %+v, найдено %v, ошибка %v", doc, found, err)
 	}

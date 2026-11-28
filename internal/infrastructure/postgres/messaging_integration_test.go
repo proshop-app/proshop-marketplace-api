@@ -343,11 +343,6 @@ func TestOfferStates(t *testing.T) {
 			return fmt.Errorf("продолжение после позиции: %+v, %w", next, err)
 		}
 
-		changed, err := tx.Offers().ChangedSince(ctx, at(10), ports.OfferKey{}, 10)
-		if err != nil || len(changed) != 1 || changed[0].Product.State().ProductID != "p2" {
-			return fmt.Errorf("изменённые после границы: %+v, %w", changed, err)
-		}
-
 		return nil
 	}); err != nil {
 		t.Fatal(err)

@@ -13,6 +13,7 @@ import (
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/moderationstatus"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -139,80 +140,24 @@ func (s *Service) decide(
 				return nil
 			}
 		}
-		c, err := tx.ModerationCases().Get(ctx, cmd.CaseID)
+		caseRecord, err := tx.ModerationCases().Get(ctx, cmd.CaseID)
 		if err != nil {
 			return err
 		}
-		state := c.State()
-		p, err := tx.Products().Get(ctx, state.TenantID, state.ProductID)
+		state := caseRecord.State()
+		product, err := tx.Products().Get(ctx, state.TenantID, state.ProductID)
 		if err != nil {
 			return err
 		}
 		now := s.clock.Now()
-		if _, err := c.Decide(cmd.ExpectedVersion, p.State().Revision, action, cmd.Note, now); err != nil {
+		if err := s.applyDecision(ctx, tx, caseRecord, product.State(), cmd, action, now); err != nil {
 			return err
 		}
-		if p.State().Deleted || p.State().Card.Marketplace == nil || !p.State().Card.Publication.Published {
-			return moderation.ErrCaseStale
-		}
-		reasonMessage, err := moderation.ResolveReason(ctx, tx.ModerationRules(), cmd.Reason)
-		if err != nil {
-			return err
-		}
-		verdict, err := tx.ModerationVerdicts().Get(ctx, state.TenantID, state.ProductID)
-		if err != nil {
-			return err
-		}
-		message := reasonMessage
-		if message == "" {
-			message = strings.TrimSpace(cmd.Note)
-		}
-		verdict.Decide(action, message, now)
-		verdict.RecordDecision(cmd.Operator, moderation.VerdictDecision{
-			Action: action,
-			Reason: moderation.DecisionReason(cmd.Reason, reasonMessage),
-			Note:   strings.TrimSpace(cmd.Note),
-			At:     now,
-		})
-		// Одинаковый порядок с Evaluate исключает взаимную блокировку дела и вердикта.
-		if err := tx.ModerationVerdicts().Save(ctx, verdict); err != nil {
-			return err
-		}
-		s.recordVerdict(tx, verdict.State())
-		if err := tx.ModerationCases().Save(ctx, c); err != nil {
-			return err
-		}
-		decision := moderation.Decision{
-			ID:            s.ids.NewUUID(),
-			CaseID:        state.ID,
-			Operator:      cmd.Operator,
-			Action:        action,
-			Reason:        cmd.Reason,
-			ReasonMessage: reasonMessage,
-			Note:          strings.TrimSpace(cmd.Note),
-			Revision:      state.Revision,
-			At:            now,
-		}
-		if err := tx.ModerationDecisions().Add(ctx, decision); err != nil {
-			return err
-		}
-		if action == moderation.Allow {
-			if err := s.approve(ctx, tx, state.TenantID, now); err != nil {
-				return err
-			}
-		}
-		result = c.State()
+		result = caseRecord.State()
 		if s.config.Metrics != nil {
 			tx.AfterCommit(func() { s.config.Metrics.Decision(action) })
 		}
-		if err := tx.Outbox().Enqueue(ctx, appcatalog.SyncOfferTask(state.TenantID, state.ProductID, now)); err != nil {
-			return err
-		}
-		if err := tx.Outbox().Enqueue(ctx, ports.StoreCardTask(state.TenantID, now)); err != nil {
-			return err
-		}
-		statusTask := moderationstatus.OfferTask(state.TenantID, state.ProductID, now)
-		if err := tx.Outbox().Enqueue(ctx, statusTask); err != nil {
+		if err := scheduleDecision(ctx, tx, state, now); err != nil {
 			return err
 		}
 		if cmd.IdempotencyKey != "" {
@@ -232,6 +177,84 @@ func (s *Service) decide(
 		err = &moderation.CaseConflict{Current: current}
 	}
 	return result, err
+}
+
+func (s *Service) applyDecision(
+	ctx context.Context, tx ports.Tx, c *moderation.Case, product catalog.ProductState,
+	cmd DecisionCommand, action moderation.Action, now time.Time,
+) error {
+	state := c.State()
+	if _, err := c.Decide(cmd.ExpectedVersion, product.Revision, action, cmd.Note, now); err != nil {
+		return err
+	}
+	if product.Deleted || product.Card.Marketplace == nil || !product.Card.Publication.Published {
+		return moderation.ErrCaseStale
+	}
+	reasonMessage, err := moderation.ResolveReason(ctx, tx.ModerationRules(), cmd.Reason)
+	if err != nil {
+		return err
+	}
+	verdict, err := tx.ModerationVerdicts().Get(ctx, state.TenantID, state.ProductID)
+	if err != nil {
+		return err
+	}
+	message := reasonMessage
+	if message == "" {
+		message = strings.TrimSpace(cmd.Note)
+	}
+	verdict.Decide(action, message, now)
+	verdict.RecordDecision(cmd.Operator, moderation.VerdictDecision{
+		Action: action,
+		Reason: moderation.DecisionReason(cmd.Reason, reasonMessage),
+		Note:   strings.TrimSpace(cmd.Note),
+		At:     now,
+	})
+	// Одинаковый порядок с Evaluate исключает взаимную блокировку дела и вердикта.
+	if err := tx.ModerationVerdicts().Save(ctx, verdict); err != nil {
+		return err
+	}
+	s.recordVerdict(tx, verdict.State())
+	if err := tx.ModerationCases().Save(ctx, c); err != nil {
+		return err
+	}
+	return s.persistDecision(ctx, tx, cmd, action, state, reasonMessage, now)
+}
+
+func (s *Service) persistDecision(
+	ctx context.Context, tx ports.Tx, cmd DecisionCommand, action moderation.Action,
+	state moderation.CaseState, reasonMessage string, now time.Time,
+) error {
+	decision := moderation.Decision{
+		ID:            s.ids.NewUUID(),
+		CaseID:        state.ID,
+		Operator:      cmd.Operator,
+		Action:        action,
+		Reason:        cmd.Reason,
+		ReasonMessage: reasonMessage,
+		Note:          strings.TrimSpace(cmd.Note),
+		Revision:      state.Revision,
+		At:            now,
+	}
+	if err := tx.ModerationDecisions().Add(ctx, decision); err != nil {
+		return err
+	}
+	if action == moderation.Allow {
+		if err := s.approve(ctx, tx, state.TenantID, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scheduleDecision(ctx context.Context, tx ports.Tx, state moderation.CaseState, now time.Time) error {
+	if err := tx.Outbox().Enqueue(ctx, appcatalog.SyncOfferTask(state.TenantID, state.ProductID, now)); err != nil {
+		return err
+	}
+	if err := tx.Outbox().Enqueue(ctx, ports.StoreCardTask(state.TenantID, now)); err != nil {
+		return err
+	}
+	statusTask := moderationstatus.OfferTask(state.TenantID, state.ProductID, now)
+	return tx.Outbox().Enqueue(ctx, statusTask)
 }
 
 func (s *Service) approve(

@@ -26,7 +26,7 @@ func TestListingWindowThroughSearchClient(t *testing.T) {
 		for i := start; i < min(start+200, 2401); i++ {
 			product := fmt.Sprintf("listing-%04d", i)
 			price := int64(100 + i)
-			batch = append(batch, ports.OfferDocument{
+			batch = append(batch, singleOfferTile(ports.OfferDocument{
 				ID:           "listing-shop~" + product,
 				TenantID:     "listing-shop",
 				ProductID:    product,
@@ -39,7 +39,7 @@ func TestListingWindowThroughSearchClient(t *testing.T) {
 				Listed:       true,
 				Price:        price,
 				BasePrice:    price,
-			})
+			}))
 		}
 		if err := index.PutGeneration(ctx, generation, batch); err != nil {
 			t.Fatal(err)

@@ -32,9 +32,11 @@ const (
         count(*) - (SELECT count(*) %s)`
 
 	// Товар → вердикт → дело: тот же порядок записи, что у проектора и одиночного решения.
+	// Триггер ревизии плитки берёт NO KEY UPDATE на товар. Берём его сразу,
+	// чтобы параллельные операторы не ждали друг друга при повышении блокировки.
 	bulkLockProducts = `SELECT p.tenant_id FROM catalog_products p JOIN moderation_cases c
         USING (tenant_id, product_id) WHERE c.id = ANY($1::uuid[])
-        ORDER BY p.tenant_id, p.product_id FOR SHARE OF p`
+        ORDER BY p.tenant_id, p.product_id FOR NO KEY UPDATE OF p`
 	bulkLockVerdicts = `SELECT v.tenant_id FROM moderation_verdicts v JOIN moderation_cases c
         USING (tenant_id, product_id) WHERE c.id = ANY($1::uuid[])
         ORDER BY v.tenant_id, v.product_id FOR UPDATE OF v`

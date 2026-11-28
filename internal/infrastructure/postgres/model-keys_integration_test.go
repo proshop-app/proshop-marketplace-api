@@ -146,8 +146,57 @@ func (o *conflictObserver) Conflict() {
 func TestModelKeyConflictDoesNotAbortRebuild(t *testing.T) {
 	uow := postgres.NewUnitOfWork(testPool(t))
 	ctx := context.Background()
+	seedModelConflictCatalog(ctx, t, uow)
+	resolver := &concurrentModelResolver{
+		update: func() error {
+			return uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+				product, err := tx.Products().Get(ctx, "one", "first")
+				if err != nil {
+					return err
+				}
+				snap := snapshot("one", "first", 2, 4)
+				snap.Card = product.State().Card
+				snap.Card.Name = "Новая карточка"
+				if _, err := product.Apply(snap, at(4)); err != nil {
+					return err
+				}
+				if err := tx.Products().Save(ctx, product); err != nil {
+					return err
+				}
+				return tx.Outbox().Enqueue(ctx, appcatalog.SyncOfferTask("one", "first", at(4)))
+			})
+		},
+	}
+	observer := &conflictObserver{}
+	index := fake.NewIndex()
+	indexer := appcatalog.NewIndexer(
+		uow,
+		index,
+		fake.NewClock(at(3)),
+		1,
+		&fake.IndexRebuildLock{},
+		appcatalog.NewModelKeys(resolver, observer, true),
+		30*time.Second,
+	)
+	if _, err := indexer.Rebuild(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if resolver.err != nil || observer.conflicts != 1 {
+		t.Fatalf("конфликт не учтён: %d, %v", observer.conflicts, resolver.err)
+	}
+	first, ok := index.Doc("one~first")
+	if !ok || first.Name != "Новая карточка" || first.ModelKey != "s1:brand-id:a1" {
+		t.Fatalf("догоняющий проход не восстановил актуальный снимок: %+v", first)
+	}
+	if _, ok := index.Doc("one~second"); !ok {
+		t.Fatal("конфликт остановил обработку следующей записи")
+	}
+}
+
+func seedModelConflictCatalog(ctx context.Context, t *testing.T, uow *postgres.UnitOfWork) {
+	t.Helper()
 	seedTenant(t, uow, "one", "one", participant.TenantActive)
-	err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+	if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		current, err := tx.Taxonomy().Current(ctx)
 		if err != nil {
 			return err
@@ -220,50 +269,8 @@ func TestModelKeyConflictDoesNotAbortRebuild(t *testing.T) {
 			}
 		}
 		return nil
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatal(err)
-	}
-	resolver := &concurrentModelResolver{
-		update: func() error {
-			return uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-				product, err := tx.Products().Get(ctx, "one", "first")
-				if err != nil {
-					return err
-				}
-				snap := snapshot("one", "first", 2, 4)
-				snap.Card = product.State().Card
-				snap.Card.Name = "Новая карточка"
-				if _, err := product.Apply(snap, at(4)); err != nil {
-					return err
-				}
-				return tx.Products().Save(ctx, product)
-			})
-		},
-	}
-	observer := &conflictObserver{}
-	index := fake.NewIndex()
-	indexer := appcatalog.NewIndexer(
-		uow,
-		index,
-		fake.NewClock(at(3)),
-		1,
-		&fake.IndexRebuildLock{},
-		appcatalog.NewModelKeys(resolver, observer, true),
-		30*time.Second,
-	)
-	if _, err := indexer.Rebuild(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if resolver.err != nil || observer.conflicts != 1 {
-		t.Fatalf("конфликт не учтён: %d, %v", observer.conflicts, resolver.err)
-	}
-	first, ok := index.Doc("one~first")
-	if !ok || first.Name != "Новая карточка" || first.ModelKey != "s1:brand-id:a1" {
-		t.Fatalf("догоняющий проход не восстановил актуальный снимок: %+v", first)
-	}
-	if _, ok := index.Doc("one~second"); !ok {
-		t.Fatal("конфликт остановил обработку следующей записи")
 	}
 }
 

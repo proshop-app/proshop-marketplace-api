@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
@@ -21,6 +20,32 @@ func TestTileSnapshotsTrackMovesAndMemberVersions(t *testing.T) {
 	uow := postgres.NewUnitOfWork(pool)
 	seedTenant(t, uow, "t1", "shop-one", participant.TenantActive)
 	ctx := context.Background()
+	save, read := tileSnapshotFixture(ctx, t, uow)
+	save("p1", 1, "color-a")
+	save("p2", 1, "color-a")
+	initial := read()
+	if len(initial) != 1 || len(initial[0].Members) != 2 ||
+		!initial[0].Members[0].Changed || initial[0].Members[1].Changed {
+		t.Fatalf("согласованный состав плитки: %+v", initial)
+	}
+	save("p1", 2, "color-b")
+	moved := read()
+	if len(moved) != 2 || len(moved[0].Members) != 1 || moved[0].Version <= initial[0].Version {
+		t.Fatalf("перенос: %+v", moved)
+	}
+	save("p2", 2, "color-b")
+	empty := read()
+	if len(empty) != 2 || len(empty[0].Members) != 0 || empty[0].Version <= moved[0].Version ||
+		len(empty[1].Members) != 2 || empty[1].Version <= moved[1].Version {
+		t.Fatalf("пустая плитка: %+v", empty)
+	}
+	checkTilePages(ctx, t, uow)
+}
+
+func tileSnapshotFixture(
+	ctx context.Context, t *testing.T, uow ports.UnitOfWork,
+) (func(ids.ProductID, int64, string), func() []ports.TileState) {
+	t.Helper()
 	if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		tenant, err := tx.Registry().Get(ctx, "t1")
 		if err != nil {
@@ -59,8 +84,6 @@ func TestTileSnapshotsTrackMovesAndMemberVersions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	save("p1", 1, "color-a")
-	save("p2", 1, "color-a")
 	read := func() []ports.TileState {
 		t.Helper()
 		var tiles []ports.TileState
@@ -76,27 +99,15 @@ func TestTileSnapshotsTrackMovesAndMemberVersions(t *testing.T) {
 		}
 		return tiles
 	}
-	initial := read()
-	if len(initial) != 1 || len(initial[0].Members) != 2 ||
-		!initial[0].Members[0].Changed || initial[0].Members[1].Changed {
-		t.Fatalf("согласованный состав плитки: %+v", initial)
-	}
-	save("p1", 2, "color-b")
-	moved := read()
-	if len(moved) != 2 || len(moved[0].Members) != 1 || moved[0].Version <= initial[0].Version {
-		t.Fatalf("перенос: %+v", moved)
-	}
-	save("p2", 2, "color-b")
-	empty := read()
-	if len(empty) != 2 || len(empty[0].Members) != 0 || empty[0].Version <= moved[0].Version ||
-		len(empty[1].Members) != 2 || empty[1].Version <= moved[1].Version {
-		t.Fatalf("пустая плитка: %+v", empty)
-	}
+	return save, read
+}
+
+func checkTilePages(ctx context.Context, t *testing.T, uow ports.UnitOfWork) {
+	t.Helper()
 	if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		pages := []ports.TilePage{
 			{Limit: 1},
 			{TenantID: "t1", Limit: 1},
-			{Since: time.Now().Add(-time.Minute), Limit: 1},
 		}
 		for i, page := range pages {
 			got, err := tx.Offers().TilePage(ctx, page)
@@ -106,7 +117,7 @@ func TestTileSnapshotsTrackMovesAndMemberVersions(t *testing.T) {
 			next := page
 			next.After = got[0].Key
 			got, err = tx.Offers().TilePage(ctx, next)
-			if err != nil || i < 2 && len(got) != 0 || i == 2 && (len(got) != 0 && got[0].Key.Key != "color-b") {
+			if err != nil || i == 0 && len(got) != 0 || i == 1 && (len(got) != 1 || got[0].Key.Key != "color-b") {
 				return fmt.Errorf("следующая страница %d: %d, %w", i, len(got), err)
 			}
 		}

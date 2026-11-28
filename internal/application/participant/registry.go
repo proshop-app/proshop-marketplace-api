@@ -3,6 +3,7 @@ package participant
 import (
 	"context"
 	"errors"
+	"time"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -28,9 +29,8 @@ func NewRegistry(uow ports.UnitOfWork, clock ports.Clock, identities ports.IDs) 
 	return &Registry{uow: uow, clock: clock, ids: identities}
 }
 
-// Apply применяет событие реестра. Если магазин участвует, слаг участника
-// сверяется с реестром, а предложения магазина пересобираются: их видимость
-// зависит от статуса магазина.
+// Apply применяет событие реестра. Дельта видимости закрывает выдачу при
+// остановке магазина. Карточки действующего магазина обновляются отдельно.
 func (r *Registry) Apply(ctx context.Context, event RegistryEvent) error {
 	now := r.clock.Now()
 
@@ -55,11 +55,13 @@ func (r *Registry) Apply(ctx context.Context, event RegistryEvent) error {
 
 		tenant, err := tx.Registry().Get(ctx, event.Event.TenantID)
 		changed := true
+		var previous participant.TenantStatus
 
 		switch {
 		case errors.Is(err, participant.ErrTenantNotFound):
 			tenant, err = participant.NewTenant(event.Event, now)
 		case err == nil:
+			previous = tenant.Status()
 			changed, err = tenant.Apply(event.Event, now)
 		}
 		if err != nil {
@@ -89,6 +91,33 @@ func (r *Registry) Apply(ctx context.Context, event RegistryEvent) error {
 			}
 		}
 
-		return tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask(tenant.ID(), now))
+		return scheduleRegistryChange(ctx, tx, tenant, previous, now)
 	})
+}
+
+func scheduleRegistryChange(
+	ctx context.Context,
+	tx ports.Tx,
+	tenant *participant.Tenant,
+	previous participant.TenantStatus,
+	now time.Time,
+) error {
+	active := tenant.Status() == participant.TenantActive
+	if active != (previous == participant.TenantActive) {
+		source := ports.ShopVisibilityRegistry
+		scheduled, err := appcatalog.ScheduleShopVisibility(ctx, tx, tenant.ID(), source, active, now)
+		if err != nil {
+			return err
+		}
+		if !active {
+			return tx.Outbox().Enqueue(ctx, ports.StoreCardTask(tenant.ID(), now))
+		}
+		if scheduled {
+			return tx.Outbox().Enqueue(ctx, ports.StoreCardTask(tenant.ID(), now))
+		}
+	}
+	if !active {
+		return nil
+	}
+	return tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask(tenant.ID(), now))
 }

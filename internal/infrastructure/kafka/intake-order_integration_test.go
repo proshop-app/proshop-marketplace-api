@@ -13,6 +13,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
@@ -29,10 +30,13 @@ const countIntakeParked = `SELECT count(*) FROM parked_events`
 
 func TestIntakeSQLCounts(t *testing.T) {
 	_, queries, uow := intakeDatabase(t, measurePool)
-	moderation := appmoderation.NewService(uow, clock.System{}, random.IDs{}, appmoderation.Config{})
-	projector := appcatalog.NewProjector(uow, clock.System{}, moderation)
+	at := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
+	fixed := fake.NewClock(at)
+	moderation := appmoderation.NewService(uow, fixed, random.IDs{}, appmoderation.Config{})
+	projector := appcatalog.NewProjector(uow, fixed, moderation)
 	ctx := context.Background()
 	message := intakeMessages("product", "topic", 1)[0]
+	message.Time = at
 	snapshot, err := kafka.DecodeProjectionSnapshot(message.Value, message.Time)
 	if err != nil {
 		t.Fatal(err)

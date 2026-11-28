@@ -16,12 +16,14 @@ import (
 // OfferState — согласованный снимок всего, из чего собирается предложение:
 // товар, сигналы, участник и запись реестра. Читается одним запросом.
 type OfferState struct {
-	StoreSummaryPending bool
-	Verdict             *moderation.Verdict
-	Product             *catalog.Product
-	Signals             *catalog.Signals
-	Participant         *participant.Participant
-	Tenant              *participant.Tenant
+	StoreSummaryPending    bool
+	ShopHidden             bool
+	ShopVisibilityRevision int64
+	Verdict                *moderation.Verdict
+	Product                *catalog.Product
+	Signals                *catalog.Signals
+	Participant            *participant.Participant
+	Tenant                 *participant.Tenant
 }
 
 // OfferStatus содержит только данные обратной связи; Err относится к одному повреждённому товару.
@@ -56,9 +58,6 @@ type OfferStates interface {
 	TenantOffers(ctx context.Context, tenantID ids.TenantID, after ids.ProductID, limit int) ([]OfferState, error)
 	// ParticipantOffers — предложения всех участников после позиции after.
 	ParticipantOffers(ctx context.Context, after OfferKey, limit int) ([]OfferState, error)
-	// ChangedSince — предложения участников, у которых товар, сигналы, участник
-	// или запись реестра менялись не раньше since.
-	ChangedSince(ctx context.Context, since time.Time, after OfferKey, limit int) ([]OfferState, error)
 }
 
 // OfferDocument — предложение в индексе поиска. Суммы — в копейках.
@@ -188,6 +187,7 @@ var ErrOfferCapacity = errs.New(errs.Unavailable, "search.generation_capacity", 
 
 // OfferIndex — индекс предложений.
 type OfferIndex interface {
+	SetShopVisibility(context.Context, ShopOfferVisibility) error
 	Group(context.Context, string, string) (OfferGroup, error)
 	// NeedsRebuild сообщает о незавершённой сборке или росте каталога.
 	NeedsRebuild(ctx context.Context) (bool, error)

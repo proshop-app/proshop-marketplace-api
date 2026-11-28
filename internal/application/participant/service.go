@@ -112,12 +112,12 @@ func (s *Service) Create(ctx context.Context, cmd CreateCommand) (View, error) {
 
 // Enable включает участника в каталог.
 func (s *Service) Enable(ctx context.Context, tenantID ids.TenantID, decision participant.Decision) (View, error) {
-	return s.decide(ctx, tenantID, "enable", "", decision)
+	return s.decide(ctx, tenantID, actionEnable, "", decision)
 }
 
 // Disable сохраняет решение вместе с отключением и задачей индекса.
 func (s *Service) Disable(ctx context.Context, tenantID ids.TenantID, decision participant.Decision) (View, error) {
-	return s.decide(ctx, tenantID, "disable", "", decision)
+	return s.decide(ctx, tenantID, actionDisable, "", decision)
 }
 
 // Get — участник.
@@ -264,7 +264,7 @@ func (s *Service) WithProbationOffers(threshold int) *Service {
 
 // Return возвращает кандидата с замечаниями оператора.
 func (s *Service) Return(ctx context.Context, tenant ids.TenantID, decision participant.Decision) (View, error) {
-	return s.decide(ctx, tenant, "return", "", decision)
+	return s.decide(ctx, tenant, actionReturn, "", decision)
 }
 
 // Submit повторно ставит исправленного кандидата на рассмотрение.

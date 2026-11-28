@@ -218,8 +218,8 @@ func TestRebuildCreatesGenerationAndCatchesUp(t *testing.T) {
 	if doc, _ := index.Doc("t2~p1"); doc.Visible {
 		t.Fatal("выключенный участник — документ без карточки")
 	}
-	if result.CaughtUp != 4 {
-		t.Fatalf("всё, что менялось в окне запаса, догоняется: %+v", result)
+	if result.CaughtUp != 0 {
+		t.Fatalf("изменения до начала пересборки уже в основном обходе: %+v", result)
 	}
 
 	clock.Advance(time.Hour)

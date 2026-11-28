@@ -8,6 +8,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -44,39 +45,17 @@ func (s *Service) RecoverProjection(
 	cmd RecoverProjectionCommand,
 ) (RecoverProjectionResult, error) {
 	var result RecoverProjectionResult
-	if cmd.ExpectedRevision < 1 || cmd.ExpectedVerdictVersion < 1 || cmd.ApprovedVerdictVersion < 1 ||
-		cmd.Current.Revision != cmd.ExpectedRevision || cmd.Previous.Revision < 1 ||
-		cmd.Previous.Revision >= cmd.Current.Revision || cmd.Current.Revision-cmd.Previous.Revision != 1 ||
-		cmd.Previous.TenantID != cmd.Current.TenantID || cmd.Previous.ProductID != cmd.Current.ProductID ||
-		cmd.Previous.Deleted || cmd.Current.Deleted {
-		return result, moderation.ErrInvalid
+	if err := validateRecoveryCommand(cmd); err != nil {
+		return result, err
 	}
 	err := s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		definition, err := tx.Taxonomy().Current(ctx)
 		if err != nil {
 			return err
 		}
-		product, err := tx.Products().GetForUpdate(ctx, cmd.Current.TenantID, cmd.Current.ProductID)
+		p, err := s.recoverySource(ctx, tx, cmd, definition)
 		if err != nil {
 			return err
-		}
-		p := product.State()
-		if p.Revision != cmd.ExpectedRevision || p.Deleted || p.Card.Marketplace == nil {
-			return moderation.ErrConflict
-		}
-		previous, err := catalog.NewProduct(cmd.Previous, s.clock.Now())
-		if err != nil {
-			return err
-		}
-		current, err := catalog.NewProduct(cmd.Current, s.clock.Now())
-		if err != nil {
-			return err
-		}
-		previous.Revalidate(definition, s.clock.Now())
-		current.Revalidate(definition, s.clock.Now())
-		if !catalog.IdenticalProjectionContent(previous.State(), current.State()) ||
-			!catalog.IdenticalProjectionContent(current.State(), p) {
-			return moderation.ErrCaseStale
 		}
 		verdict, err := tx.ModerationVerdicts().Get(ctx, p.TenantID, p.ProductID)
 		if err != nil {
@@ -127,20 +106,7 @@ func (s *Service) RecoverProjection(
 		if !changed {
 			return moderation.ErrCaseStale
 		}
-		carried := verdict.State()
-		result = RecoverProjectionResult{
-			TenantID:             p.TenantID,
-			ProductID:            p.ProductID,
-			Operation:            "technical_carry_forward",
-			ApprovedRevision:     approved.Revision,
-			TargetRevision:       p.Revision,
-			BeforeVerdictVersion: state.Version,
-			AfterVerdictVersion:  carried.Version,
-			OriginalDecisionAt:   approved.Decision.At,
-			Operator:             approved.Operator,
-			Status:               carried.Status,
-			Applied:              cmd.Apply,
-		}
+		result = recoveredProjection(p, state.Version, verdict.State(), approved, cmd.Apply)
 		if !cmd.Apply {
 			return nil
 		}
@@ -148,8 +114,64 @@ func (s *Service) RecoverProjection(
 		if err != nil || !saved {
 			return err
 		}
-		tasks := evaluationTasks(p, s.clock.Now())
-		return tx.Outbox().EnqueueBatch(ctx, tasks)
+		return tx.Outbox().EnqueueBatch(ctx, evaluationTasks(p, s.clock.Now()))
 	})
 	return result, err
+}
+
+func (s *Service) recoverySource(
+	ctx context.Context, tx ports.Tx, cmd RecoverProjectionCommand, definition taxonomy.Definition,
+) (catalog.ProductState, error) {
+	product, err := tx.Products().GetForUpdate(ctx, cmd.Current.TenantID, cmd.Current.ProductID)
+	if err != nil {
+		return catalog.ProductState{}, err
+	}
+	p := product.State()
+	if p.Revision != cmd.ExpectedRevision || p.Deleted || p.Card.Marketplace == nil {
+		return catalog.ProductState{}, moderation.ErrConflict
+	}
+	previous, err := catalog.NewProduct(cmd.Previous, s.clock.Now())
+	if err != nil {
+		return catalog.ProductState{}, err
+	}
+	current, err := catalog.NewProduct(cmd.Current, s.clock.Now())
+	if err != nil {
+		return catalog.ProductState{}, err
+	}
+	previous.Revalidate(definition, s.clock.Now())
+	current.Revalidate(definition, s.clock.Now())
+	if !catalog.IdenticalProjectionContent(previous.State(), current.State()) ||
+		!catalog.IdenticalProjectionContent(current.State(), p) {
+		return catalog.ProductState{}, moderation.ErrCaseStale
+	}
+	return p, nil
+}
+
+func validateRecoveryCommand(cmd RecoverProjectionCommand) error {
+	if cmd.ExpectedRevision < 1 || cmd.ExpectedVerdictVersion < 1 || cmd.ApprovedVerdictVersion < 1 ||
+		cmd.Current.Revision != cmd.ExpectedRevision || cmd.Previous.Revision < 1 ||
+		cmd.Previous.Revision >= cmd.Current.Revision || cmd.Current.Revision-cmd.Previous.Revision != 1 ||
+		cmd.Previous.TenantID != cmd.Current.TenantID || cmd.Previous.ProductID != cmd.Current.ProductID ||
+		cmd.Previous.Deleted || cmd.Current.Deleted {
+		return moderation.ErrInvalid
+	}
+	return nil
+}
+
+func recoveredProjection(
+	p catalog.ProductState, before int64, carried moderation.VerdictState, approved moderation.VerdictState, apply bool,
+) RecoverProjectionResult {
+	return RecoverProjectionResult{
+		TenantID:             p.TenantID,
+		ProductID:            p.ProductID,
+		Operation:            "technical_carry_forward",
+		ApprovedRevision:     approved.Revision,
+		TargetRevision:       p.Revision,
+		BeforeVerdictVersion: before,
+		AfterVerdictVersion:  carried.Version,
+		OriginalDecisionAt:   approved.Decision.At,
+		Operator:             approved.Operator,
+		Status:               carried.Status,
+		Applied:              apply,
+	}
 }

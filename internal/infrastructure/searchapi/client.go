@@ -4,7 +4,6 @@ package searchapi
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -17,8 +16,8 @@ import (
 )
 
 const (
-	contractVersion         = 13
-	generationSchemaVersion = 12
+	contractVersion         = 14
+	generationSchemaVersion = 13
 	apiPath                 = "/api/v1/internal/marketplace"
 	batchLimit              = 200
 	requestLimit            = 4 << 20
@@ -216,12 +215,6 @@ func (x *Index) Search(ctx context.Context, query ports.OfferQuery) (ports.Offer
 	}
 	var result offerPage
 	status, err := x.read(ctx, "/search", payload, &result)
-	if status == http.StatusBadRequest && payload.Observe {
-		slog.WarnContext(ctx, "поиск отклонил наблюдение: повтор запроса без observe")
-		payload.Observe = false
-		payload.BuyerKey = ""
-		status, err = x.read(ctx, "/search", payload, &result)
-	}
 
 	if status == http.StatusBadRequest {
 		return ports.OfferPage{}, ErrInvalid

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 
 	"gorm.io/gorm"
 
@@ -13,20 +12,33 @@ import (
 )
 
 const (
+	lockOfferIndexJournal = `SELECT pg_advisory_xact_lock(48271, 83)`
+	// SHARE ROW EXCLUSIVE на outbox берём до advisory lock. Писатели ждут
+	// окончания транзакции открытия или закрытия журнала.
+	lockJournalSources      = `LOCK TABLE outbox IN SHARE ROW EXCLUSIVE MODE`
+	rotateOfferIndexJournal = `
+		UPDATE offer_index_rebuild SET capture_epoch = CASE WHEN capture_epoch = $2 THEN $3 ELSE capture_epoch END
+		WHERE singleton AND generation = $1 AND complete`
+	sealOfferIndexJournal = `
+		UPDATE offer_index_rebuild SET capture_epoch = $2 WHERE singleton AND generation = $1 AND complete`
+	selectOfferIndexJournal = `SELECT tenant_id, product_id FROM offer_index_journal
+		WHERE generation = $1 AND epoch = $2 ORDER BY tenant_id, product_id LIMIT $3`
+	deleteOfferIndexJournal = `
+		DELETE FROM offer_index_journal WHERE generation = $1 AND epoch = $2
+		AND (tenant_id, product_id) IN (SELECT * FROM unnest($3::text[], $4::text[]))`
 	selectOfferRebuild = `
-		SELECT started_at, tenant_id, product_id, indexed, skipped, complete
+		SELECT tenant_id, product_id, indexed, skipped, complete, capture_epoch
 		FROM offer_index_rebuild WHERE singleton AND generation = $1`
 	beginOfferRebuild = `
-		INSERT INTO offer_index_rebuild (generation, started_at) VALUES ($1, $2)
+		INSERT INTO offer_index_rebuild (generation, capture_epoch) VALUES ($1, $2)
 		ON CONFLICT (singleton) DO UPDATE SET
 			generation = EXCLUDED.generation,
-			started_at = EXCLUDED.started_at,
 			tenant_id = '',
 			product_id = '',
 			indexed = 0,
 			skipped = 0,
-			complete = false
-		RETURNING started_at`
+			complete = false,
+			capture_epoch = EXCLUDED.capture_epoch`
 	saveOfferRebuild = `
 		UPDATE offer_index_rebuild SET
 			tenant_id = $4,
@@ -68,19 +80,28 @@ func (s *scope) OfferIndexWork() ports.OfferIndexWork {
 func (r offerIndexWork) BeginRebuild(
 	ctx context.Context,
 	generation string,
-	started time.Time,
 ) (ports.IndexRebuildProgress, error) {
 	p := ports.IndexRebuildProgress{Generation: generation}
+	var epoch ports.JournalEpoch
 	err := rawSQL(ctx, r.db, selectOfferRebuild, generation).Row().Scan(
-		&p.Started,
 		&p.After.TenantID,
 		&p.After.ProductID,
 		&p.Indexed,
 		&p.Skipped,
 		&p.Complete,
+		&epoch,
 	)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = rawSQL(ctx, r.db, beginOfferRebuild, generation, started).Row().Scan(&p.Started)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !p.Complete && epoch == ports.JournalSealed {
+		// Незаконченная сборка от старой площадки ещё не открывала захват.
+		p = ports.IndexRebuildProgress{Generation: generation}
+		// Дожидаемся транзакций, которые ещё поставили задачу без захвата.
+		if _, err = execSQL(ctx, r.db, lockJournalSources); err != nil {
+			return p, err
+		}
+		if _, err = execSQL(ctx, r.db, lockOfferIndexJournal); err != nil {
+			return p, err
+		}
+		_, err = execSQL(ctx, r.db, beginOfferRebuild, generation, ports.JournalMain)
 	}
 	return p, err
 }
@@ -100,6 +121,70 @@ func (r offerIndexWork) SaveRebuild(ctx context.Context, from, to ports.IndexReb
 		to.Complete,
 	)
 	return indexProgressResult(count, err)
+}
+
+func (r offerIndexWork) RotateJournal(ctx context.Context, generation string) error {
+	return r.moveJournal(ctx, rotateOfferIndexJournal, generation, ports.JournalMain, ports.JournalTail)
+}
+
+func (r offerIndexWork) SealRebuild(ctx context.Context, generation string) error {
+	if _, err := execSQL(ctx, r.db, lockJournalSources); err != nil {
+		return err
+	}
+	return r.moveJournal(ctx, sealOfferIndexJournal, generation, ports.JournalSealed)
+}
+
+func (r offerIndexWork) moveJournal(ctx context.Context, query, generation string, epochs ...ports.JournalEpoch) error {
+	if _, err := execSQL(ctx, r.db, lockOfferIndexJournal); err != nil {
+		return err
+	}
+	args := []any{generation}
+	for _, epoch := range epochs {
+		args = append(args, epoch)
+	}
+	count, err := execSQL(ctx, r.db, query, args...)
+	return indexProgressResult(count, err)
+}
+
+func (r offerIndexWork) Journal(
+	ctx context.Context,
+	generation string,
+	epoch ports.JournalEpoch,
+	limit int,
+) ([]ports.OfferKey, error) {
+	rows, err := rawSQL(ctx, r.db, selectOfferIndexJournal, generation, epoch, limit).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var keys []ports.OfferKey
+	for rows.Next() {
+		var key ports.OfferKey
+		if err := rows.Scan(&key.TenantID, &key.ProductID); err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return keys, rows.Err()
+}
+
+func (r offerIndexWork) AcknowledgeJournal(
+	ctx context.Context,
+	generation string,
+	epoch ports.JournalEpoch,
+	keys []ports.OfferKey,
+) error {
+	tenants, products := offerIndexKeyArrays(keys)
+	_, err := execSQL(ctx, r.db, deleteOfferIndexJournal, generation, epoch, tenants, products)
+	return err
+}
+
+func offerIndexKeyArrays(keys []ports.OfferKey) ([]string, []string) {
+	tenants, products := make([]string, len(keys)), make([]string, len(keys))
+	for n, key := range keys {
+		tenants[n], products[n] = string(key.TenantID), string(key.ProductID)
+	}
+	return tenants, products
 }
 
 func (r offerIndexWork) TenantProgress(

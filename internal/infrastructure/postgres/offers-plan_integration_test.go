@@ -17,6 +17,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
 const (
@@ -68,20 +69,17 @@ const (
 		FROM catalog_products WHERE right(product_id, 1) = '0'`
 	offerPlanAnalyze = `ANALYZE tenants; ANALYZE participants; ANALYZE catalog_products;
 		ANALYZE offers; ANALYZE moderation_verdicts`
-	offerPlanEnvironment   = `SELECT version(), current_setting('shared_buffers'), current_setting('work_mem')`
-	offerPlanSparseChanges = `
-		UPDATE catalog_products SET updated_at = $2 WHERE tenant_id = $1 AND product_id = 'p001000';
-		UPDATE offers SET updated_at = $2 WHERE tenant_id = $1 AND product_id = 'p000999';
-		UPDATE moderation_verdicts SET updated_at = $2 WHERE tenant_id = $1 AND product_id = 'p000990'`
-	offerPlanParticipantChange = `UPDATE participants SET updated_at = $2 WHERE tenant_id = $1`
-	offerPlanTenantChange      = `UPDATE tenants SET updated_at = $2 WHERE tenant_id = $1`
-	offerPlanDenseChanges      = `UPDATE catalog_products SET updated_at = $2 WHERE tenant_id = $1`
-	offerPlanExplain           = `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) `
+	offerPlanEnvironment    = `SELECT version(), current_setting('shared_buffers'), current_setting('work_mem')`
+	offerPlanJournalChanges = `INSERT INTO offer_index_journal (generation, tenant_id, product_id, epoch)
+		VALUES ('gen-1', $1, 'p001000', 1), ('gen-1', $1, 'p000999', 1), ('gen-1', $1, 'p000990', 1)`
+	offerPlanExplain = `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) `
 )
 
 type offerPlanQueryTrace struct {
-	sql  string
-	args []any
+	journalSQL  string
+	journalArgs []any
+	batchSQL    string
+	batchArgs   []any
 }
 
 type offerPlanResult struct {
@@ -95,19 +93,22 @@ func (trace *offerPlanQueryTrace) TraceQueryStart(
 	_ *pgx.Conn,
 	data pgx.TraceQueryStartData,
 ) context.Context {
-	if strings.Contains(data.SQL, "OR mv.updated_at >= $3") {
-		trace.sql, trace.args = data.SQL, data.Args
+	switch {
+	case strings.Contains(data.SQL, "FROM offer_index_journal"):
+		trace.journalSQL, trace.journalArgs = data.SQL, data.Args
+	case strings.Contains(data.SQL, "WITH changed AS MATERIALIZED"):
+		trace.batchSQL, trace.batchArgs = data.SQL, data.Args
 	}
 	return ctx
 }
 
 func (*offerPlanQueryTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
-// TestChangedOffersPlan запускается отдельно: OFFERS_PLAN_TEST=1 go test -tags integration
-// ./internal/infrastructure/postgres -run '^TestChangedOffersPlan$' -count=1 -v.
+// TestOfferJournalPlan запускается отдельно: OFFERS_PLAN_TEST=1 go test -tags integration
+// ./internal/infrastructure/postgres -run '^TestOfferJournalPlan$' -count=1 -v.
 // По умолчанию 100 000 товаров; OFFERS_PLAN_TENANTS=1000 увеличивает набор до миллиона.
 // Время и планы только выводятся: пороги зависят от оборудования и не годятся для CI.
-func TestChangedOffersPlan(t *testing.T) {
+func TestOfferJournalPlan(t *testing.T) {
 	if os.Getenv("OFFERS_PLAN_TEST") != "1" {
 		t.Skip("для нагрузочного EXPLAIN нужен OFFERS_PLAN_TEST=1")
 	}
@@ -124,7 +125,6 @@ func TestChangedOffersPlan(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	since := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	trace := captureChangedOffersQuery(t, pool, since)
 	seedOfferPlan(t, pool, tenants, since.Add(-time.Hour))
 
 	var version, sharedBuffers, workMem string
@@ -141,73 +141,37 @@ func TestChangedOffersPlan(t *testing.T) {
 	)
 
 	lastTenant := fmt.Sprintf("t%06d", tenants)
-	for _, tc := range []struct {
-		name string
-		sql  string
-		id   string
-		rows int
-	}{
-		{
-			name: "unchanged",
-			rows: 0,
-		},
-		{
-			name: "sparse_changes_at_end",
-			sql:  offerPlanSparseChanges,
-			id:   lastTenant,
-			rows: 3,
-		},
-		{
-			name: "participant_changed_at_end",
-			sql:  offerPlanParticipantChange,
-			id:   lastTenant,
-			rows: 100,
-		},
-		{
-			name: "tenant_changed_at_end",
-			sql:  offerPlanTenantChange,
-			id:   lastTenant,
-			rows: 100,
-		},
-		{
-			name: "dense_changes_at_start",
-			sql:  offerPlanDenseChanges,
-			id:   "t000001",
-			rows: 100,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			tx, err := pool.Begin(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = tx.Rollback(ctx) }()
-
-			if tc.sql != "" {
-				// Несколько UPDATE с параметрами требуют простого протокола pgx.
-				_, err := tx.Exec(ctx, tc.sql, pgx.QueryExecModeSimpleProtocol, tc.id, since)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			var plan []byte
-			if err := tx.QueryRow(ctx, offerPlanExplain+trace.sql, trace.args...).Scan(&plan); err != nil {
-				t.Fatal(err)
-			}
-			var result []offerPlanResult
-			if err := json.Unmarshal(plan, &result); err != nil {
-				t.Fatal(err)
-			}
-			if len(result) != 1 || result[0].Plan.ActualRows != tc.rows {
-				t.Fatalf("ожидалось %d строк; план: %s", tc.rows, plan)
-			}
-			t.Logf("EXPLAIN (ANALYZE, BUFFERS):\n%s", plan)
-		})
+	if _, err := pool.Exec(ctx, offerPlanJournalChanges, lastTenant); err != nil {
+		t.Fatal(err)
 	}
+	trace := captureOfferJournalQuery(t, pool)
+	var plan []byte
+	if err := pool.QueryRow(ctx, offerPlanExplain+trace.journalSQL, trace.journalArgs...).Scan(&plan); err != nil {
+		t.Fatal(err)
+	}
+	var result []offerPlanResult
+	if err := json.Unmarshal(plan, &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result) != 1 || result[0].Plan.ActualRows != 3 || strings.Contains(string(plan), "catalog_products") {
+		t.Fatalf("журнал не ограничился тремя ключами: %s", plan)
+	}
+	t.Logf("EXPLAIN (ANALYZE, BUFFERS):\n%s", plan)
+	if err := pool.QueryRow(ctx, offerPlanExplain+trace.batchSQL, trace.batchArgs...).Scan(&plan); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(plan, &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result) != 1 || result[0].Plan.ActualRows != 3 ||
+		!strings.Contains(string(plan), "catalog_products_pkey") ||
+		!strings.Contains(string(plan), "catalog_tile_key") {
+		t.Fatalf("плитки журнала читаются не по трём ключам: %s", plan)
+	}
+	t.Logf("EXPLAIN чтения трёх плиток:\n%s", plan)
 }
 
-func captureChangedOffersQuery(t *testing.T, pool *pgxpool.Pool, since time.Time) *offerPlanQueryTrace {
+func captureOfferJournalQuery(t *testing.T, pool *pgxpool.Pool) *offerPlanQueryTrace {
 	t.Helper()
 
 	ctx := context.Background()
@@ -221,14 +185,19 @@ func captureChangedOffersQuery(t *testing.T, pool *pgxpool.Pool, since time.Time
 	defer tracedPool.Close()
 
 	err = postgres.NewUnitOfWork(tracedPool).Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		_, err := tx.Offers().ChangedSince(ctx, since, ports.OfferKey{}, 100)
+		keys, err := tx.OfferIndexWork().Journal(ctx, "gen-1", ports.JournalMain, 100)
+		if err != nil {
+			return err
+		}
+		offers := make([]ids.OfferID, 0, len(keys))
+		for _, key := range keys {
+			offers = append(offers, ids.OfferID{Tenant: key.TenantID, Product: key.ProductID})
+		}
+		_, err = tx.Offers().Tiles(ctx, offers, nil)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if trace.sql == "" {
-		t.Fatal("не перехвачен SQL ChangedSince")
+	if err != nil || trace.journalSQL == "" || trace.batchSQL == "" {
+		t.Fatalf("не перехвачен SQL журнала или плиток: %v", err)
 	}
 	return trace
 }

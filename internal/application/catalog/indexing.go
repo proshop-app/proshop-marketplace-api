@@ -10,10 +10,6 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-// CatchUpMargin — запас догоняющего прохода перестроения: транзакция,
-// начатая до старта перестроения и зафиксированная после, тоже попадёт в него.
-const CatchUpMargin = 5 * time.Minute
-
 // Indexer переносит предложения из проекции в индекс. Источник истины —
 // проекция: индекс всегда можно собрать заново.
 type Indexer struct {
@@ -99,8 +95,8 @@ func (i *Indexer) scheduleStoreSummaryChanges(ctx context.Context, tx ports.Tx, 
 	return tx.StoreCards().ScheduleChanges(ctx, keys, i.clock.Now().Add(i.refreshDelay))
 }
 
-// SyncTenant переписывает все предложения магазина: после смены участника
-// или записи реестра меняется видимость всех его товаров.
+// SyncTenant обновляет все предложения магазина после изменения данных продавца
+// или восстановления участия.
 func (i *Indexer) SyncTenant(ctx context.Context, tenantID ids.TenantID) error {
 	var after ids.ProductID
 	put := func(docs []ports.OfferDocument) error {
@@ -166,7 +162,7 @@ func BuyerOffer(state ports.OfferState) (catalog.Offer, bool) {
 // не участвует и в индексе ему делать нечего. Скрытое предложение остаётся
 // в индексе документом без карточки: так старая запись не всплывёт.
 //
-// Версия — сумма версий товара, сигналов, участника и записи реестра. Каждая
+// Версия — сумма версий товара, сигналов, участника, реестра и видимости магазина. Каждая
 // растёт монотонно, снимок читается одним запросом, поэтому более поздний
 // снимок даёт версию не меньше прежней, а равная версия — тот же документ.
 func Document(state ports.OfferState) (ports.OfferDocument, bool) {
@@ -175,7 +171,7 @@ func Document(state ports.OfferState) (ports.OfferDocument, bool) {
 		return ports.OfferDocument{}, false
 	}
 	product := state.Product.State()
-	version := state.Product.Version() + state.Participant.Version()
+	version := state.Product.Version() + state.Participant.Version() + state.ShopVisibilityRevision
 	updatedAt := product.UpdatedAt
 	if state.Verdict != nil {
 		verdict := state.Verdict.State()
@@ -202,7 +198,7 @@ func Document(state ports.OfferState) (ports.OfferDocument, bool) {
 		Version:   version,
 	}
 
-	if !offer.Visible {
+	if !offer.Visible || state.ShopHidden {
 		return doc, true
 	}
 

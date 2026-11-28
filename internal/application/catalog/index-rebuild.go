@@ -27,7 +27,6 @@ func (i *Indexer) Rebuild(ctx context.Context) (RebuildResult, error) {
 }
 
 func (i *Indexer) rebuild(ctx context.Context) (RebuildResult, error) {
-	started := i.clock.Now()
 	generation, err := i.index.NewGeneration(ctx)
 	if err != nil {
 		return RebuildResult{}, err
@@ -37,7 +36,7 @@ func (i *Indexer) rebuild(ctx context.Context) (RebuildResult, error) {
 	var progress ports.IndexRebuildProgress
 	err = i.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		var err error
-		progress, err = tx.OfferIndexWork().BeginRebuild(ctx, generation, started)
+		progress, err = tx.OfferIndexWork().BeginRebuild(ctx, generation)
 		return err
 	})
 	if err != nil {
@@ -58,6 +57,9 @@ func (i *Indexer) rebuild(ctx context.Context) (RebuildResult, error) {
 	}
 
 	if err := i.catchUp(ctx, progress, put, &result); err != nil {
+		return result, err
+	}
+	if err := i.replayShopVisibility(ctx, put, &result); err != nil {
 		return result, err
 	}
 	return result, i.index.Activate(ctx, generation)
@@ -96,44 +98,6 @@ func (i *Indexer) rebuildPage(
 	}
 	i.observeIndexSkips(ctx, "rebuild", progress.Generation, skipped)
 	return next, nil
-}
-
-func (i *Indexer) catchUp(
-	ctx context.Context,
-	progress ports.IndexRebuildProgress,
-	put func([]ports.OfferDocument) error,
-	result *RebuildResult,
-) error {
-	since := progress.Started.Add(-CatchUpMargin)
-	var after ports.OfferKey
-	for {
-		var states []ports.TileState
-		err := i.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-			var err error
-			states, err = tx.Offers().TilePage(ctx, ports.TilePage{
-				After: tileCursor(after),
-				Since: since,
-				Limit: i.batch,
-			})
-			return err
-		})
-		if err != nil || len(states) == 0 {
-			return err
-		}
-
-		count, skipped, err := i.writeIndexPage(ctx, states, put)
-		if err != nil {
-			return err
-		}
-		result.CaughtUp += count
-		result.Skipped += len(skipped)
-		i.observeIndexSkips(ctx, "catch_up", progress.Generation, skipped)
-
-		if len(states) < i.batch {
-			return nil
-		}
-		after = lastOfferKey(states, after)
-	}
 }
 
 func lastOfferKey(states []ports.TileState, fallback ports.OfferKey) ports.OfferKey {

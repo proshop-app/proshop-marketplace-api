@@ -27,29 +27,17 @@ func (o offers) Tiles(_ context.Context, products []ids.OfferID, former []ports.
 }
 
 // TilePage возвращает следующую порцию плиток в тестовой проекции.
-func (o offers) TilePage(ctx context.Context, page ports.TilePage) ([]ports.TileState, error) {
+func (o offers) TilePage(_ context.Context, page ports.TilePage) ([]ports.TileState, error) {
 	selected := make(map[ports.TileKey]bool)
 	if page.TenantID != "" {
 		page.After.TenantID = page.TenantID
-	}
-	var changed map[ports.TileKey]bool
-	if !page.Since.IsZero() {
-		states, err := o.ChangedSince(ctx, page.Since, ports.OfferKey{}, len(o.d.products))
-		if err != nil {
-			return nil, err
-		}
-		changed = make(map[ports.TileKey]bool)
-		for _, state := range states {
-			p := state.Product.State()
-			changed[o.tileKey(productKey{p.TenantID, p.ProductID})] = true
-		}
 	}
 	for key := range o.d.products {
 		if _, ok := o.d.participants[key.tenant]; !ok || page.TenantID != "" && key.tenant != page.TenantID {
 			continue
 		}
 		tile := o.tileKey(key)
-		if tileBefore(page.After, tile) && (changed == nil || changed[tile]) {
+		if tileBefore(page.After, tile) {
 			selected[tile] = true
 		}
 	}
@@ -77,7 +65,11 @@ func (o offers) collectTiles(selected map[ports.TileKey]bool, changed map[produc
 	for key := range selected {
 		if seller, ok := o.d.participants[key.TenantID]; ok {
 			version := seller.Version + o.d.tenants[key.TenantID].Version
-			tiles = append(tiles, ports.TileState{Key: key, Version: version, UpdatedAt: time.Unix(0, 0)})
+			tiles = append(tiles, ports.TileState{
+				Key:       key,
+				Version:   version + o.d.directory.changes[key.TenantID].offerRevision,
+				UpdatedAt: time.Unix(0, 0),
+			})
 		}
 	}
 	sort.Slice(tiles, func(i, j int) bool { return tileBefore(tiles[i].Key, tiles[j].Key) })

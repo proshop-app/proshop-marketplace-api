@@ -19,7 +19,6 @@ type TileKey struct {
 type TilePage struct {
 	After    TileKey
 	TenantID ids.TenantID
-	Since    time.Time
 	Limit    int
 }
 
