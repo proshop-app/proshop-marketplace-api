@@ -31,6 +31,15 @@ var errReferenceUsage = errors.New(
 
 // reindex перестраивает индекс предложений из проекции.
 func reindex(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	options := flag.NewFlagSet("reindex", flag.ContinueOnError)
+	ifMissing := options.Bool("if-missing", false, "создать поколение, только если рабочего ещё нет")
+	if err := options.Parse(os.Args[2:]); err != nil {
+		return err
+	}
+	if options.NArg() != 0 {
+		return errors.New("неизвестные аргументы reindex")
+	}
+
 	pool, err := openCommandPool(ctx, cfg.Database)
 	if err != nil {
 		return err
@@ -39,6 +48,13 @@ func reindex(ctx context.Context, cfg config.Config, logger *slog.Logger) error 
 	index, err := openSearch(cfg)
 	if err != nil {
 		return err
+	}
+
+	if *ifMissing {
+		active, err := index.Exists(ctx)
+		if err != nil || active {
+			return err
+		}
 	}
 
 	uow := postgres.NewUnitOfWork(pool)

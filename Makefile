@@ -19,7 +19,7 @@ DATABASE_URL        ?= postgres://marketplace:marketplace@localhost:25432/market
 KAFKA_BROKERS       ?= localhost:29094
 KAFKA_TOPIC_PREFIX  ?=
 OPERATOR_TOKEN      ?= local-operator-token-0123456789abcdef
-HTTP_ADDR           ?= :8080
+HTTP_ADDR           ?= 127.0.0.1:8080
 REDIS_URL           ?= redis://localhost:26379/0
 # внутренний API сервера Proshop (PORT из его .env.example) и служебный токен к нему
 PLATFORM_API_URL          ?= http://localhost:5001
@@ -35,8 +35,15 @@ export REDIS_URL PLATFORM_API_URL SERVICE_TOKEN_MARKETPLACE SMSRU_MODE SEARCH_UR
 
 IMAGE ?= proshop-marketplace:dev
 TAXONOMY_IMAGE ?= proshop-marketplace-taxonomy:dev
-UNO_REFERENCE_DATA_DIR ?= ../uno-reference-data
+UNO_REFERENCE_DATA_DIR ?= $(or $(wildcard ../uno-reference-data),$(wildcard $(HOME)/Desktop/projects/uno-reference-data),../uno-reference-data)
+SEARCH_DEV_DIR ?= $(or $(wildcard ../proshop-search),$(wildcard $(HOME)/Desktop/GolandProjects/proshop-search),../proshop-search)
 TAXONOMY_BUNDLE ?=
+TAXONOMY_REFERENCE_DIR ?= $(UNO_REFERENCE_DATA_DIR)/taxonomy/reference
+
+DEV_ENV_KEYS := IDENTITY_HUB_URL IDENTITY_CLIENT_ID IDENTITY_BACKEND_SECRET IDENTITY_REFRESH_KEY \
+    MARKETPLACE_PUBLIC_URL PROMOTION_TIMEZONE DEV_SEARCH_BOOTSTRAP
+dev: export DEV_ENV_KEYS := $(DEV_ENV_KEYS)
+dev: export SEARCH_DEV_DIR := $(abspath $(SEARCH_DEV_DIR))
 
 .PHONY: dev infra-up infra-down migrate reindex test test-integration lint deadcode build image
 .PHONY: taxonomy-artifact taxonomy-check taxonomy-apply taxonomy-rollback taxonomy-image
@@ -44,11 +51,27 @@ TAXONOMY_BUNDLE ?=
 ## dev: инфраструктура, миграции, словари, таксономия и сервис с перезапуском при правках
 dev: taxonomy-artifact infra-up
 	$(MAKE) migrate
-	$(MAKE) reference-bootstrap
-	$(MAKE) reference-apply
+	$(MAKE) dev-reference
 # Только dev подтверждает замену дерева: это одноразовая среда разработки.
 	go run ./cmd/taxonomy apply --confirm-category-replacement
-	$(AIR) -c .air.toml
+	while IFS= read -r line; do key=$${line%%=*}; value=$${line#*=}; \
+	    case " $$DEV_ENV_KEYS " in *" $$key "*) export "$$key=$${!key:-$$value}" ;; esac; \
+	done < .env.example; \
+	exec bash scripts/dev.sh $(AIR) -c .air.toml
+
+# Последний импорт атомарен. Когда он уже выполнен, ранние поставки
+# нельзя запускать снова: часть их словарей уже на новой версии.
+.PHONY: dev-reference
+dev-reference:
+	@imported=$$(docker compose exec -T postgres psql -U marketplace -d marketplace -At -v ON_ERROR_STOP=1 \
+	    -c "SELECT EXISTS (SELECT 1 FROM reference.deliveries WHERE dictionary_code = 'abrasive_grit' AND version = 17 AND rolled_back_at IS NULL)") || exit $$?; \
+	if [[ "$$imported" != t ]]; then \
+	    $(MAKE) reference-bootstrap && \
+	    $(MAKE) reference-apply && \
+	    go run ./cmd/marketplace reference import --file "$(TAXONOMY_REFERENCE_DIR)/size-markings-v2.json" && \
+	    python3 scripts/stage-dev-reference.py "$(TAXONOMY_REFERENCE_DIR)/verticals-v17.json" tmp/verticals-dev.json && \
+	    go run ./cmd/marketplace reference import --file tmp/verticals-dev.json; \
+	fi
 
 ## infra-up: PostgreSQL, OpenSearch, Kafka (KRaft) и Redis, ждать готовности
 infra-up:
