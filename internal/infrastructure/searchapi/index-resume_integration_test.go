@@ -10,8 +10,11 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
@@ -36,8 +39,14 @@ type indexRecoveryProbe struct {
 
 type heldIndexActivation struct {
 	*fake.Index
-	entered chan struct{}
-	release chan struct{}
+	entered  chan struct{}
+	release  chan struct{}
+	replyErr error
+}
+
+type activationWriter struct {
+	tenant    ids.TenantID
+	projector *appcatalog.Projector
 }
 
 type indexSkipCounts map[string]int
@@ -85,7 +94,10 @@ func (x heldIndexActivation) Activate(ctx context.Context, generation string) er
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-x.release:
-		return x.Index.Activate(ctx, generation)
+		if err := x.Index.Activate(ctx, generation); err != nil {
+			return err
+		}
+		return x.replyErr
 	}
 }
 
@@ -97,10 +109,12 @@ func TestIndexActivationLeavesCatalogWritesAvailable(t *testing.T) {
 	clock := fake.NewClock(time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC))
 	identity := &fake.IDs{}
 	seedIndexRecoveryCatalog(t, uow, clock, identity)
+	lostReply := errors.New("ответ активации потерян")
 	index := heldIndexActivation{
-		Index:   fake.NewIndex(),
-		entered: make(chan struct{}),
-		release: make(chan struct{}),
+		Index:    fake.NewIndex(),
+		entered:  make(chan struct{}),
+		release:  make(chan struct{}),
+		replyErr: lostReply,
 	}
 	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
 	indexer := appcatalog.NewIndexer(uow, index, clock, 100, lock, nil, time.Minute)
@@ -120,17 +134,80 @@ func TestIndexActivationLeavesCatalogWritesAvailable(t *testing.T) {
 		t.Fatalf("пересборка завершилась до активации: %v", rebuildErr)
 	}
 
-	moderation := appmoderation.NewService(uow, clock, identity, appmoderation.Config{ProbationOffers: 50})
-	projector := appcatalog.NewProjector(uow, clock, moderation)
-	event := appcatalog.ProductEvent{Snapshot: recoverySnapshot("p21", clock.Now())}
-	if err := projector.ApplyProduct(ctx, event); err != nil {
-		t.Fatal(err)
-	}
+	replicas := writeDuringIndexActivation(ctx, t, pool, uow, clock, identity)
 	close(index.release)
 	<-finished
-	if rebuildErr != nil {
-		t.Fatal(rebuildErr)
+	if !errors.Is(rebuildErr, lostReply) || index.Active() == "" {
+		t.Fatalf("поколение не переключилось перед потерей ответа: %v", rebuildErr)
 	}
+	if rebuilt, err := indexer.Maintain(ctx); err != nil || rebuilt {
+		t.Fatalf("рабочее поколение требует нового обхода: %v, %v", rebuilt, err)
+	}
+	event := appcatalog.ProductEvent{Snapshot: recoverySnapshot("p41", clock.Now())}
+	if err := replicas[0].projector.ApplyProduct(ctx, event); err != nil {
+		t.Fatal(err)
+	}
+	if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		for _, epoch := range []ports.JournalEpoch{ports.JournalMain, ports.JournalTail} {
+			keys, err := tx.OfferIndexWork().Journal(ctx, index.Active(), epoch, 1)
+			if err != nil || len(keys) != 0 {
+				return fmt.Errorf("журнал после переключения открыт: %v, %w", keys, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeDuringIndexActivation(
+	ctx context.Context, t *testing.T, pool *pgxpool.Pool, uow ports.UnitOfWork, clock *fake.Clock, identity *fake.IDs,
+) []activationWriter {
+	t.Helper()
+	var replicas []activationWriter
+	for _, tenant := range []ids.TenantID{"t1", "t2", "t3"} {
+		if tenant != "t1" {
+			seedIndexRecoverySeller(t, uow, clock, tenant)
+		}
+		writerPool, err := pgxpool.NewWithConfig(ctx, pool.Config())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(writerPool.Close)
+		replica := postgres.NewUnitOfWork(writerPool)
+		moderation := appmoderation.NewService(replica, clock, identity, appmoderation.Config{ProbationOffers: 50})
+		replicas = append(replicas, activationWriter{
+			tenant:    tenant,
+			projector: appcatalog.NewProjector(replica, clock, moderation),
+		})
+	}
+	// Активация ждёт на канале, пока все независимые записи не завершатся.
+	var writers sync.WaitGroup
+	failures := make(chan error, 60)
+	for _, replica := range replicas {
+		writers.Add(1)
+		go func() {
+			defer writers.Done()
+			for n := range 20 {
+				key := ids.ProductID(fmt.Sprintf("p%d", n+21))
+				snapshot := recoverySnapshot(key, clock.Now())
+				snapshot.TenantID = replica.tenant
+				failures <- replica.projector.ApplyProduct(ctx, appcatalog.ProductEvent{Snapshot: snapshot})
+			}
+		}()
+	}
+	writers.Wait()
+	close(failures)
+	successful := 0
+	for err := range failures {
+		if err != nil {
+			t.Error(err)
+		} else {
+			successful++
+		}
+	}
+	t.Logf("до подтверждения переключения зафиксировано %d из 60 изменений на трёх пулах", successful)
+	return replicas
 }
 
 func TestIndexRecoveryWithSearch(t *testing.T) {
@@ -187,6 +264,16 @@ func TestIndexRecoveryWithSearch(t *testing.T) {
 		t.Fatalf("выдача после пересборки: %d, %v", page.Total, err)
 	}
 
+	dispatcher := checkOrdinaryTenantContinuation(ctx, t, pool, uow, clock, replica, skips, &attempts)
+	checkVisibilityContinuations(ctx, t, pool, uow, clock, identity, replica, &attempts)
+	checkTenantRecoveryFinal(ctx, t, clock, dispatcher, index, &attempts)
+}
+
+func checkOrdinaryTenantContinuation(
+	ctx context.Context, t *testing.T, pool *pgxpool.Pool, uow ports.UnitOfWork, clock *fake.Clock,
+	replica *appcatalog.Indexer, skips indexSkipCounts, attempts *[]string,
+) *messaging.Dispatcher {
+	t.Helper()
 	if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		return tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask("t1", clock.Now()))
 	}); err != nil {
@@ -204,11 +291,19 @@ func TestIndexRecoveryWithSearch(t *testing.T) {
 		},
 		map[string]messaging.Handler{appcatalog.TaskSyncTenant: replica.HandleTask},
 	)
-	attempts = nil
+	*attempts = nil
 	runTenantIndexPage(t, dispatcher, clock)
 	if skips["tenant"] != 1 {
 		t.Fatalf("нет пропуска отклонённого предложения: %v", skips)
 	}
+	return dispatcher
+}
+
+func checkVisibilityContinuations(
+	ctx context.Context, t *testing.T, pool *pgxpool.Pool, uow ports.UnitOfWork, clock *fake.Clock,
+	identity *fake.IDs, replica *appcatalog.Indexer, attempts *[]string,
+) {
+	t.Helper()
 	registry := appparticipant.NewRegistry(uow, clock, identity)
 	statuses := []participant.TenantStatus{
 		participant.TenantSuspended,
@@ -232,18 +327,48 @@ func TestIndexRecoveryWithSearch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	attempts = nil
+	visibility := visibilityDispatcher(postgres.NewTaskQueue(postgres.Single(pool)), clock, replica)
+	if err := runVisibilityPage(ctx, visibility, appcatalog.TaskShopVisibility); err != nil {
+		t.Fatal(err)
+	}
+	// Двадцать плиток обрабатываются двумя задачами по десять.
+	*attempts = nil
+	for range 2 {
+		outcomes, _, _, err := visibility.RunWork(ctx, []string{appcatalog.TaskShopVisibilitySweep})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, outcome := range outcomes {
+			if outcome.Err != nil {
+				t.Fatal(outcome.Err)
+			}
+		}
+	}
+	if want := []string{"~tile~p01", "~tile~p11"}; !slices.Equal(*attempts, want) {
+		t.Fatalf("публикация видимости: вызовы %v, ожидалось %v", *attempts, want)
+	}
+	if outcomes, _, _, err := visibility.RunWork(ctx, nil); err != nil || len(outcomes) != 0 {
+		t.Fatalf("изменения видимости не склеились: %v, %v", outcomes, err)
+	}
+}
+
+func checkTenantRecoveryFinal(
+	ctx context.Context, t *testing.T, clock *fake.Clock, dispatcher *messaging.Dispatcher,
+	index ports.OfferIndex, attempts *[]string,
+) {
+	t.Helper()
+	*attempts = nil
 	for range 5 {
 		runTenantIndexPage(t, dispatcher, clock)
 	}
-	if want := []string{"~tile~p11", "~tile~p01", "~tile~p11"}; !slices.Equal(attempts, want) {
-		t.Fatalf("индексация магазина: вызовы %v, ожидалось %v", attempts, want)
+	if want := []string{"~tile~p11", "~tile~p01", "~tile~p11"}; !slices.Equal(*attempts, want) {
+		t.Fatalf("индексация магазина: вызовы %v, ожидалось %v", *attempts, want)
 	}
 	outcomes, _, _, err := dispatcher.RunWork(ctx, nil)
 	if err != nil || len(outcomes) != 0 {
 		t.Fatalf("лишние продолжения: %v, %v", outcomes, err)
 	}
-	page, err = index.Search(ctx, ports.OfferQuery{Limit: 20})
+	page, err := index.Search(ctx, ports.OfferQuery{Limit: 20})
 	if err != nil || page.Total != 0 {
 		t.Fatalf("отключённый магазин в выдаче: %d, %v", page.Total, err)
 	}
@@ -270,6 +395,13 @@ func runTenantIndexPage(t *testing.T, dispatcher *messaging.Dispatcher, clock *f
 
 func seedIndexRecoveryCatalog(t *testing.T, uow ports.UnitOfWork, clock ports.Clock, identity *fake.IDs) {
 	t.Helper()
+	seedIndexRecoveryCatalogSize(t, uow, clock, identity, 20)
+}
+
+func seedIndexRecoveryCatalogSize(
+	t *testing.T, uow ports.UnitOfWork, clock ports.Clock, identity *fake.IDs, size int,
+) {
+	t.Helper()
 	ctx := context.Background()
 	_, err := apptaxonomy.NewService(uow, clock, nil).Apply(ctx, taxonomy.Release{
 		Checksum: strings.Repeat("a", 64),
@@ -285,10 +417,29 @@ func seedIndexRecoveryCatalog(t *testing.T, uow ports.UnitOfWork, clock ports.Cl
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+	seedIndexRecoverySeller(t, uow, clock, "t1")
+	moderation := appmoderation.NewService(uow, clock, identity, appmoderation.Config{ProbationOffers: 50})
+	projector := appcatalog.NewProjector(uow, clock, moderation)
+	for first := 1; first <= size; first += 100 {
+		last := min(first+99, size)
+		events := make([]appcatalog.ProductEvent, 0, last-first+1)
+		for n := first; n <= last; n++ {
+			product := ids.ProductID(fmt.Sprintf("p%02d", n))
+			events = append(events, appcatalog.ProductEvent{Snapshot: recoverySnapshot(product, clock.Now())})
+		}
+		if err := projector.ApplyProducts(ctx, events); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func seedIndexRecoverySeller(t *testing.T, uow ports.UnitOfWork, clock ports.Clock, id ids.TenantID) {
+	t.Helper()
+	ctx := context.Background()
+	err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		event := participant.RegistryEvent{
-			TenantID: "t1",
-			Slug:     "t1",
+			TenantID: id,
+			Slug:     string(id),
 			Status:   participant.TenantActive,
 			At:       clock.Now(),
 		}
@@ -319,16 +470,6 @@ func seedIndexRecoveryCatalog(t *testing.T, uow ports.UnitOfWork, clock ports.Cl
 		return tx.Participants().Add(ctx, seller)
 	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	moderation := appmoderation.NewService(uow, clock, identity, appmoderation.Config{ProbationOffers: 50})
-	projector := appcatalog.NewProjector(uow, clock, moderation)
-	events := make([]appcatalog.ProductEvent, 0, 20)
-	for n := 1; n <= 20; n++ {
-		product := ids.ProductID(fmt.Sprintf("p%02d", n))
-		events = append(events, appcatalog.ProductEvent{Snapshot: recoverySnapshot(product, clock.Now())})
-	}
-	if err := projector.ApplyProducts(ctx, events); err != nil {
 		t.Fatal(err)
 	}
 }

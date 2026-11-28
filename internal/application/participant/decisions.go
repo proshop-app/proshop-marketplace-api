@@ -3,6 +3,7 @@ package participant
 import (
 	"context"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
@@ -12,6 +13,13 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
+)
+
+const (
+	actionEnable  = "enable"
+	actionDisable = "disable"
+	actionReturn  = "return"
+	actionTrust   = "trust"
 )
 
 // DecisionPage сохраняет окно журнала вместе с общим числом записей.
@@ -29,7 +37,7 @@ func (s *Service) SetTrust(
 	trust string,
 	decision participant.Decision,
 ) (View, error) {
-	return s.decide(ctx, tenant, "trust", trust, decision)
+	return s.decide(ctx, tenant, actionTrust, trust, decision)
 }
 
 func (s *Service) decide(
@@ -40,7 +48,7 @@ func (s *Service) decide(
 	decision participant.Decision,
 ) (View, error) {
 	decision.Note = strings.TrimSpace(decision.Note)
-	if utf8.RuneCountInString(decision.Note) > 2000 || (action != "enable" && decision.Note == "") {
+	if utf8.RuneCountInString(decision.Note) > 2000 || (action != actionEnable && decision.Note == "") {
 		return View{}, participant.ErrInvalidNote
 	}
 	var view View
@@ -55,22 +63,22 @@ func (s *Service) decide(
 		}
 		decision.ReasonMessage = message
 		previous := p.State().Trust
-		if action != "trust" {
+		if action != actionTrust {
 			previous = string(p.Stage())
 		}
 		now := s.clock.Now()
 		changed := false
 		switch action {
-		case "enable":
+		case actionEnable:
 			changed, err = p.Enable(now)
-		case "disable":
+		case actionDisable:
 			if p.Stage() != participant.StageConnected && p.Stage() != participant.StageDisconnected {
 				return participant.ErrConflict
 			}
 			changed = p.Disable(now)
-		case "return":
+		case actionReturn:
 			changed, err = p.Return(now)
-		case "trust":
+		case actionTrust:
 			changed, err = p.SetTrust(value, now)
 		}
 		if err != nil {
@@ -87,38 +95,73 @@ func (s *Service) decide(
 				PreviousValue: previous,
 				At:            now,
 			}
-			if action != "trust" {
-				p.RecordDecision(record)
-			}
-			if err := tx.Participants().Update(ctx, p); err != nil {
+			if err := saveParticipantDecision(ctx, tx, p, record); err != nil {
 				return err
-			}
-			if err := tx.ParticipantDecisions().Add(ctx, record); err != nil {
-				return err
-			}
-			if err := tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask(tenant, now)); err != nil {
-				return err
-			}
-			if err := tx.Outbox().Enqueue(ctx, ports.StoreCardTask(tenant, now)); err != nil {
-				return err
-			}
-			if err := tx.Outbox().Enqueue(ctx, moderationstatus.ParticipantTask(tenant, now)); err != nil {
-				return err
-			}
-			if action == "trust" {
-				task := appmoderation.ReevaluateTask(tenant, now)
-				if value == participant.Trusted {
-					task = appmoderation.AllowTrustedTask(tenant, "", now)
-				}
-				if err := tx.Outbox().Enqueue(ctx, task); err != nil {
-					return err
-				}
 			}
 		}
 		view, err = s.withTenant(ctx, tx, p)
 		return err
 	})
 	return view, err
+}
+
+func saveParticipantDecision(
+	ctx context.Context,
+	tx ports.Tx,
+	p *participant.Participant,
+	record participant.DecisionRecord,
+) error {
+	if record.Action != actionTrust {
+		p.RecordDecision(record)
+	}
+	if err := tx.Participants().Update(ctx, p); err != nil {
+		return err
+	}
+	if err := tx.ParticipantDecisions().Add(ctx, record); err != nil {
+		return err
+	}
+	if err := scheduleDecisionCatalog(ctx, tx, p, record.Action, record.At); err != nil {
+		return err
+	}
+	if err := tx.Outbox().Enqueue(ctx, ports.StoreCardTask(record.TenantID, record.At)); err != nil {
+		return err
+	}
+	if err := tx.Outbox().Enqueue(ctx, moderationstatus.ParticipantTask(record.TenantID, record.At)); err != nil {
+		return err
+	}
+	if record.Action == actionTrust {
+		task := appmoderation.ReevaluateTask(record.TenantID, record.At)
+		if record.Value == participant.Trusted {
+			task = appmoderation.AllowTrustedTask(record.TenantID, "", record.At)
+		}
+		return tx.Outbox().Enqueue(ctx, task)
+	}
+	return nil
+}
+
+func scheduleDecisionCatalog(
+	ctx context.Context,
+	tx ports.Tx,
+	p *participant.Participant,
+	action string,
+	now time.Time,
+) error {
+	source := ports.ShopVisibilityParticipant
+	switch action {
+	case actionEnable:
+		scheduled, err := appcatalog.ScheduleShopVisibility(ctx, tx, p.TenantID(), source, true, now)
+		if err != nil || scheduled {
+			return err
+		}
+		return tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask(p.TenantID(), now))
+	case actionDisable:
+		_, err := appcatalog.ScheduleShopVisibility(ctx, tx, p.TenantID(), source, false, now)
+		return err
+	case actionTrust:
+		return tx.Outbox().Enqueue(ctx, appcatalog.SyncTenantTask(p.TenantID(), now))
+	default:
+		return nil
+	}
 }
 
 // ListDecisions ограничивает объём истории участника.

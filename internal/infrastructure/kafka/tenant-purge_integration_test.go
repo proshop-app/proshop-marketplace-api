@@ -363,7 +363,7 @@ func seedPurgeIndex(ctx context.Context, t *testing.T) ports.OfferIndex {
 
 func purgeOffer(tenant, product string) ports.OfferDocument {
 	key := ids.OfferID{Tenant: ids.TenantID(tenant), Product: ids.ProductID(product)}
-	return ports.OfferDocument{
+	member := ports.OfferDocument{
 		ID:         key.String(),
 		TenantID:   tenant,
 		ProductID:  product,
@@ -374,6 +374,16 @@ func purgeOffer(tenant, product string) ports.OfferDocument {
 		CategoryID: "c1",
 		Price:      100,
 		UpdatedAt:  time.Now(),
+	}
+	key.Product = ports.TileDocumentPrefix + key.Product
+	return ports.OfferDocument{
+		ID:        key.String(),
+		TenantID:  tenant,
+		ProductID: string(key.Product),
+		Version:   member.Version,
+		Visible:   true,
+		UpdatedAt: member.UpdatedAt,
+		Tile:      &ports.TileDocument{Key: product, Members: []ports.OfferDocument{member}},
 	}
 }
 

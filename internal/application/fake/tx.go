@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"sort"
-	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
@@ -30,12 +29,6 @@ type registry struct{ d *data }
 type products struct{ d *data }
 
 type signals struct{ d *data }
-
-type outbox struct{ d *data }
-
-type inbox struct{ d *data }
-
-type parked struct{ d *data }
 
 type offers struct{ d *data }
 
@@ -277,73 +270,13 @@ func versionMatches[K comparable, V any](rows map[K]V, key K, origin int64, vers
 	return ok && version(stored) == origin
 }
 
-func (o outbox) Enqueue(_ context.Context, task ports.NewTask) error {
-	next := task.AvailableAt
-	if next.IsZero() {
-		next = task.At
-	}
-	if task.DedupKey != "" {
-		for i, row := range o.d.outbox {
-			if row.DedupKey == task.DedupKey && row.DoneAt == nil && row.Attempts == 0 {
-				if next.Before(row.NextAt) {
-					o.d.outbox[i].NextAt = next
-				}
-				return nil
-			}
-		}
-	}
-
-	o.d.nextTaskID++
-	o.d.outbox = append(o.d.outbox, OutboxRow{
-		ID:        o.d.nextTaskID,
-		Kind:      task.Kind,
-		TenantID:  task.TenantID,
-		DedupKey:  task.DedupKey,
-		Payload:   task.Payload,
-		NextAt:    next,
-		CreatedAt: task.At,
-	})
-
-	return nil
-}
-
-func (o outbox) EnqueueBatch(ctx context.Context, tasks []ports.NewTask) error {
-	for _, task := range tasks {
-		if err := o.Enqueue(ctx, task); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (i inbox) MarkProcessed(_ context.Context, eventID string, at time.Time) (bool, error) {
-	if _, ok := i.d.processed[eventID]; ok {
-		return false, nil
-	}
-
-	i.d.processed[eventID] = at
-
-	return true, nil
-}
-
-func (p parked) Park(_ context.Context, event ports.ParkedEvent) error {
-	key := parkedKey{event.Topic, event.Partition, event.Offset}
-	if _, ok := p.d.parked[key]; !ok {
-		event.Control.Status = "parked"
-		event.Control.Version = 1
-		p.d.nextParkedID++
-		event.Control.ID = p.d.nextParkedID
-		event.Control.UpdatedAt = event.ParkedAt
-		p.d.parked[key] = event
-	}
-
-	return nil
-}
-
 func (o offers) state(key productKey) ports.OfferState {
+	visibility := o.d.directory.changes[key.tenant]
 	state := ports.OfferState{
-		Product:             catalog.RestoreProduct(o.d.products[key]),
-		StoreSummaryPending: o.d.storeSummaryPending[key],
+		Product:                catalog.RestoreProduct(o.d.products[key]),
+		StoreSummaryPending:    o.d.storeSummaryPending[key],
+		ShopHidden:             visibility.offerDisabled || visibility.offerInactive,
+		ShopVisibilityRevision: visibility.offerRevision,
 	}
 	if v, ok := o.d.moderation.verdicts[key]; ok {
 		state.Verdict = moderation.RestoreVerdict(v)
@@ -429,35 +362,6 @@ func (o offers) ParticipantOffers(_ context.Context, position ports.OfferKey, li
 		_, ok := o.d.participants[key.tenant]
 
 		return ok && after(key, position)
-	})
-
-	return o.page(keys, limit), nil
-}
-
-func (o offers) ChangedSince(
-	_ context.Context,
-	since time.Time,
-	position ports.OfferKey,
-	limit int,
-) ([]ports.OfferState, error) {
-	keys := o.keys(func(key productKey) bool {
-		p, ok := o.d.participants[key.tenant]
-		if !ok || !after(key, position) {
-			return false
-		}
-
-		changed := !o.d.products[key].UpdatedAt.Before(since) || !p.UpdatedAt.Before(since)
-		if v, ok := o.d.moderation.verdicts[key]; ok && !v.UpdatedAt.Before(since) {
-			changed = true
-		}
-		if s, ok := o.d.signals[key]; ok && !s.UpdatedAt.Before(since) {
-			changed = true
-		}
-		if t, ok := o.d.tenants[key.tenant]; ok && !t.UpdatedAt.Before(since) {
-			changed = true
-		}
-
-		return changed
 	})
 
 	return o.page(keys, limit), nil

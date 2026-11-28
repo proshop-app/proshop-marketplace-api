@@ -21,7 +21,7 @@ func TestFacetValuesSearchContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	docs := []ports.OfferDocument{
-		{
+		singleOfferTile(ports.OfferDocument{
 			ID:                   "t1~p1",
 			TenantID:             "t1",
 			ProductID:            "p1",
@@ -38,7 +38,7 @@ func TestFacetValuesSearchContract(t *testing.T) {
 			UpdatedAt:            time.Now(),
 			Price:                int64(100),
 			BasePrice:            int64(100),
-		},
+		}),
 	}
 	if err := index.PutGeneration(ctx, generation, docs); err != nil {
 		t.Fatal(err)

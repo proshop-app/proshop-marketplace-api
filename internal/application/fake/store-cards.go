@@ -18,8 +18,11 @@ type storeDirectory struct {
 }
 
 type directoryChange struct {
-	revision int64
-	card     ports.ShopDirectoryCard
+	revision      int64
+	card          ports.ShopDirectoryCard
+	offerRevision int64
+	offerDisabled bool
+	offerInactive bool
 }
 
 func (r storeCards) ScheduleChanges(ctx context.Context, keys []ids.OfferID, at time.Time) error {
@@ -50,24 +53,26 @@ func (r storeCards) Hide(_ context.Context, tenant ids.TenantID) error {
 	if !ok {
 		return nil
 	}
-	previous := record
 	record.Public = false
 	record.PagePublic = false
-	r.publishDirectory(previous, record)
+	r.publishDirectory(record)
 	r.d.storeCards[tenant] = record
 	return nil
 }
 
-func (r storeCards) publishDirectory(previous, record ports.StoreRecord) {
-	before, after := directoryCard(previous), directoryCard(record)
-	if before == after {
+func (r storeCards) publishDirectory(record ports.StoreRecord) {
+	tenant := record.Header.TenantID
+	change := r.d.directory.changes[tenant]
+	card := directoryCard(record)
+	if change.offerDisabled || change.offerInactive {
+		card = ports.ShopDirectoryCard{}
+	}
+	if change.card == card {
 		return
 	}
 	r.d.directory.revision++
-	r.d.directory.changes[record.Header.TenantID] = directoryChange{
-		revision: r.d.directory.revision,
-		card:     after,
-	}
+	change.revision, change.card = r.d.directory.revision, card
+	r.d.directory.changes[tenant] = change
 }
 
 func (r storeCards) Save(_ context.Context, record ports.StoreRecord) error {
@@ -78,7 +83,7 @@ func (r storeCards) Save(_ context.Context, record ports.StoreRecord) error {
 		record.Summary.Hidden = previous.Summary.Hidden
 		record.ProfileVersion = previous.ProfileVersion
 	}
-	r.publishDirectory(previous, record)
+	r.publishDirectory(record)
 	r.d.storeCards[record.Header.TenantID] = record
 	return nil
 }

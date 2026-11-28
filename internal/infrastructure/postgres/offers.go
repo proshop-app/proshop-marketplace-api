@@ -37,12 +37,13 @@ const (
 			CASE WHEN mv.tenant_id IS NULL THEN NULL ELSE
 				to_jsonb(mv) || jsonb_build_object('operator', jsonb_build_object(
 					'id', mv.operator_id, 'name', mv.operator_name))
-			END`
+			END, COALESCE(sd.offer_revision, 0), COALESCE(NOT (sd.offer_enabled AND sd.offer_active), false)`
 	offerJoins = `
 		FROM catalog_products p
 		LEFT JOIN offers o ON o.tenant_id = p.tenant_id AND o.product_id = p.product_id
 		LEFT JOIN participants pa ON pa.tenant_id = p.tenant_id
 		LEFT JOIN tenants t ON t.tenant_id = p.tenant_id
+		LEFT JOIN shop_directory_changes sd ON sd.tenant_id = p.tenant_id
 		LEFT JOIN moderation_verdicts mv ON mv.tenant_id = p.tenant_id AND mv.product_id = p.product_id`
 
 	selectOffer = offerSelectWithSummary + `
@@ -57,14 +58,6 @@ const (
 		WHERE pa.tenant_id IS NOT NULL AND (p.tenant_id, p.product_id) > ($1, $2)
 		ORDER BY p.tenant_id, p.product_id
 		LIMIT $3`
-
-	selectChangedOffers = offerSelect + `
-		WHERE pa.tenant_id IS NOT NULL
-			AND (p.tenant_id, p.product_id) > ($1, $2)
-			AND (p.updated_at >= $3 OR o.updated_at >= $3 OR pa.updated_at >= $3
-				OR t.updated_at >= $3 OR mv.updated_at >= $3)
-		ORDER BY p.tenant_id, p.product_id
-		LIMIT $4`
 )
 
 // Offers — чтение проекции для индекса.
@@ -74,12 +67,14 @@ type Offers struct {
 
 // offerRow — строка предложения: товар и всё, что к нему присоединено.
 type offerRow struct {
-	storeSummaryPending bool
-	verdict             []byte
-	product             productRow
-	signals             signalsRow
-	participant         participantRow
-	tenant              tenantRow
+	storeSummaryPending    bool
+	shopHidden             bool
+	shopVisibilityRevision int64
+	verdict                []byte
+	product                productRow
+	signals                signalsRow
+	participant            participantRow
+	tenant                 tenantRow
 }
 
 // participantRow — участник из LEFT JOIN: у товара без участника все поля пусты.
@@ -132,16 +127,6 @@ func (r *Offers) ParticipantOffers(ctx context.Context, after ports.OfferKey, li
 	return r.query(ctx, selectParticipantOffers, string(after.TenantID), string(after.ProductID), limit)
 }
 
-// ChangedSince — предложения участников, у которых что-то менялось не раньше since.
-func (r *Offers) ChangedSince(
-	ctx context.Context,
-	since time.Time,
-	after ports.OfferKey,
-	limit int,
-) ([]ports.OfferState, error) {
-	return r.query(ctx, selectChangedOffers, string(after.TenantID), string(after.ProductID), since, limit)
-}
-
 func (r *Offers) query(ctx context.Context, sql string, args ...any) ([]ports.OfferState, error) {
 	rows, err := rawSQL(ctx, r.db, sql, args...).Rows()
 	if err != nil {
@@ -186,7 +171,7 @@ func (r *offerRow) targets() []any {
 	targets = append(targets, r.participant.targets()...)
 
 	targets = append(targets, r.tenant.targets()...)
-	return append(targets, &r.verdict, &r.storeSummaryPending)
+	return append(targets, &r.verdict, &r.shopVisibilityRevision, &r.shopHidden, &r.storeSummaryPending)
 }
 
 func (r *offerRow) state() (ports.OfferState, error) {
@@ -201,11 +186,13 @@ func (r *offerRow) state() (ports.OfferState, error) {
 	}
 
 	state := ports.OfferState{
-		StoreSummaryPending: r.storeSummaryPending,
-		Product:             product,
-		Signals:             r.signals.signals(),
-		Participant:         member,
-		Tenant:              r.tenant.tenant(),
+		StoreSummaryPending:    r.storeSummaryPending,
+		ShopHidden:             r.shopHidden,
+		ShopVisibilityRevision: r.shopVisibilityRevision,
+		Product:                product,
+		Signals:                r.signals.signals(),
+		Participant:            member,
+		Tenant:                 r.tenant.tenant(),
 	}
 
 	if len(r.verdict) > 0 {

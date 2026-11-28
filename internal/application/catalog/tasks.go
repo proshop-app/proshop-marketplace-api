@@ -15,7 +15,7 @@ const (
 	// TaskSyncOffer — переписать в индексе одно предложение.
 	TaskSyncOffer = ports.TaskSyncOffer
 	// TaskSyncTenant — переписать в индексе все предложения магазина.
-	TaskSyncTenant = "catalog.tenant.sync"
+	TaskSyncTenant = ports.TaskSyncTenant
 )
 
 // ErrInvalidTask — задача outbox повреждена.

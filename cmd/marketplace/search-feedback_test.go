@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -69,8 +70,10 @@ func TestSearchPurchaseRetriesAndExpires(t *testing.T) {
 		t.Fatal("просроченная покупка должна завершиться без вызова поиска", outcomes, err, got)
 	}
 	if !slices.Contains(searchLaneKinds, searchfeedback.TaskPurchase) ||
-		!slices.Contains(searchLaneKinds, ports.TaskPurgeTenant) {
-		t.Fatal("покупка и очистка магазина обращаются к поиску", searchLaneKinds)
+		!slices.Contains(searchLaneKinds, ports.TaskPurgeTenant) ||
+		!slices.Contains(searchLaneKinds, appcatalog.TaskShopVisibilitySweep) ||
+		slices.Contains(searchLaneKinds, appcatalog.TaskShopVisibility) {
+		t.Fatal("сигнал скрытия должен идти отдельно от записей индекса", searchLaneKinds)
 	}
 }
 

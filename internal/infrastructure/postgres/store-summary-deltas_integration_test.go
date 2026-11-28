@@ -257,8 +257,21 @@ func TestStoreSummaryMigrationQueuesExistingCatalog(t *testing.T) {
 	uow := postgres.NewUnitOfWork(pool)
 	clock := fake.NewClock(at(12))
 	seedSummarySeller(t, uow, clock)
-	p := summarySnapshot("p1", "c1", "", 100, 4, 10)
-	applySummarySnapshot(t, appcatalog.NewProjector(uow, clock, nil), p)
+	product, err := catalog.NewProduct(summarySnapshot("p1", "c1", "", 100, 4, 10), clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Фикстура версии 79 содержит только данные проекции, которые читает миграция сводок.
+	if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		definition, err := tx.Taxonomy().Current(ctx)
+		if err != nil {
+			return err
+		}
+		product.Revalidate(definition, clock.Now())
+		return tx.Products().Save(ctx, product)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	allowSummaryProducts(t, uow, "p1")
 	if err := postgres.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)

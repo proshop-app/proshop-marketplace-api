@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -112,7 +113,6 @@ func (s *Settings) SyncOne(ctx context.Context, tenantID ids.TenantID) (bool, er
 		now := s.clock.Now()
 		oldName := p.Name()
 		cardBefore := p.State().StoreCard
-		hiddenBefore := cardBefore.Hidden
 		shopChanged, err := p.ApplyShopSettings(
 			settings.Delivery,
 			now,
@@ -131,27 +131,8 @@ func (s *Settings) SyncOne(ctx context.Context, tenantID ids.TenantID) (bool, er
 		}
 		changed = changed || cardChanged
 
-		remaining := p.State().StoreCard.Hidden
-		for _, hidden := range hiddenBefore {
-			stillHidden := false
-			for _, current := range remaining {
-				stillHidden = stillHidden || current.Key == hidden.Key
-			}
-			if stillHidden {
-				continue
-			}
-			if err := tx.ParticipantDecisions().Add(ctx, participant.DecisionRecord{
-				ID:            s.ids.NewUUID(),
-				TenantID:      tenantID,
-				Actor:         participant.ActorSystem,
-				Action:        participant.ActionCardShow,
-				Value:         hidden.Key,
-				PreviousValue: cardBefore.Profile.FieldValue(hidden.Key),
-				Decision:      participant.Decision{Note: "Значение пункта изменилось при сверке"},
-				At:            now,
-			}); err != nil {
-				return err
-			}
+		if err := s.recordResyncedCardFields(ctx, tx, tenantID, cardBefore, p.State().StoreCard, now); err != nil {
+			return err
 		}
 
 		if !changed {
@@ -171,6 +152,34 @@ func (s *Settings) SyncOne(ctx context.Context, tenantID ids.TenantID) (bool, er
 	})
 
 	return changed, errors.Join(err, invalid)
+}
+
+func (s *Settings) recordResyncedCardFields(
+	ctx context.Context, tx ports.Tx, tenantID ids.TenantID, previous, current participant.StoreCard, now time.Time,
+) error {
+	remaining := current.Hidden
+	for _, hidden := range previous.Hidden {
+		stillHidden := false
+		for _, current := range remaining {
+			stillHidden = stillHidden || current.Key == hidden.Key
+		}
+		if stillHidden {
+			continue
+		}
+		if err := tx.ParticipantDecisions().Add(ctx, participant.DecisionRecord{
+			ID:            s.ids.NewUUID(),
+			TenantID:      tenantID,
+			Actor:         participant.ActorSystem,
+			Action:        participant.ActionCardShow,
+			Value:         hidden.Key,
+			PreviousValue: previous.Profile.FieldValue(hidden.Key),
+			Decision:      participant.Decision{Note: "Значение пункта изменилось при сверке"},
+			At:            now,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // HandleTask — внеочередная сверка из outbox. Участника уже нет — сверять нечего.

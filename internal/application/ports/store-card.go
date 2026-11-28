@@ -82,6 +82,22 @@ type ShopPage struct {
 	Offset int        `json:"offset"`
 }
 
+// ShopVisibilitySource задаёт источник одного из двух признаков видимости.
+type ShopVisibilitySource uint8
+
+// Признаки участия и реестра обновляются независимо.
+const (
+	ShopVisibilityParticipant ShopVisibilitySource = iota
+	ShopVisibilityRegistry
+)
+
+// ShopOfferVisibility — последнее изменение видимости предложений магазина.
+type ShopOfferVisibility struct {
+	TenantID ids.TenantID `json:"tenantId"`
+	Revision int64        `json:"revision"`
+	Hidden   bool         `json:"hidden"`
+}
+
 // ShopDirectoryCard содержит поля для поиска по имени, сортировки и маршрута.
 type ShopDirectoryCard struct {
 	TenantID ids.TenantID `json:"tenantId"`
@@ -147,6 +163,14 @@ type StoreCards interface {
 	// List отбирает публичные магазины с общим числом до пагинации.
 	List(context.Context, string, int, int) (ShopPage, error)
 	Directory(context.Context, int64) (ShopDirectory, error)
+	SetOfferVisibility(
+		ctx context.Context,
+		tenant ids.TenantID,
+		source ShopVisibilitySource,
+		available bool,
+	) (bool, error)
+	OfferVisibility(context.Context, ids.TenantID) (ShopOfferVisibility, error)
+	ChangedOfferVisibility(context.Context, ids.TenantID, int) ([]ShopOfferVisibility, error)
 }
 
 // StoreCardCache хранит только сериализованные неперсональные карточки и списки магазинов.
@@ -158,6 +182,12 @@ type StoreCardCache interface {
 const (
 	// TaskSyncOffer — актуализация одного предложения в индексе.
 	TaskSyncOffer = "catalog.offer.sync"
+	// TaskSyncTenant переписывает все плитки магазина.
+	TaskSyncTenant = "catalog.tenant.sync"
+	// TaskShopVisibility передаёт сигнал скрытия до обхода плиток.
+	TaskShopVisibility = "catalog.shop.visibility"
+	// TaskShopVisibilitySweep обновляет плитки после смены видимости.
+	TaskShopVisibilitySweep = "catalog.shop.visibility.sweep"
 	// TaskStoreCard — пересчёт готовой сводки, склеенный по магазину.
 	TaskStoreCard = "participant.store-card.refresh"
 )

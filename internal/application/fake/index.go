@@ -27,7 +27,9 @@ type Index struct {
 
 // NewIndex — индекс без рабочего поколения.
 func NewIndex() *Index {
-	return &Index{generations: map[string]map[string]ports.OfferDocument{}}
+	return &Index{
+		generations: map[string]map[string]ports.OfferDocument{},
+	}
 }
 
 // Exists — рабочее поколение заведено.
