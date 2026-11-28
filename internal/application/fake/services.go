@@ -32,14 +32,6 @@ type Calls struct {
 	StatusErr error
 }
 
-// Sessions — сессии в памяти.
-type Sessions struct {
-	mu       sync.Mutex
-	sessions map[string]buyer.Session
-	// SaveErr, если задан, возвращается из Save.
-	SaveErr error
-}
-
 // Limiter — лимиты частоты без окна: счётчик на ключ.
 type Limiter struct {
 	RetryAfter time.Duration
@@ -161,56 +153,6 @@ func (c *Calls) Asked() int {
 	defer c.mu.Unlock()
 
 	return c.asked
-}
-
-// NewSessions — пустое хранилище сессий.
-func NewSessions() *Sessions {
-	return &Sessions{sessions: map[string]buyer.Session{}}
-}
-
-// Save сохраняет сессию.
-func (s *Sessions) Save(_ context.Context, session buyer.Session) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.SaveErr != nil {
-		return s.SaveErr
-	}
-
-	s.sessions[session.TokenHash] = session
-
-	return nil
-}
-
-// Get — сессия по отпечатку.
-func (s *Sessions) Get(_ context.Context, hash string) (buyer.Session, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	session, ok := s.sessions[hash]
-	if !ok {
-		return buyer.Session{}, buyer.ErrSessionNotFound
-	}
-
-	return session, nil
-}
-
-// Delete удаляет сессию.
-func (s *Sessions) Delete(_ context.Context, hash string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	delete(s.sessions, hash)
-
-	return nil
-}
-
-// Count — число сессий.
-func (s *Sessions) Count() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return len(s.sessions)
 }
 
 // NewLimiter — лимиты с нулевыми счётчиками.

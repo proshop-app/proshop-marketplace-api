@@ -27,13 +27,3 @@ type ChallengeRepository interface {
 	// Update сохраняет условно по исходным статусу и версии; не совпали — ErrChallengeConflict.
 	Update(ctx context.Context, challenge *Challenge) error
 }
-
-// SessionRepository — сессии покупателей с собственным сроком жизни.
-type SessionRepository interface {
-	// Save сохраняет сессию до её ExpiresAt.
-	Save(ctx context.Context, session Session) error
-	// Get — сессия по отпечатку токена; нет или истекла — ErrSessionNotFound.
-	Get(ctx context.Context, tokenHash string) (Session, error)
-	// Delete удаляет сессию; отсутствующая — не ошибка.
-	Delete(ctx context.Context, tokenHash string) error
-}

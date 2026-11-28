@@ -3,17 +3,12 @@ package fake
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
 type outbox struct{ d *data }
-
-type inbox struct{ d *data }
-
-type parked struct{ d *data }
 
 func (o outbox) Enqueue(_ context.Context, task ports.NewTask) error {
 	o.recordIndexTask(task)
@@ -81,29 +76,5 @@ func (o outbox) EnqueueBatch(ctx context.Context, tasks []ports.NewTask) error {
 			return err
 		}
 	}
-	return nil
-}
-
-func (i inbox) MarkProcessed(_ context.Context, eventID string, at time.Time) (bool, error) {
-	if _, ok := i.d.processed[eventID]; ok {
-		return false, nil
-	}
-
-	i.d.processed[eventID] = at
-
-	return true, nil
-}
-
-func (p parked) Park(_ context.Context, event ports.ParkedEvent) error {
-	key := parkedKey{event.Topic, event.Partition, event.Offset}
-	if _, ok := p.d.parked[key]; !ok {
-		event.Control.Status = "parked"
-		event.Control.Version = 1
-		p.d.nextParkedID++
-		event.Control.ID = p.d.nextParkedID
-		event.Control.UpdatedAt = event.ParkedAt
-		p.d.parked[key] = event
-	}
-
 	return nil
 }

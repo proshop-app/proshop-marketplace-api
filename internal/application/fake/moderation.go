@@ -412,3 +412,8 @@ func (r moderationVerdicts) History(
 	sort.SliceStable(result, func(i, j int) bool { return result[i].UpdatedAt.After(result[j].UpdatedAt) })
 	return result[:min(50, len(result))], nil
 }
+
+// RemoveVerdict моделирует ещё не оценённое предложение.
+func (s *Store) RemoveVerdict(tenant ids.TenantID, product ids.ProductID) {
+	s.read(func(d *data) { delete(d.moderation.verdicts, productKey{tenant, product}) })
+}

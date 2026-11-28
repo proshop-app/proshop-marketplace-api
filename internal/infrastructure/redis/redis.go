@@ -1,35 +1,19 @@
-// Package redis — сессии покупателей и лимиты частоты в Redis. У каждого
+// Package redis — хранилища и лимиты частоты в Redis. У каждого
 // ключа есть срок жизни: память Redis не растёт без предела.
 package redis
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
 
-	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
-	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
 // ErrUnavailable — Redis недоступен.
 var ErrUnavailable = errs.New(errs.Unavailable, "redis.unavailable", "хранилище сессий недоступно")
-
-// Sessions — сессии покупателей: ключ — отпечаток токена, срок жизни — до конца сессии.
-type Sessions struct {
-	client *goredis.Client
-	prefix string
-}
-
-type sessionJSON struct {
-	BuyerID   string    `json:"buyerId"`
-	CreatedAt time.Time `json:"createdAt"`
-	ExpiresAt time.Time `json:"expiresAt"`
-}
 
 // fixedWindow — счётчик окна: первая попытка заводит ключ со сроком окна.
 var fixedWindow = goredis.NewScript(`
@@ -76,64 +60,6 @@ func Open(ctx context.Context, url string) (*goredis.Client, error) {
 	}
 
 	return client, nil
-}
-
-// NewSessions — сессии с префиксом ключей.
-func NewSessions(client *goredis.Client, prefix string) *Sessions {
-	return &Sessions{client: client, prefix: prefix + "session:"}
-}
-
-// Save сохраняет сессию до её конца.
-func (s *Sessions) Save(ctx context.Context, session buyer.Session) error {
-	doc := sessionJSON{
-		BuyerID:   string(session.BuyerID),
-		CreatedAt: session.CreatedAt,
-		ExpiresAt: session.ExpiresAt,
-	}
-
-	encoded, err := json.Marshal(doc)
-	if err != nil {
-		return fmt.Errorf("сессия: %w", err)
-	}
-
-	err = s.client.SetArgs(ctx, s.prefix+session.TokenHash, encoded, goredis.SetArgs{ExpireAt: session.ExpiresAt}).Err()
-	if err != nil {
-		return ErrUnavailable.Wrap(err)
-	}
-
-	return nil
-}
-
-// Get — сессия по отпечатку токена.
-func (s *Sessions) Get(ctx context.Context, tokenHash string) (buyer.Session, error) {
-	raw, err := s.client.Get(ctx, s.prefix+tokenHash).Bytes()
-	if errors.Is(err, goredis.Nil) {
-		return buyer.Session{}, buyer.ErrSessionNotFound
-	}
-	if err != nil {
-		return buyer.Session{}, ErrUnavailable.Wrap(err)
-	}
-
-	var doc sessionJSON
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return buyer.Session{}, fmt.Errorf("сессия: %w", err)
-	}
-
-	return buyer.Session{
-		TokenHash: tokenHash,
-		BuyerID:   ids.UUID(doc.BuyerID),
-		CreatedAt: doc.CreatedAt,
-		ExpiresAt: doc.ExpiresAt,
-	}, nil
-}
-
-// Delete удаляет сессию.
-func (s *Sessions) Delete(ctx context.Context, tokenHash string) error {
-	if err := s.client.Del(ctx, s.prefix+tokenHash).Err(); err != nil {
-		return ErrUnavailable.Wrap(err)
-	}
-
-	return nil
 }
 
 // NewLimiter — лимиты с префиксом ключей.

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 )
 
 type countedMappings struct {
@@ -20,14 +20,14 @@ type countedMappings struct {
 
 func (s *countedMappings) Bind(_ context.Context, subject, id string) error {
 	s.bound = subject + ":" + id
-	return buyer.ErrSessionNotFound
+	return identity.ErrUnauthorized
 }
 
 func (s *countedMappings) Find(_ context.Context, subject string) (string, error) {
 	s.finds.Add(1)
 	switch subject {
 	case "missing":
-		return "", buyer.ErrSessionNotFound
+		return "", identity.ErrUnauthorized
 	case "empty":
 		return "", nil
 	default:
@@ -54,7 +54,7 @@ func TestMappingsTTL(t *testing.T) {
 	if got := source.finds.Load(); got != 2 {
 		t.Fatalf("чтений после истечения TTL: %d", got)
 	}
-	if err := cache.Bind(ctx, "subject", "other"); !errors.Is(err, buyer.ErrSessionNotFound) ||
+	if err := cache.Bind(ctx, "subject", "other"); !errors.Is(err, identity.ErrUnauthorized) ||
 		source.bound != "subject:other" {
 		t.Fatalf("Bind не делегирован: %q, %v", source.bound, err)
 	}
@@ -66,7 +66,7 @@ func TestMappingsDoesNotCacheMissingOrFailedFind(t *testing.T) {
 	cache := NewMappings(source, fake.NewClock(time.Now()))
 	ctx := context.Background()
 	for range 2 {
-		if id, err := cache.Find(ctx, "missing"); id != "" || !errors.Is(err, buyer.ErrSessionNotFound) {
+		if id, err := cache.Find(ctx, "missing"); id != "" || !errors.Is(err, identity.ErrUnauthorized) {
 			t.Fatalf("отсутствующая привязка: %q, %v", id, err)
 		}
 		if id, err := cache.Find(ctx, "empty"); id != "" || err != nil {

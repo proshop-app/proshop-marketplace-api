@@ -8,6 +8,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -195,7 +196,7 @@ func (a *Auth) Authenticate(ctx context.Context, token string) (buyer.Session, e
 
 	if _, err := a.Me(ctx, ids.UUID(session.LocalID)); err != nil {
 		if errors.Is(err, buyer.ErrNotFound) {
-			return buyer.Session{}, buyer.ErrSessionNotFound
+			return buyer.Session{}, identity.ErrUnauthorized
 		}
 
 		return buyer.Session{}, err
@@ -246,7 +247,7 @@ func (a *Auth) issued(ctx context.Context, access ports.IdentityAccess) (IssuedS
 	found, err := a.Me(ctx, ids.UUID(access.LocalID))
 	if err != nil {
 		if errors.Is(err, buyer.ErrNotFound) {
-			return IssuedSession{}, buyer.ErrSessionNotFound
+			return IssuedSession{}, identity.ErrUnauthorized
 		}
 
 		return IssuedSession{}, err

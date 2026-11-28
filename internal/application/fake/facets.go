@@ -56,6 +56,14 @@ func attributeMatches(raw json.RawMessage, filter ports.AttributeFilter) bool {
 }
 
 func fakeFacets(candidates []ports.OfferDocument, query ports.OfferQuery) []ports.Facet {
+	out := []ports.Facet{}
+	for _, attribute := range facetDefinitions(query) {
+		out = append(out, collectFacet(candidates, query, attribute))
+	}
+	return out
+}
+
+func facetDefinitions(query ports.OfferQuery) []taxonomy.Attribute {
 	definitions := []taxonomy.Attribute{
 		{Code: "category", Name: "Категория площадки", Type: "enum"},
 		{Code: "tenant", Name: "Магазин", Type: "enum"},
@@ -77,88 +85,104 @@ func fakeFacets(candidates []ports.OfferDocument, query ports.OfferQuery) []port
 			definitions = append(definitions, a)
 		}
 	}
-	out := []ports.Facet{}
-	for _, a := range definitions {
-		f := ports.Facet{Code: a.Code, Name: a.Name, Type: a.Type, Unit: a.Unit, Values: []ports.FacetBucket{}}
-		counts := map[string]int{}
-		for _, doc := range candidates {
-			if !matches(doc, query, a.Code) {
-				continue
-			}
-			var value string
-			if strings.HasPrefix(a.Code, "attr.") {
-				if values, ok := doc.AttributeFacetValues[strings.TrimPrefix(a.Code, "attr.")]; ok {
-					f.Count++
-					for _, value := range values {
-						counts[value]++
-					}
-					continue
-				}
-			}
-			switch a.Code {
-			case "category":
-				value = doc.CategoryID
-			case "tenant":
-				value = doc.TenantID
-			case "price":
-				value = strconv.FormatInt(doc.Price, 10)
-			case "inStock":
-				value = strconv.FormatBool(doc.InStock)
-			default:
-				raw := doc.Attributes[a.Code[len("attr."):]]
-				value = string(raw)
-				var text string
-				if json.Unmarshal(raw, &text) == nil {
-					value = text
-				}
-			}
-			if value == "" {
-				continue
-			}
-			f.Count++
-			switch {
-			case a.Code == "price":
-				n := json.Number(value)
-				if f.Min == nil {
-					f.Min = &n
-					f.Max = &n
-				} else {
-					min, _ := strconv.ParseInt(f.Min.String(), 10, 64)
-					max, _ := strconv.ParseInt(f.Max.String(), 10, 64)
-					if doc.Price < min {
-						f.Min = &n
-					}
-					if doc.Price > max {
-						f.Max = &n
-					}
-				}
-			case a.Type == "number":
-				n := json.Number(value)
-				number, _ := n.Float64()
-				if f.Min == nil {
-					f.Min = &n
-					f.Max = &n
-				} else {
-					min, _ := f.Min.Float64()
-					max, _ := f.Max.Float64()
-					if number < min {
-						f.Min = &n
-					}
-					if number > max {
-						f.Max = &n
-					}
-				}
-			default:
-				counts[value]++
-			}
-		}
-		for value, count := range counts {
-			f.Values = append(f.Values, ports.FacetBucket{Value: value, Count: count})
-		}
-		sort.Slice(f.Values, func(i, j int) bool { return f.Values[i].Value < f.Values[j].Value })
-		out = append(out, f)
+	return definitions
+}
+
+func collectFacet(candidates []ports.OfferDocument, query ports.OfferQuery, a taxonomy.Attribute) ports.Facet {
+	facet := ports.Facet{
+		Code:   a.Code,
+		Name:   a.Name,
+		Type:   a.Type,
+		Unit:   a.Unit,
+		Values: []ports.FacetBucket{},
 	}
-	return out
+	counts := map[string]int{}
+	for _, doc := range candidates {
+		if !matches(doc, query, a.Code) {
+			continue
+		}
+		if code, ok := strings.CutPrefix(a.Code, "attr."); ok {
+			if values, exists := doc.AttributeFacetValues[code]; exists {
+				facet.Count++
+				for _, value := range values {
+					counts[value]++
+				}
+				continue
+			}
+		}
+		value := facetValue(doc, a.Code)
+		if value == "" {
+			continue
+		}
+
+		facet.Count++
+		switch {
+		case a.Code == "price":
+			extendPriceRange(&facet, doc.Price, json.Number(value))
+		case a.Type == "number":
+			extendNumericRange(&facet, json.Number(value))
+		default:
+			counts[value]++
+		}
+	}
+	for value, count := range counts {
+		facet.Values = append(facet.Values, ports.FacetBucket{Value: value, Count: count})
+	}
+	sort.Slice(facet.Values, func(i, j int) bool { return facet.Values[i].Value < facet.Values[j].Value })
+	return facet
+}
+
+func facetValue(doc ports.OfferDocument, code string) string {
+	switch code {
+	case "category":
+		return doc.CategoryID
+	case "tenant":
+		return doc.TenantID
+	case "price":
+		return strconv.FormatInt(doc.Price, 10)
+	case "inStock":
+		return strconv.FormatBool(doc.InStock)
+	default:
+		raw := doc.Attributes[code[len("attr."):]]
+		var text string
+		if json.Unmarshal(raw, &text) == nil {
+			return text
+		}
+		return string(raw)
+	}
+}
+
+func extendPriceRange(facet *ports.Facet, price int64, value json.Number) {
+	if facet.Min == nil {
+		facet.Min = &value
+		facet.Max = &value
+		return
+	}
+	min, _ := facet.Min.Int64()
+	max, _ := facet.Max.Int64()
+	if price < min {
+		facet.Min = &value
+	}
+	if price > max {
+		facet.Max = &value
+	}
+}
+
+func extendNumericRange(facet *ports.Facet, value json.Number) {
+	number, _ := value.Float64()
+	if facet.Min == nil {
+		facet.Min = &value
+		facet.Max = &value
+		return
+	}
+	min, _ := facet.Min.Float64()
+	max, _ := facet.Max.Float64()
+	if number < min {
+		facet.Min = &value
+	}
+	if number > max {
+		facet.Max = &value
+	}
 }
 
 func documentAttributeMatches(doc ports.OfferDocument, code string, filter ports.AttributeFilter) bool {

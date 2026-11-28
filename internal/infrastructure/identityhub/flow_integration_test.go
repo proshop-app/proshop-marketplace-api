@@ -13,10 +13,13 @@ import (
 	"testing"
 	"time"
 
+	goredis "github.com/redis/go-redis/v9"
+
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	appidentity "github.com/proshop-app/proshop-marketplace/internal/application/identity"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/identityhub"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
@@ -72,73 +75,21 @@ func TestRealHubBuyerFlow(t *testing.T) {
 			IPLimit:       appbuyer.Limit{Count: 10, Window: time.Minute},
 		},
 	)
-	challenge, err := auth.StartLogin(ctx, "+7 925 123-45-67", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	calls.Set("ref-1", buyer.CallConfirmed)
-	result, err := auth.CheckLogin(ctx, challenge.ID)
-	if err != nil || result.Session == nil {
-		t.Fatalf("локальная проверка -> hub: %v", err)
-	}
-	issued := result.Session
-	t.Cleanup(func() { _ = tokens.Logout(context.Background(), issued.Key) })
-	if len(strings.Split(issued.Token, ".")) != 3 || len(issued.Key) != 43 {
-		t.Fatal("нужны настоящий JWT и отдельный случайный браузерный ключ")
-	}
-	access, err := auth.Authenticate(ctx, issued.Token)
-	if err != nil || access.BuyerID != issued.Buyer.ID {
-		t.Fatalf("mapping JWT -> локальный buyer: %v", err)
-	}
-	if _, err := auth.Authenticate(ctx, issued.Key); !errors.Is(err, buyer.ErrSessionNotFound) {
-		t.Fatal("ключ refresh принят вместо access")
-	}
-	keys, err := redis.Keys(ctx, prefix+"*").Result()
-	if err != nil || len(keys) != 1 {
-		t.Fatalf("ожидалась одна refresh-запись: %v", err)
-	}
-	raw, _ := redis.Get(ctx, keys[0]).Result()
-	if strings.Contains(raw, issued.Token) || strings.Contains(raw, issued.Key) ||
-		strings.Contains(raw, "refresh_token") {
-		t.Fatal("секрет/Access JWT попал в Redis открытым текстом")
-	}
 
-	// Реальное криптографическое истечение, без подмены JWT/часов адаптера.
-	time.Sleep(time.Until(issued.AccessExpiresAt) + 30*time.Millisecond)
-	if _, err := auth.Authenticate(ctx, issued.Token); !errors.Is(err, buyer.ErrAccessExpired) {
-		t.Fatalf("истёкший access должен быть отклонён: %v", err)
-	}
-	renewed, err := auth.Bootstrap(ctx, issued.Token, issued.Key)
-	if err != nil || renewed.Token == issued.Token || renewed.Buyer.ID != issued.Buyer.ID {
-		t.Fatalf("silent me: %v", err)
-	}
-	if _, err := auth.Bootstrap(ctx, "forged.jwt.invalid", issued.Key); !errors.Is(err, buyer.ErrSessionNotFound) {
-		t.Fatal("поддельный JWT молча восстановлен")
-	}
+	issued := issueBuyerAccess(ctx, t, auth, calls)
+	t.Cleanup(func() { _ = tokens.Logout(context.Background(), issued.Key) })
+	assertBuyerAccess(ctx, t, auth, issued)
+	assertBuyerRefreshStored(ctx, t, redis, prefix, issued)
+	renewed := renewBuyerAccess(ctx, t, auth, issued)
 
 	// Два экземпляра используют атомарный Redis Claim, без повторения старого refresh.
 	second := appidentity.NewTokens(gateway, mapping, refreshes, cipher, random.IDs{}, clock.System{}, time.Hour)
-	var wg sync.WaitGroup
-	failures := make(chan error, 2)
-	for _, service := range []*appidentity.Tokens{tokens, second} {
-		wg.Add(1)
-		go func(service *appidentity.Tokens) {
-			defer wg.Done()
-			_, err := service.Refresh(ctx, issued.Key)
-			failures <- err
-		}(service)
-	}
-	wg.Wait()
-	close(failures)
-	for err := range failures {
-		if err != nil {
-			t.Fatalf("конкурентный refresh: %v", err)
-		}
-	}
+	assertConcurrentBuyerRefresh(ctx, t, issued.Key, tokens, second)
+
 	if err := auth.Logout(ctx, issued.Key); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := auth.Refresh(ctx, issued.Key); !errors.Is(err, buyer.ErrSessionNotFound) {
+	if _, err := auth.Refresh(ctx, issued.Key); !errors.Is(err, identity.ErrUnauthorized) {
 		t.Fatalf("logout должен закрыть refresh: %v", err)
 	}
 	if _, err := auth.Authenticate(ctx, renewed.Token); err != nil {
@@ -149,5 +100,108 @@ func TestRealHubBuyerFlow(t *testing.T) {
 	}
 	if _, err := auth.Authenticate(ctx, renewed.Token); err != nil {
 		t.Fatalf("JWT access зависит от Redis: %v", err)
+	}
+}
+
+func issueBuyerAccess(
+	ctx context.Context,
+	t *testing.T,
+	auth *appbuyer.Auth,
+	calls *fake.Calls,
+) appbuyer.IssuedSession {
+	t.Helper()
+
+	challenge, err := auth.StartLogin(ctx, "+7 925 123-45-67", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls.Set("ref-1", buyer.CallConfirmed)
+	result, err := auth.CheckLogin(ctx, challenge.ID)
+	if err != nil || result.Session == nil {
+		t.Fatalf("локальная проверка -> hub: %v", err)
+	}
+	return *result.Session
+}
+
+func assertBuyerAccess(ctx context.Context, t *testing.T, auth *appbuyer.Auth, issued appbuyer.IssuedSession) {
+	t.Helper()
+
+	if len(strings.Split(issued.Token, ".")) != 3 || len(issued.Key) != 43 {
+		t.Fatal("нужны настоящий JWT и отдельный случайный браузерный ключ")
+	}
+	access, err := auth.Authenticate(ctx, issued.Token)
+	if err != nil || access.BuyerID != issued.Buyer.ID {
+		t.Fatalf("mapping JWT -> локальный buyer: %v", err)
+	}
+	if _, err := auth.Authenticate(ctx, issued.Key); !errors.Is(err, identity.ErrUnauthorized) {
+		t.Fatal("ключ refresh принят вместо access")
+	}
+}
+
+func assertBuyerRefreshStored(
+	ctx context.Context,
+	t *testing.T,
+	redis *goredis.Client,
+	prefix string,
+	issued appbuyer.IssuedSession,
+) {
+	t.Helper()
+
+	keys, err := redis.Keys(ctx, prefix+"*").Result()
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("ожидалась одна refresh-запись: %v", err)
+	}
+	raw, err := redis.Get(ctx, keys[0]).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(raw, issued.Token) || strings.Contains(raw, issued.Key) ||
+		strings.Contains(raw, "refresh_token") {
+		t.Fatal("секрет/Access JWT попал в Redis открытым текстом")
+	}
+}
+
+func renewBuyerAccess(
+	ctx context.Context,
+	t *testing.T,
+	auth *appbuyer.Auth,
+	issued appbuyer.IssuedSession,
+) appbuyer.IssuedSession {
+	t.Helper()
+
+	// Реальное криптографическое истечение, без подмены JWT/часов адаптера.
+	time.Sleep(time.Until(issued.AccessExpiresAt) + 30*time.Millisecond)
+	if _, err := auth.Authenticate(ctx, issued.Token); !errors.Is(err, identity.ErrAccessExpired) {
+		t.Fatalf("истёкший access должен быть отклонён: %v", err)
+	}
+	renewed, err := auth.Bootstrap(ctx, issued.Token, issued.Key)
+	if err != nil || renewed.Token == issued.Token || renewed.Buyer.ID != issued.Buyer.ID {
+		t.Fatalf("silent me: %v", err)
+	}
+	if _, err := auth.Bootstrap(ctx, "forged.jwt.invalid", issued.Key); !errors.Is(err, identity.ErrUnauthorized) {
+		t.Fatal("поддельный JWT молча восстановлен")
+	}
+	return renewed
+}
+
+func assertConcurrentBuyerRefresh(ctx context.Context, t *testing.T, key string, services ...*appidentity.Tokens) {
+	t.Helper()
+
+	var wg sync.WaitGroup
+	failures := make(chan error, len(services))
+	for _, service := range services {
+		wg.Add(1)
+		go func(service *appidentity.Tokens) {
+			defer wg.Done()
+			_, err := service.Refresh(ctx, key)
+			failures <- err
+		}(service)
+	}
+	wg.Wait()
+	close(failures)
+	for err := range failures {
+		if err != nil {
+			t.Fatalf("конкурентный refresh: %v", err)
+		}
 	}
 }

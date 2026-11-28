@@ -21,6 +21,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/application/searchfeedback"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/identitycache"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -96,7 +97,7 @@ func (s *feedbackUnitOfWork) Do(ctx context.Context, run func(context.Context, p
 func (s *feedbackMappings) Find(_ context.Context, subject string) (string, error) {
 	s.finds++
 	if subject != "buyer-subject" {
-		return "", buyer.ErrSessionNotFound
+		return "", identity.ErrUnauthorized
 	}
 	return string(feedbackBuyer), nil
 }
@@ -104,10 +105,10 @@ func (s *feedbackMappings) Find(_ context.Context, subject string) (string, erro
 func (h *feedbackClaims) Claims(_ context.Context, token string, allowExpired bool) (ports.HubClaims, error) {
 	h.calls++
 	if token != "valid-access" {
-		return ports.HubClaims{}, buyer.ErrSessionNotFound
+		return ports.HubClaims{}, identity.ErrUnauthorized
 	}
 	if !allowExpired && !h.clock.Now().Before(h.expiresAt) {
-		return ports.HubClaims{}, buyer.ErrAccessExpired
+		return ports.HubClaims{}, identity.ErrAccessExpired
 	}
 	return ports.HubClaims{
 		Subject:   "buyer-subject",

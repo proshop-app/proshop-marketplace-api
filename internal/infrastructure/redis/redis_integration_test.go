@@ -4,13 +4,11 @@ package redis_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"testing"
 	"time"
 
-	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/redis"
 )
 
@@ -18,7 +16,7 @@ func prefix() string {
 	return fmt.Sprintf("test%d:", time.Now().UnixNano())
 }
 
-func connect(t *testing.T) (*redis.Sessions, *redis.Limiter, func(string) time.Duration) {
+func connect(t *testing.T) (*redis.Limiter, func(string) time.Duration) {
 	t.Helper()
 
 	url := os.Getenv("TEST_REDIS_URL")
@@ -35,45 +33,11 @@ func connect(t *testing.T) (*redis.Sessions, *redis.Limiter, func(string) time.D
 	p := prefix()
 	ttl := func(key string) time.Duration { return client.PTTL(context.Background(), p+key).Val() }
 
-	return redis.NewSessions(client, p), redis.NewLimiter(client, p), ttl
-}
-
-func TestSessions(t *testing.T) {
-	sessions, _, ttl := connect(t)
-	ctx := context.Background()
-	now := time.Now().UTC().Truncate(time.Second)
-
-	session := buyer.NewSession("token", "6f1c2b1e-3c4d-4e5f-8a9b-0c1d2e3f4a5b", now, time.Hour)
-	if err := sessions.Save(ctx, session); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := sessions.Get(ctx, session.TokenHash)
-	if err != nil || got.BuyerID != session.BuyerID || !got.ExpiresAt.Equal(session.ExpiresAt) {
-		t.Fatalf("сессия после хранения: %+v %v", got, err)
-	}
-
-	if left := ttl("session:" + session.TokenHash); left <= 59*time.Minute || left > time.Hour {
-		t.Fatalf("срок жизни ключа — до конца сессии: %s", left)
-	}
-
-	if err := sessions.Delete(ctx, session.TokenHash); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sessions.Get(ctx, session.TokenHash); !errors.Is(err, buyer.ErrSessionNotFound) {
-		t.Fatalf("после удаления: %v", err)
-	}
-
-	short := buyer.NewSession("short", "6f1c2b1e-3c4d-4e5f-8a9b-0c1d2e3f4a5b", time.Now(), 50*time.Millisecond)
-	_ = sessions.Save(ctx, short)
-	time.Sleep(120 * time.Millisecond)
-	if _, err := sessions.Get(ctx, short.TokenHash); !errors.Is(err, buyer.ErrSessionNotFound) {
-		t.Fatalf("истёкшая сессия исчезает сама: %v", err)
-	}
+	return redis.NewLimiter(client, p), ttl
 }
 
 func TestLimiter(t *testing.T) {
-	_, limiter, ttl := connect(t)
+	limiter, ttl := connect(t)
 	ctx := context.Background()
 
 	for i := range 3 {
@@ -104,7 +68,7 @@ func TestLimiter(t *testing.T) {
 }
 
 func TestLimiterChargesWholeBatchInOneWindow(t *testing.T) {
-	_, limiter, _ := connect(t)
+	limiter, _ := connect(t)
 	ctx := context.Background()
 	key := "promotion:events:address"
 	if allowed, _, err := limiter.AllowN(ctx, key, 5, time.Minute, 3); err != nil || !allowed {

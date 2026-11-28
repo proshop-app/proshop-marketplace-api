@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
 )
 
@@ -28,7 +28,7 @@ func TestIdentityMappingsWithSingleConnection(t *testing.T) {
 	t.Cleanup(pool.Close)
 	mapping := postgres.NewIdentityMappings(postgres.Single(pool), "issuer-a", "client-a")
 
-	if _, err := mapping.Find(ctx, "subject"); !errors.Is(err, buyer.ErrSessionNotFound) {
+	if _, err := mapping.Find(ctx, "subject"); !errors.Is(err, identity.ErrUnauthorized) {
 		t.Fatalf("неизвестный subject: %v", err)
 	}
 	for range 2 {
@@ -36,7 +36,7 @@ func TestIdentityMappingsWithSingleConnection(t *testing.T) {
 			t.Fatalf("повтор одной привязки: %v", err)
 		}
 	}
-	if err := mapping.Bind(ctx, "subject", string(buyerB)); !errors.Is(err, buyer.ErrSessionNotFound) {
+	if err := mapping.Bind(ctx, "subject", string(buyerB)); !errors.Is(err, identity.ErrUnauthorized) {
 		t.Fatalf("перепривязка subject запрещена: %v", err)
 	}
 	if found, err := mapping.Find(ctx, "subject"); err != nil || found != string(buyerA) {
@@ -57,7 +57,7 @@ func TestIdentityMappingsWithSingleConnection(t *testing.T) {
 		},
 	} {
 		other := postgres.NewIdentityMappings(postgres.Single(pool), scope.issuer, scope.client)
-		if _, err := other.Find(ctx, "subject"); !errors.Is(err, buyer.ErrSessionNotFound) {
+		if _, err := other.Find(ctx, "subject"); !errors.Is(err, identity.ErrUnauthorized) {
 			t.Fatalf("scope %s/%s изолирован: %v", scope.issuer, scope.client, err)
 		}
 		if err := other.Bind(ctx, "subject", string(buyerB)); err != nil {
