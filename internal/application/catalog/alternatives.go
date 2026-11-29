@@ -15,7 +15,8 @@ import (
 
 // AlternativeQueries читает варианты того же товара у других продавцов.
 type AlternativeQueries struct {
-	offers ports.AlternativeOffers
+	offers       ports.AlternativeOffers
+	presentation *TaxonomyPresentation
 }
 
 // Alternatives — предложения того же товара у других магазинов.
@@ -27,15 +28,21 @@ type Alternatives struct {
 
 // AlternativeShop объединяет видимые варианты одного магазина.
 type AlternativeShop struct {
-	Offers   []ports.OfferDocument
+	Offers   []AlternativeOffer
 	TenantID string
 	MinPrice int64
 	InStock  bool
 }
 
-// NewAlternativeQueries подключает индекс карточек и источник видимых предложений.
-func NewAlternativeQueries(offers ports.AlternativeOffers) *AlternativeQueries {
-	return &AlternativeQueries{offers: offers}
+// AlternativeOffer дополняет документ предложения покупательским представлением его осей.
+type AlternativeOffer struct {
+	ports.OfferDocument
+	Axes []VariantValue
+}
+
+// NewAlternativeQueries подключает индекс предложений и общий снимок таксономии.
+func NewAlternativeQueries(offers ports.AlternativeOffers, presentation *TaxonomyPresentation) *AlternativeQueries {
+	return &AlternativeQueries{offers: offers, presentation: presentation}
 }
 
 // Alternatives читает исходную карточку, видимые идентификаторы и пакет карточек.
@@ -51,24 +58,27 @@ func (q *AlternativeQueries) Alternatives(ctx context.Context, id ids.OfferID) (
 			"другие продавцы недоступны",
 		).Wrap(err)
 	}
-	return groupAlternatives(id.Tenant, selection), nil
+	return groupAlternatives(id.Tenant, selection, q.presentation.display.Load()), nil
 }
 
 func groupAlternatives(
-	tenant ids.TenantID, selection ports.AlternativeSelection,
+	tenant ids.TenantID, selection ports.AlternativeSelection, view *taxonomyDisplay,
 ) Alternatives {
 	result := Alternatives{
 		Shops:     make([]AlternativeShop, 0, min(selection.Total, ports.MaxAlternativeShops)),
 		Total:     selection.Total,
 		Truncated: selection.Truncated,
 	}
-	byShop := make(map[string][]ports.OfferDocument)
+	byShop := make(map[string][]AlternativeOffer)
 	for _, offer := range selection.Offers {
 		if !offer.Visible || offer.TenantID == string(tenant) {
 			result.Truncated = true
 			continue
 		}
-		byShop[offer.TenantID] = append(byShop[offer.TenantID], offer)
+		byShop[offer.TenantID] = append(byShop[offer.TenantID], AlternativeOffer{
+			OfferDocument: offer,
+			Axes:          view.variantAxes(offer),
+		})
 	}
 	for tenantID, shopOffers := range byShop {
 		slices.SortFunc(shopOffers, compareAlternativeOffers)
@@ -84,7 +94,7 @@ func groupAlternatives(
 	return result
 }
 
-func compareAlternativeOffers(a, b ports.OfferDocument) int {
+func compareAlternativeOffers(a, b AlternativeOffer) int {
 	if a.InStock != b.InStock {
 		if a.InStock {
 			return -1

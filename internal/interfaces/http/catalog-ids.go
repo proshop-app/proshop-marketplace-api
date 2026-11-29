@@ -34,7 +34,7 @@ func (h *catalogHandlers) listIDs(w http.ResponseWriter, r *http.Request) {
 		Limit:         len(offerIDs),
 	}
 	for _, card := range cards {
-		item := toOfferJSON(card, false)
+		item := toOfferJSON(card, h.queries)
 		annotateDelivery(&item, r)
 		body.Items = append(body.Items, item)
 	}

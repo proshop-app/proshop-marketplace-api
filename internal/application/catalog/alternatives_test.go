@@ -55,7 +55,7 @@ func checkGroupedAlternatives(t *testing.T, index *fake.Index) {
 		offers, err := index.GetMany(context.Background(), selected)
 		return ports.AlternativeSelection{Offers: offers, Total: 4}, err
 	})
-	queries := appcatalog.NewAlternativeQueries(selection)
+	queries := appcatalog.NewAlternativeQueries(selection, &appcatalog.TaxonomyPresentation{})
 	id := ids.OfferID{Tenant: "own", Product: "p1"}
 	result, err := queries.Alternatives(context.Background(), id)
 	if err != nil || result.Total != 4 || result.Truncated {

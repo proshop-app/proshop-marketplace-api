@@ -22,29 +22,29 @@ type VariantBlock struct {
 
 // VariantOption содержит метаданные оси и только существующие значения.
 type VariantOption struct {
-	ValueDetails []VariantValue `json:"valueDetails,omitempty"`
-	Key          string         `json:"key"`
-	Code         string         `json:"code"`
-	Name         string         `json:"name"`
-	Values       []string       `json:"values"`
+	Key    string         `json:"key"`
+	Code   string         `json:"code"`
+	Name   string         `json:"name"`
+	Values []VariantValue `json:"values"`
 }
 
 // VariantValue несёт каноническое значение оси и данные витрины.
 type VariantValue struct {
+	Code  string              `json:"code"`
 	Value string              `json:"value"`
 	Meta  *taxonomy.ValueMeta `json:"meta,omitempty"`
 }
 
 // VariantItem — предложение со значениями всех осей и выбранной ценой.
 type VariantItem struct {
-	ID        string            `json:"id"`
-	Attrs     map[string]string `json:"attrs"`
-	Position  int               `json:"position"`
-	Price     int64             `json:"price"`
-	BasePrice int64             `json:"basePrice"`
-	Available int               `json:"available"`
-	InStock   bool              `json:"inStock"`
-	Image     string            `json:"image,omitempty"`
+	ID        string         `json:"id"`
+	Attrs     []VariantValue `json:"attrs"`
+	Position  int            `json:"position"`
+	Price     int64          `json:"price"`
+	BasePrice int64          `json:"basePrice"`
+	Available int            `json:"available"`
+	InStock   bool           `json:"inStock"`
+	Image     string         `json:"image,omitempty"`
 }
 
 // Variants загружает группу отдельно от карточки.
@@ -64,7 +64,7 @@ func (q *Queries) Variants(ctx context.Context, tenantID, groupID string) (*Vari
 
 func variantBlock(tenantID, groupID string, group ports.OfferGroup, view *taxonomyDisplay) *VariantBlock {
 	offers := compatibleVariants(tenantID, groupID, group.Items)
-	items := variantItems(offers)
+	items := variantItems(offers, view)
 	return &VariantBlock{
 		GroupID:   groupID,
 		Options:   variantOptions(offers, items, view),
@@ -110,16 +110,12 @@ func orderedVariants(items []ports.OfferDocument) []ports.OfferDocument {
 	return items
 }
 
-func variantItems(offers []ports.OfferDocument) []VariantItem {
+func variantItems(offers []ports.OfferDocument, view *taxonomyDisplay) []VariantItem {
 	items := make([]VariantItem, 0, len(offers))
 	for _, offer := range offers {
-		attrs := make(map[string]string, len(offer.Variants.Axes))
-		for _, axis := range offer.Variants.Axes {
-			attrs[axis.Key] = axis.Value
-		}
 		items = append(items, VariantItem{
 			ID:        offer.ID,
-			Attrs:     attrs,
+			Attrs:     view.variantAxes(offer),
 			Position:  offer.Variants.Position,
 			Price:     offer.Price,
 			BasePrice: offer.BasePrice,
@@ -140,12 +136,13 @@ func variantOptions(
 	if len(offers) == 0 {
 		return options
 	}
+	values := variantValues(items)
 	for _, axis := range offers[0].Variants.Axes {
 		option := VariantOption{
 			Key:    axis.Key,
 			Code:   axis.Code,
 			Name:   axis.Name,
-			Values: variantValues(items, axis.Key),
+			Values: values[axis.Code],
 		}
 		view.presentVariantOption(&option, offers)
 		options = append(options, option)
@@ -153,13 +150,16 @@ func variantOptions(
 	return options
 }
 
-func variantValues(items []VariantItem, key string) []string {
-	values := []string{}
-	seen := map[string]bool{}
+func variantValues(items []VariantItem) map[string][]VariantValue {
+	values := make(map[string][]VariantValue)
+	seen := make(map[[2]string]bool)
 	for _, item := range items {
-		if value := item.Attrs[key]; value != "" && !seen[value] {
-			values = append(values, value)
-			seen[value] = true
+		for _, attr := range item.Attrs {
+			key := [2]string{attr.Code, attr.Value}
+			if !seen[key] {
+				values[attr.Code] = append(values[attr.Code], attr)
+				seen[key] = true
+			}
 		}
 	}
 	return values

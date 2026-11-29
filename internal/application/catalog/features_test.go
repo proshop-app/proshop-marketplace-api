@@ -123,7 +123,7 @@ func TestRatingSortPlacesUnratedLast(t *testing.T) {
 	if err != nil || len(list.Items) != 3 {
 		t.Fatal(list, err)
 	}
-	if list.Items[0].Offer.ID != "t1~p3" || list.Items[1].Offer.ID != "t1~p2" || list.Items[2].Offer.Rating != nil {
+	if list.Items[0].ID != "t1~p3" || list.Items[1].ID != "t1~p2" || list.Items[2].Rating != nil {
 		t.Fatal(list)
 	}
 }
@@ -180,8 +180,8 @@ func TestRecommendationAssemblyAndBuyerPrices(t *testing.T) {
 	if err != nil || result.Reason != "similar" || len(result.Items) != 2 {
 		t.Fatal(result, err)
 	}
-	if result.Items[0].Offer.TenantID != "t2" || result.Items[1].Offer.TenantID != "t1" ||
-		result.Items[0].Offer.Price != 10000 {
+	if result.Items[0].TenantID != "t2" || result.Items[1].TenantID != "t1" ||
+		result.Items[0].Price != 10000 {
 		t.Fatal(result)
 	}
 	if _, err := q.Recommend(context.Background(), request); err != nil {
@@ -192,8 +192,8 @@ func TestRecommendationAssemblyAndBuyerPrices(t *testing.T) {
 	}
 	request.BuyerID = "buyer"
 	result, err = q.Recommend(context.Background(), request)
-	if err != nil || len(result.Items) != 2 || result.Items[0].Offer.Price != 10000 ||
-		result.Items[0].Offer.BasePrice != 10000 {
+	if err != nil || len(result.Items) != 2 || result.Items[0].Price != 10000 ||
+		result.Items[0].BasePrice != 10000 {
 		t.Fatal(result, err)
 	}
 	if features.Calls != 1 {
@@ -254,7 +254,7 @@ func TestGuestRecommendationExpiryAndSameTenant(t *testing.T) {
 	for _, advance := range []time.Duration{0, time.Minute - time.Nanosecond, time.Nanosecond} {
 		clock.Advance(advance)
 		result, err := q.Recommend(context.Background(), request)
-		if err != nil || len(result.Items) != 1 || result.Items[0].Offer.TenantID != "t1" {
+		if err != nil || len(result.Items) != 1 || result.Items[0].TenantID != "t1" {
 			t.Fatal(result, err)
 		}
 		want := 1
@@ -378,7 +378,7 @@ func TestViewedRecommendationsForGuestAndBuyer(t *testing.T) {
 		if buyer != "" {
 			wantCategories = 2
 		}
-		if len(features.Filter.Categories) != wantCategories || result.Items[0].Offer.ID == viewed.String() {
+		if len(features.Filter.Categories) != wantCategories || result.Items[0].ID == viewed.String() {
 			t.Fatal(features.Filter, result)
 		}
 	}
@@ -441,7 +441,7 @@ func TestRecommendationReadsCurrentItemCount(t *testing.T) {
 			t.Fatal(page, err)
 		}
 		for _, card := range page.Items {
-			if card.Offer.SellersCount == nil || *card.Offer.SellersCount != expected {
+			if card.SellersCount == nil || *card.SellersCount != expected {
 				t.Fatal(card)
 			}
 		}

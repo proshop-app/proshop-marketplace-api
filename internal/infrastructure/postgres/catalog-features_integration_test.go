@@ -355,10 +355,10 @@ func TestFavoriteCategoryProducesPersonalRecommendations(t *testing.T) {
 	}
 	found := false
 	for _, item := range personal.Items {
-		if item.Offer.CategoryID != "c1" {
+		if item.CategoryID != "c1" {
 			t.Fatal(item)
 		}
-		found = found || item.Offer.ID == "t1~p1"
+		found = found || item.ID == "t1~p1"
 	}
 	if !found {
 		t.Fatal("избранное ошибочно исключено как купленное")
@@ -434,7 +434,7 @@ func TestViewedCategoriesAndGuestRecommendations(t *testing.T) {
 		t.Fatal(result, err)
 	}
 	for _, item := range result.Items {
-		if item.Offer.CategoryID != "c1" || item.Offer.ID == "t1~p1" || item.Offer.ID == "t1~p2" {
+		if item.CategoryID != "c1" || item.ID == "t1~p1" || item.ID == "t1~p2" {
 			t.Fatal(item)
 		}
 	}

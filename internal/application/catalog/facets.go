@@ -144,8 +144,9 @@ func displayFacetValues(facet ports.Facet, field taxonomy.Attribute, display fac
 		return facet
 	}
 	values := append([]ports.FacetBucket(nil), facet.Values...)
+	dictionaries := display.sources[field.Code]
 	for i := range values {
-		values[i].Meta = display.meta(field, values[i].Value).DisplayMeta()
+		values[i].Meta = display.taxonomy.valueMeta(field, dictionaries, values[i].Value).DisplayMeta()
 	}
 	if field.DictionarySelection {
 		sortAttributeValues(

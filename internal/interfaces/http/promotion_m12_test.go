@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	app "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
@@ -65,7 +66,7 @@ func promotionHTTPFixture() (*promotionHandlers, *fake.Store, *fake.Clock) {
 		Limiter:         fake.NewLimiter(),
 		EventsPerMinute: 2,
 	})
-	return &promotionHandlers{service: service}, store, clock
+	return &promotionHandlers{presentation: &appcatalog.TaxonomyPresentation{}, service: service}, store, clock
 }
 
 func promotionRequest(h http.HandlerFunc, method, path, body, tenant, id string) *httptest.ResponseRecorder {

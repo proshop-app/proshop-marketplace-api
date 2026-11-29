@@ -106,7 +106,7 @@ func TestOfferCard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if card.Offer.Name != "Товар p1" {
+	if card.Name != "Товар p1" {
 		t.Fatalf("карточка: %+v", card)
 	}
 

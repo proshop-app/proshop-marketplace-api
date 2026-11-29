@@ -12,6 +12,7 @@ import (
 )
 
 type promotionHandlers struct {
+	presentation   offerPresentation
 	service        *apppromotion.Service
 	trustedProxies int
 }

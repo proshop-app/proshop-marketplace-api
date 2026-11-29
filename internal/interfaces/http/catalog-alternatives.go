@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
-	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -24,19 +23,14 @@ type alternativeShopJSON struct {
 }
 
 type alternativeOfferJSON struct {
-	Axes              []alternativeAxisJSON `json:"axes"`
-	ID                string                `json:"id"`
-	Image             string                `json:"image,omitempty"`
-	Price             rubles                `json:"price"`
-	BasePrice         rubles                `json:"basePrice"`
-	Available         int                   `json:"available"`
-	InStock           bool                  `json:"inStock"`
-	CheckoutAvailable bool                  `json:"checkoutAvailable"`
-}
-
-type alternativeAxisJSON struct {
-	Code  string `json:"code"`
-	Value string `json:"value"`
+	Axes              []appcatalog.VariantValue `json:"axes"`
+	ID                string                    `json:"id"`
+	Image             string                    `json:"image,omitempty"`
+	Price             rubles                    `json:"price"`
+	BasePrice         rubles                    `json:"basePrice"`
+	Available         int                       `json:"available"`
+	InStock           bool                      `json:"inStock"`
+	CheckoutAvailable bool                      `json:"checkoutAvailable"`
 }
 
 func (h *catalogHandlers) alternatives(w http.ResponseWriter, r *http.Request) {
@@ -86,9 +80,9 @@ func alternativesResponse(result appcatalog.Alternatives, r *http.Request) alter
 	return body
 }
 
-func alternativeOfferResponse(offer ports.OfferDocument) alternativeOfferJSON {
-	body := alternativeOfferJSON{
-		Axes:              []alternativeAxisJSON{},
+func alternativeOfferResponse(offer appcatalog.AlternativeOffer) alternativeOfferJSON {
+	return alternativeOfferJSON{
+		Axes:              offer.Axes,
 		ID:                offer.ID,
 		Image:             offer.Image,
 		Price:             rubles(offer.Price),
@@ -97,10 +91,4 @@ func alternativeOfferResponse(offer ports.OfferDocument) alternativeOfferJSON {
 		InStock:           offer.InStock,
 		CheckoutAvailable: offer.CheckoutAvailable,
 	}
-	if offer.Variants != nil {
-		for _, axis := range offer.Variants.Axes {
-			body.Axes = append(body.Axes, alternativeAxisJSON{Code: axis.Code, Value: axis.Value})
-		}
-	}
-	return body
 }

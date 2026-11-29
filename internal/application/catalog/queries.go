@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"sync"
-	"sync/atomic"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 
@@ -34,12 +33,6 @@ const (
 // ErrInvalidQuery — параметры выдачи некорректны.
 var ErrInvalidQuery = errs.New(errs.Invalid, "catalog.invalid_query", "некорректные параметры выдачи")
 
-// OfferCard — проверенное предложение каталога.
-type OfferCard struct {
-	AttributeDetails map[string]AttributeDisplay
-	Offer            ports.OfferDocument
-}
-
 // OfferList — страница выдачи и фасеты.
 type OfferList struct {
 	FacetCategoryID    string
@@ -51,13 +44,12 @@ type OfferList struct {
 	TotalRelation      string
 	Limit              int
 	Limited            bool
-	Items              []OfferCard
+	Items              []ports.OfferDocument
 }
 
 // Queries — чтение выдачи и карточек.
 type Queries struct {
-	display             atomic.Pointer[taxonomyDisplay]
-	displayMu           sync.Mutex
+	TaxonomyPresentation
 	clock               ports.Clock
 	recommendationLoads map[string]*recommendationLoad
 	recommendationMu    sync.Mutex
@@ -112,7 +104,7 @@ func (q *Queries) Search(ctx context.Context, query ports.OfferQuery) (OfferList
 	}
 	var facetCategoryID string
 	if normalized.FacetTaxonomyVersion > 0 {
-		if panel, ok := presentation.taxonomy.panels[page.FacetCategoryID]; ok && page.FacetCategoryID != "" {
+		if panel, ok := presentation.taxonomy.categories[page.FacetCategoryID]; ok && page.FacetCategoryID != "" {
 			facetCategoryID = page.FacetCategoryID
 			presentation = presentation.taxonomy.resultFacetDisplay(normalized, panel)
 		}
@@ -125,7 +117,7 @@ func (q *Queries) Search(ctx context.Context, query ports.OfferQuery) (OfferList
 		TotalRelation:   page.TotalRelation,
 		Limit:           normalized.Limit,
 		Limited:         page.Limited,
-		Items:           make([]OfferCard, 0, len(page.Items)),
+		Items:           page.Items,
 	}
 	if len(normalized.FacetKeys) == 0 {
 		for _, filter := range presentation.order {
@@ -142,29 +134,13 @@ func (q *Queries) Search(ctx context.Context, query ports.OfferQuery) (OfferList
 	if normalized.Observe && len(page.Items) != 0 {
 		list.Receipt = page.Receipt
 	}
-	for _, doc := range page.Items {
-		list.Items = append(
-			list.Items,
-			OfferCard{
-				Offer: doc,
-			},
-		)
-	}
 
 	return list, nil
 }
 
 // Offer — карточка предложения; скрытое предложение не отдаётся.
-func (q *Queries) Offer(ctx context.Context, offerID ids.OfferID) (OfferCard, error) {
-	doc, err := visibleOffer(ctx, q.index, offerID)
-	if err != nil {
-		return OfferCard{}, err
-	}
-
-	return OfferCard{
-		Offer:            doc,
-		AttributeDetails: q.display.Load().attributes(doc),
-	}, nil
+func (q *Queries) Offer(ctx context.Context, offerID ids.OfferID) (ports.OfferDocument, error) {
+	return visibleOffer(ctx, q.index, offerID)
 }
 
 func visibleOffer(ctx context.Context, index ports.OfferReader, offerID ids.OfferID) (ports.OfferDocument, error) {
@@ -288,7 +264,7 @@ func (q *Queries) prepareQuery(ctx context.Context, query ports.OfferQuery) (por
 			"Снимок таксономии ещё не загружен",
 		)
 	}
-	panel, found := view.panels[normalized.CategoryID]
+	panel, found := view.categories[normalized.CategoryID]
 	if !found {
 		return ports.OfferQuery{}, facetDisplay{}, ErrInvalidQuery.WithMessage("неизвестная категория")
 	}

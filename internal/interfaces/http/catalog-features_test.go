@@ -9,13 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
-
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
@@ -102,7 +101,7 @@ func TestCatalogFeaturesHTTP(t *testing.T) {
 }
 
 func TestOfferWithoutRating(t *testing.T) {
-	item := toOfferJSON(appcatalog.OfferCard{}, false)
+	item := toOfferJSON(ports.OfferDocument{}, &appcatalog.TaxonomyPresentation{})
 	if item.Rating != nil {
 		t.Fatal(item)
 	}

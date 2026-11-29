@@ -118,7 +118,7 @@ func newDependencyFixture(t *testing.T) *dependencyFixture {
 		metrics:   metrics,
 		clock:     clock,
 		catalog:   &catalogHandlers{queries: queries},
-		promotion: &promotionHandlers{service: promotions},
+		promotion: &promotionHandlers{presentation: queries, service: promotions},
 		cart: &cartHandlers{carts: appcart.NewService(
 			store,
 			guarded,
@@ -127,7 +127,7 @@ func newDependencyFixture(t *testing.T) *dependencyFixture {
 			time.Hour,
 			"test-cart-key",
 		)},
-		buyer: &buyerFeatureHandlers{service: buyers},
+		buyer: &buyerFeatureHandlers{presentation: queries, service: buyers},
 		shops: &participantHandlers{
 			service:       appparticipant.NewService(store, clock, &fake.IDs{}),
 			buyerFeatures: buyers,

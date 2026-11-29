@@ -9027,6 +9027,21 @@ components:
         id: { type: string }
         name: { type: string }
         url: { type: string }
+    OfferAttribute:
+      type: object
+      required: [code, name, value]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        value: { type: [string, number, boolean] }
+        meta: { $ref: "#/components/schemas/TaxonomyValueMeta" }
+    VariantValue:
+      type: object
+      required: [code, value]
+      properties:
+        code: { type: string }
+        value: { type: string }
+        meta: { $ref: "#/components/schemas/TaxonomyValueMeta" }
     Offer:
       description: При паре deliveryCarrier и deliveryRegion возвращает deliveryAvailable; вне зон товар виден, доставка
         недоступна.
@@ -9064,16 +9079,9 @@ components:
           type: string
           description: Категория площадки
         attributes:
-          $ref: '#/components/schemas/CanonicalAttributes'
-        attributeDetails:
-          type: object
-          description: Покупательские имена и метаданные по кодам характеристик. Только в карточке.
-          additionalProperties:
-            type: object
-            required: [name]
-            properties:
-              name: { type: string }
-              meta: { $ref: "#/components/schemas/TaxonomyValueMeta" }
+          type: array
+          description: Характеристики в порядке схемы категории. Пустой список, если значений нет.
+          items: { $ref: "#/components/schemas/OfferAttribute" }
         id:
           type: string
           examples:
@@ -9188,12 +9196,7 @@ components:
         image: { type: string }
         axes:
           type: array
-          items:
-            type: object
-            required: [code, value]
-            properties:
-              code: { type: string }
-              value: { type: string }
+          items: { $ref: "#/components/schemas/VariantValue" }
     OfferVariants:
       type: object
       required:
@@ -9218,16 +9221,7 @@ components:
                 description: Порядок справочника для контролируемых строк, иначе порядок появления в группе.
                 type: array
                 uniqueItems: true
-                items: { type: string }
-              valueDetails:
-                type: array
-                description: Те же канонические значения в том же порядке с метаданными витрины.
-                items:
-                  type: object
-                  required: [value]
-                  properties:
-                    value: { type: string }
-                    meta: { $ref: "#/components/schemas/TaxonomyValueMeta" }
+                items: { $ref: "#/components/schemas/VariantValue" }
         truncated:
           type: boolean
           description: При превышении потолка в 200 предложений текущая карточка может отсутствовать в items.
@@ -9248,8 +9242,8 @@ components:
               id:
                 type: string
               attrs:
-                type: object
-                additionalProperties: { type: string }
+                type: array
+                items: { $ref: "#/components/schemas/VariantValue" }
               position:
                 type: integer
                 minimum: 0

@@ -17,18 +17,20 @@ var builtinFacetOrder = [...]string{
 	taxonomy.FilterInStock,
 }
 
-type facetPanel struct {
+type categoryDisplay struct {
+	attributes []string
 	filters    []taxonomy.Filter
 	sources    map[string][]string
 	priorities bool
 }
 
-func (v *taxonomyDisplay) buildFacetPanels() map[string]facetPanel {
-	panels := make(map[string]facetPanel)
-	var visit func(taxonomy.Category) facetPanel
-	visit = func(node taxonomy.Category) facetPanel {
+func (v *taxonomyDisplay) buildCategoryDisplay() map[string]categoryDisplay {
+	panels := make(map[string]categoryDisplay)
+	var visit func(taxonomy.Category) categoryDisplay
+	visit = func(node taxonomy.Category) categoryDisplay {
 		if len(node.Children) == 0 {
-			panel := facetPanel{filters: v.definition.Schemas[node.Schema].Filters}
+			schema := v.definition.Schemas[node.Schema]
+			panel := categoryDisplay{attributes: schema.Attributes, filters: schema.Filters}
 			for code, source := range v.sources[node.ID] {
 				for _, filter := range panel.filters {
 					if filter.Code == code {
@@ -40,7 +42,7 @@ func (v *taxonomyDisplay) buildFacetPanels() map[string]facetPanel {
 			panels[node.ID] = panel
 			return panel
 		}
-		panel := facetPanel{filters: node.PriorityFilters, priorities: node.FacetLayout != nil}
+		panel := categoryDisplay{filters: node.PriorityFilters, priorities: node.FacetLayout != nil}
 		for _, child := range node.Children {
 			for code, sources := range visit(child).sources {
 				for _, source := range sources {
@@ -55,7 +57,7 @@ func (v *taxonomyDisplay) buildFacetPanels() map[string]facetPanel {
 	return panels
 }
 
-func (p *facetPanel) addSource(code, source string) {
+func (p *categoryDisplay) addSource(code, source string) {
 	if p.sources == nil {
 		p.sources = map[string][]string{}
 	}
@@ -64,7 +66,7 @@ func (p *facetPanel) addSource(code, source string) {
 	}
 }
 
-func (p facetPanel) apply(query *ports.OfferQuery, fields map[string]taxonomy.Attribute) []taxonomy.Filter {
+func (p categoryDisplay) apply(query *ports.OfferQuery, fields map[string]taxonomy.Attribute) []taxonomy.Filter {
 	order := make([]taxonomy.Filter, 0, min(len(p.filters), MaxAttributeFacets)+len(builtinFacetOrder))
 	query.FacetFields = []taxonomy.Attribute{}
 	includeAttributes := query.WantsFacet(ports.FacetAttributes)
