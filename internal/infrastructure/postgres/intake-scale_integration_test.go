@@ -171,7 +171,7 @@ func seedProjectionIntake(
 		t.Fatal(err)
 	}
 	moderation := appmoderation.NewService(uow, clock.System{}, random.IDs{}, appmoderation.Config{})
-	projector := appcatalog.NewProjector(uow, clock.System{}, moderation)
+	projector := appcatalog.NewProjector(uow, clock.System{}, moderation, "https://bucket.example")
 	if err := projector.ApplyProduct(ctx, intakeScaleEvent(0, 1, "")); err != nil {
 		t.Fatal(err)
 	}

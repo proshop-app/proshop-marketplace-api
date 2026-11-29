@@ -55,7 +55,7 @@ func newModerationEnv(t *testing.T) moderationEnv {
 		Categories: []taxonomy.Category{{ID: "c1", Name: "Категория", Slug: "c1"}},
 	})
 	service := appmoderation.NewService(store, clock, &fake.IDs{}, appmoderation.Config{ProbationOffers: 50})
-	projector := appcatalog.NewProjector(store, clock, service)
+	projector := appcatalog.NewProjector(store, clock, service, "https://bucket.example")
 	err := projector.ApplyProduct(context.Background(), appcatalog.ProductEvent{
 		Snapshot: catalog.Snapshot{
 			TenantID:  "t1",

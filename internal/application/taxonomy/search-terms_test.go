@@ -25,7 +25,7 @@ func TestSearchTermsOnlyPublicationPreservesFrozenDictionaries(t *testing.T) {
 	seedValues(t, store, "v1", "v2", "v3")
 	clock := fake.NewClock(time.Now())
 	service := apptaxonomy.NewService(store, clock, nil)
-	projector := appcatalog.NewProjector(store, clock, nil)
+	projector := appcatalog.NewProjector(store, clock, nil, "https://bucket.example")
 	err := projector.ApplyProduct(ctx, appcatalog.ProductEvent{
 		Snapshot: catalog.Snapshot{
 			TenantID:  "t1",

@@ -160,7 +160,7 @@ func measureIntake(t *testing.T, kind string, workers int) {
 	pool, queries, uow := intakeDatabase(t, measurePool)
 	moderation := appmoderation.NewService(uow, clock.System{}, random.IDs{}, appmoderation.Config{})
 	projection := &measuredProjection{
-		Projector: appcatalog.NewProjector(uow, clock.System{}, moderation),
+		Projector: appcatalog.NewProjector(uow, clock.System{}, moderation, "https://bucket.example"),
 		done:      make(chan struct{}),
 	}
 	topic := unique("measure-") + "." + intakeTopic(kind)

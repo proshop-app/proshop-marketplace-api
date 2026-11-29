@@ -30,7 +30,7 @@ func TestStoreSummaryDeltas(t *testing.T) {
 	clock := fake.NewClock(at(12))
 	seedSummarySeller(t, uow, clock)
 	service := app.NewService(uow, clock, &fake.IDs{})
-	projector := appcatalog.NewProjector(uow, clock, nil)
+	projector := appcatalog.NewProjector(uow, clock, nil, "https://bucket.example")
 	p1 := summarySnapshot("p1", "c1", "v1", 100, 5, 10)
 	p2 := summarySnapshot("p2", "c1", "v1", 200, 4, 20)
 	p3 := summarySnapshot("p3", "c2", "", 300, 2, 10)
@@ -142,7 +142,7 @@ func TestStoreSummaryKeepsEarlierUncommittedChange(t *testing.T) {
 	clock := fake.NewClock(at(12))
 	seedSummarySeller(t, uow, clock)
 	service := app.NewService(uow, clock, &fake.IDs{})
-	projector := appcatalog.NewProjector(uow, clock, nil)
+	projector := appcatalog.NewProjector(uow, clock, nil, "https://bucket.example")
 	p1 := summarySnapshot("p1", "c1", "", 100, 0, 0)
 	p2 := summarySnapshot("p2", "c1", "", 200, 0, 0)
 	applySummarySnapshot(t, projector, p1)
@@ -215,7 +215,7 @@ func TestStoreSummaryDrainsLateSourceInPages(t *testing.T) {
 	clock := fake.NewClock(at(12))
 	seedSummarySeller(t, uow, clock)
 	service := app.NewService(uow, clock, &fake.IDs{})
-	projector := appcatalog.NewProjector(uow, clock, nil)
+	projector := appcatalog.NewProjector(uow, clock, nil, "https://bucket.example")
 
 	older, err := pool.Begin(ctx)
 	if err != nil {

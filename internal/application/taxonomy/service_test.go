@@ -62,7 +62,7 @@ func TestLoadAndRevalidate(t *testing.T) {
 	seedValues(t, store, "v1")
 	clock := fake.NewClock(time.Now())
 	service := apptaxonomy.NewService(store, clock, nil)
-	projector := appcatalog.NewProjector(store, clock, nil)
+	projector := appcatalog.NewProjector(store, clock, nil, "https://bucket.example")
 	if err := applyDefinition(ctx, service, schema(1)); err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestInvalidCardIsStoredAndNotParked(t *testing.T) {
 	store := fake.NewStore()
 	seedValues(t, store, "v1")
 	clock := fake.NewClock(time.Now())
-	projector := appcatalog.NewProjector(store, clock, nil)
+	projector := appcatalog.NewProjector(store, clock, nil, "https://bucket.example")
 	for i, card := range []*taxonomy.Card{nil, {CategoryID: "missing", Published: true}} {
 		event := appcatalog.ProductEvent{
 			Snapshot: catalog.Snapshot{

@@ -328,7 +328,7 @@ func newPipeline(t *testing.T, pool *pgxpool.Pool, prefix, group string) *pipeli
 
 	uow := postgres.NewUnitOfWork(pool)
 	router := kafka.NewRouter(
-		appcatalog.NewProjector(uow, clock.System{}, nil),
+		appcatalog.NewProjector(uow, clock.System{}, nil, "https://bucket.example"),
 		appparticipant.NewRegistry(uow, clock.System{}, random.IDs{}),
 	)
 	topics, _ := kafka.SubscriptionTopics(prefix, router)

@@ -48,7 +48,7 @@ func seedIndexRecoveryCatalogSize(
 	}
 	seedIndexRecoverySeller(t, uow, clock, "t1")
 	moderation := appmoderation.NewService(uow, clock, identity, appmoderation.Config{ProbationOffers: 50})
-	projector := appcatalog.NewProjector(uow, clock, moderation)
+	projector := appcatalog.NewProjector(uow, clock, moderation, "https://bucket.example")
 	for first := 1; first <= size; first += 100 {
 		last := min(first+99, size)
 		events := make([]appcatalog.ProductEvent, 0, last-first+1)

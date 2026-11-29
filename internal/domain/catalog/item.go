@@ -24,10 +24,9 @@ const (
 
 // ItemContent фиксируется при создании номера. Изменение карточки магазина его не перезаписывает.
 type ItemContent struct {
+	ItemGallery
 	Name                string         `json:"name"`
 	Description         *string        `json:"description"`
-	Images              []string       `json:"images"`
-	ImageURL            *string        `json:"imageUrl"`
 	CategoryID          string         `json:"categoryId"`
 	Brand               *ItemBrand     `json:"brand"`
 	Model               *string        `json:"model"`

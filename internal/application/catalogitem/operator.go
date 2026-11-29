@@ -116,11 +116,7 @@ func (o *Operator) Edit(ctx context.Context, id, version int64, patch Edit, acto
 				return item, catalog.ErrItemInvalid
 			}
 		}
-		item.Images = *patch.Images
-		item.ImageURL = nil
-		if len(item.Images) > 0 {
-			item.ImageURL = &item.Images[0]
-		}
+		item.ItemGallery = catalog.NewItemGallery(*patch.Images)
 	}
 	key := catalog.ItemMatchKey(item.Root, item.BrandKey, item.Model, item.ManufacturerArticle)
 	if err := o.write.EditItem(ctx, item, key, actor); err != nil {

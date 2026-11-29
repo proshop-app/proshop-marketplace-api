@@ -24,7 +24,7 @@ func TestReleaseRequiresSellerEnumAndHidesMissingValue(t *testing.T) {
 	if err := applyDefinition(ctx, service, schema(1)); err != nil {
 		t.Fatal(err)
 	}
-	projector := appcatalog.NewProjector(store, clock, nil)
+	projector := appcatalog.NewProjector(store, clock, nil, "https://bucket.example")
 	event := appcatalog.ProductEvent{
 		Snapshot: catalog.Snapshot{
 			TenantID:  "t1",

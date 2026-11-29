@@ -59,7 +59,7 @@ func setup() environment {
 		store:     store,
 		clock:     clock,
 		service:   service,
-		projector: appcatalog.NewProjector(store, clock, service),
+		projector: appcatalog.NewProjector(store, clock, service, "https://bucket.example"),
 	}
 }
 

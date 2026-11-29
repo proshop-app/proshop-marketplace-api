@@ -12,24 +12,18 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-func itemInput(state catalog.ProductState, previous taxonomy.ItemSelection) catalog.ItemInput {
+func itemInput(
+	state catalog.ProductState, previous taxonomy.ItemSelection, storage catalog.ImageStorageOrigin,
+) catalog.ItemInput {
 	card := state.Card
 	fields := card.Publication.Attributes
 	content := catalog.ItemContent{
 		Name:        card.Name,
 		Description: optionalText(card.Description),
-		Images:      []string{},
+		ItemGallery: storage.Gallery(card.Image, card.Assets),
 		CategoryID:  card.Publication.CategoryID,
 		Barcodes:    []string{},
 		Attributes:  catalog.ItemAttributes{},
-	}
-	for _, image := range append([]string{card.Image}, card.Assets...) {
-		if catalog.ValidItemImage(image) && !slices.Contains(content.Images, image) {
-			content.Images = append(content.Images, image)
-		}
-	}
-	if len(content.Images) > 0 {
-		content.ImageURL = &content.Images[0]
 	}
 	for key, raw := range fields {
 		switch key {
