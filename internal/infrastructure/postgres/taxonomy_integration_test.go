@@ -64,7 +64,7 @@ func TestTaxonomyVersionsAndProjection(t *testing.T) {
 	if err := pool.QueryRow(ctx, countTaxonomyVersions).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("%d %v", count, err)
 	}
-	projector := appcatalog.NewProjector(uow, now, nil)
+	projector := appcatalog.NewProjector(uow, now, nil, "https://bucket.example")
 	if err := projector.ApplyProduct(ctx, appcatalog.ProductEvent{
 		Snapshot: catalog.Snapshot{
 			TenantID:  "t1",

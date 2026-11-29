@@ -11,15 +11,20 @@ import (
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/config"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
 func catalogItemsCommand(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	args := os.Args[2:]
-	if len(args) == 0 || args[0] != "backfill" {
-		return errors.New("ожидается catalog-items backfill")
+	if len(args) == 0 || (args[0] != "backfill" && args[0] != "backfill-images") {
+		return errors.New("ожидается catalog-items backfill или backfill-images")
 	}
-	options := flag.NewFlagSet("backfill", flag.ContinueOnError)
+	options := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	limit := options.Int("batch-size", 200, "число товаров в транзакции")
+	var cursor string
+	if args[0] == "backfill-images" {
+		options.StringVar(&cursor, "after", "", "продолжить после ключа магазин~товар из журнала")
+	}
 	if err := options.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -31,7 +36,25 @@ func catalogItemsCommand(ctx context.Context, cfg config.Config, logger *slog.Lo
 		return err
 	}
 	defer pool.Close()
-	n, err := appcatalog.BackfillItems(ctx, postgres.NewUnitOfWork(pool), *limit)
+	if args[0] == "backfill-images" {
+		var after ids.OfferID
+		if cursor != "" {
+			after, err = ids.ParseOfferID(cursor)
+			if err != nil {
+				return err
+			}
+		}
+		store := postgres.NewItemImages(pool)
+		for {
+			next, updated, err := appcatalog.BackfillItemImagePage(ctx, store, cfg.Images, after, *limit)
+			if err != nil || next == (ids.OfferID{}) {
+				return err
+			}
+			logger.Info("галереи товаров площадки", "обновлено", updated, "after", next.String())
+			after = next
+		}
+	}
+	n, err := appcatalog.BackfillItems(ctx, postgres.NewUnitOfWork(pool), *limit, cfg.Images)
 	logger.Info("присвоение номеров", "товаров", n)
 	return err
 }

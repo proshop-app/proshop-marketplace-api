@@ -68,7 +68,7 @@ func TestHintImportBindingReviewAndRollbackPreserveFreeStrings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projector := appcatalog.NewProjector(store, clock, nil)
+	projector := appcatalog.NewProjector(store, clock, nil, "https://bucket.example")
 	raw := json.RawMessage(`"  Неизвестная прежняя строка  "`)
 	if err := projector.ApplyProduct(ctx, appcatalog.ProductEvent{
 		Snapshot: catalog.Snapshot{

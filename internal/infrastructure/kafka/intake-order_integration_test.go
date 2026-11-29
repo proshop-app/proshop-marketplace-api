@@ -33,7 +33,7 @@ func TestIntakeSQLCounts(t *testing.T) {
 	at := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
 	fixed := fake.NewClock(at)
 	moderation := appmoderation.NewService(uow, fixed, random.IDs{}, appmoderation.Config{})
-	projector := appcatalog.NewProjector(uow, fixed, moderation)
+	projector := appcatalog.NewProjector(uow, fixed, moderation, "https://bucket.example")
 	ctx := context.Background()
 	message := intakeMessages("product", "topic", 1)[0]
 	message.Time = at
@@ -80,7 +80,7 @@ func TestIntakeSQLCounts(t *testing.T) {
 func TestIntakeBeforeRegistryPreservesDataAndReevaluates(t *testing.T) {
 	pool, _, uow := intakeDatabase(t, measurePool)
 	moderation := appmoderation.NewService(uow, clock.System{}, random.IDs{}, appmoderation.Config{})
-	projector := appcatalog.NewProjector(uow, clock.System{}, moderation)
+	projector := appcatalog.NewProjector(uow, clock.System{}, moderation, "https://bucket.example")
 	registry := appparticipant.NewRegistry(uow, clock.System{}, random.IDs{})
 	reader := infrakafka.NewReader(infrakafka.Config{})
 	defer func() { _ = reader.Close() }()

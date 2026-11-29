@@ -215,7 +215,7 @@ func seedShopVisibility(
 	seedIndexRecoveryCatalogSize(t, uow, clock, identity, count)
 	seedIndexRecoverySeller(t, uow, clock, "t2")
 	moderation := appmoderation.NewService(uow, clock, identity, appmoderation.Config{ProbationOffers: 50})
-	projector := appcatalog.NewProjector(uow, clock, moderation)
+	projector := appcatalog.NewProjector(uow, clock, moderation, "https://bucket.example")
 	snapshot := recoverySnapshot("p01", clock.Now())
 	snapshot.TenantID = "t2"
 	if err := projector.ApplyProduct(ctx, appcatalog.ProductEvent{Snapshot: snapshot}); err != nil {

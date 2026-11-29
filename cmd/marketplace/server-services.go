@@ -231,7 +231,7 @@ func (s *server) buildModerationServices(deps serviceDependencies, app *services
 		ProbationOffers: cfg.Moderation.ProbationOffers,
 		RequireImage:    cfg.Moderation.RequireImage,
 	})
-	projector := appcatalog.NewProjector(uow, now, moderation)
+	projector := appcatalog.NewProjector(uow, now, moderation, cfg.Images)
 	registry := appparticipant.NewRegistry(uow, now, identities)
 	replay := kafka.NewReplay(kafka.NewRouter(projector, registry).WithOrders(app.checkouts), cfg.Kafka.TopicPrefix)
 	events := messaging.NewEvents(uow, now, replay)

@@ -68,7 +68,7 @@ func TestStockSnapshotUpdatesIndexWithoutStoreSummaryTask(t *testing.T) {
 	)
 	dispatcher.RegisterBatch(ports.TaskSyncOffer, indexer.HandleOfferBatch)
 	moderator := appmoderation.NewService(uow, clock, &fake.IDs{}, appmoderation.Config{})
-	router := kafka.NewRouter(appcatalog.NewProjector(uow, clock, moderator), nil)
+	router := kafka.NewRouter(appcatalog.NewProjector(uow, clock, moderator, "https://bucket.example"), nil)
 	consumer := kafka.NewConsumer(
 		nil,
 		router,

@@ -69,7 +69,10 @@ func commandConfig(name string, env func(string) (string, bool)) (config.Config,
 
 		return config.Config{Database: database, Moderation: moderation, LogLevel: "info"}, err
 	}
-	if name == "reference" || name == "catalog-items" {
+	if name == "catalog-items" {
+		return config.LoadCatalogItems(env)
+	}
+	if name == "reference" {
 		database, err := config.LoadDatabase(env)
 		return config.Config{Database: database, LogLevel: "info"}, err
 	}

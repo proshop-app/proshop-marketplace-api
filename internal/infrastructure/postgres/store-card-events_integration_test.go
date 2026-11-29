@@ -66,7 +66,7 @@ func TestProductEventsDoNotTouchStoreCardGenerations(t *testing.T) {
 		t.Fatal(err)
 	}
 	moderator := appmoderation.NewService(uow, clock.System{}, random.IDs{}, appmoderation.Config{})
-	projector := appcatalog.NewProjector(uow, clock.System{}, moderator)
+	projector := appcatalog.NewProjector(uow, clock.System{}, moderator, "https://bucket.example")
 	budget, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	workers, work := errgroup.WithContext(budget)

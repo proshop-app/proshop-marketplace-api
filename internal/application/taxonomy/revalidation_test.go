@@ -71,7 +71,7 @@ func TestRevalidationResumesAndUsesLatestVersion(t *testing.T) {
 	}
 	// Событие между страницами сразу использует новую голову, включая ключ позади курсора.
 	state, _ := store.Product("t1", "p000")
-	projector := appcatalog.NewProjector(store, clock, nil)
+	projector := appcatalog.NewProjector(store, clock, nil, "https://bucket.example")
 	if err := projector.ApplyProduct(ctx, appcatalog.ProductEvent{
 		Snapshot: catalog.Snapshot{
 			TenantID:  state.TenantID,

@@ -296,7 +296,7 @@ func TestReviewedProjectionRequireImageTighteningRequiresEvaluation(t *testing.T
 		ProbationOffers: 50,
 		RequireImage:    true,
 	})
-	e.projector = appcatalog.NewProjector(e.store, e.clock, e.service)
+	e.projector = appcatalog.NewProjector(e.store, e.clock, e.service, "https://bucket.example")
 	e.clock.Advance(time.Hour)
 	next := reviewedProjectionSnapshot(e, 2)
 	next.Card.Image = ""
@@ -374,7 +374,7 @@ func approvedProjectionEnvironment(t *testing.T, requireImage bool, image string
 			ProbationOffers: 50,
 			RequireImage:    false,
 		})
-		e.projector = appcatalog.NewProjector(e.store, e.clock, e.service)
+		e.projector = appcatalog.NewProjector(e.store, e.clock, e.service, "https://bucket.example")
 	}
 	snapshot := reviewedProjectionSnapshot(e, 1)
 	snapshot.Card.Image = image

@@ -80,7 +80,7 @@ func measureBulkLane(t *testing.T, poolSize int32, bulkWorkers int) {
 	pool, queries, uow := intakeDatabase(t, poolSize)
 	moderation := appmoderation.NewService(uow, clock.System{}, random.IDs{}, appmoderation.Config{})
 	projection := &waveProjection{
-		Projector: appcatalog.NewProjector(uow, clock.System{}, moderation),
+		Projector: appcatalog.NewProjector(uow, clock.System{}, moderation, "https://bucket.example"),
 		finished:  make(chan time.Time, 1),
 	}
 	router := kafka.NewRouter(projection, nil)

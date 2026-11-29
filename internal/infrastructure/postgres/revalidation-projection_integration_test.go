@@ -33,7 +33,7 @@ func checkRevalidationProjectionOrder(t *testing.T, pageFirst bool) {
 	uow := postgres.NewUnitOfWork(pgtest.Pool(t))
 	service, definition := prepareModeratedRevalidation(t, uow, 1)
 	evaluator := appmoderation.NewService(uow, clock.System{}, random.IDs{}, appmoderation.Config{})
-	projector := appcatalog.NewProjector(uow, clock.System{}, evaluator)
+	projector := appcatalog.NewProjector(uow, clock.System{}, evaluator, "https://bucket.example")
 	initial := revalidationProjectionProduct(t, uow)
 	applyUnchangedRevalidationEvent(t, projector, initial.Card, 2)
 	previous := revalidationProjectionProduct(t, uow)

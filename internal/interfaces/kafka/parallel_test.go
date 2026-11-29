@@ -306,7 +306,7 @@ func testConsumerReplay(t *testing.T, rebalance bool) {
 	messages := []kafkago.Message{keyedStock("p1", 0, 1), keyedStock("p2", 1, 5), keyedStock("p1", 2, 2)}
 	source := bufferedSource(messages...)
 	store := fake.NewStore()
-	projector := appcatalog.NewProjector(store, fake.NewClock(published), nil)
+	projector := appcatalog.NewProjector(store, fake.NewClock(published), nil, "https://bucket.example")
 	durable := make(chan struct{}, 2)
 	firstStopped := make(chan struct{})
 	revoke := make(chan context.CancelFunc, 1)

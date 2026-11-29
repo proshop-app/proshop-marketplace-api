@@ -172,7 +172,7 @@ func writeDuringIndexActivation(
 		moderation := appmoderation.NewService(replica, clock, identity, appmoderation.Config{ProbationOffers: 50})
 		replicas = append(replicas, activationWriter{
 			tenant:    tenant,
-			projector: appcatalog.NewProjector(replica, clock, moderation),
+			projector: appcatalog.NewProjector(replica, clock, moderation, "https://bucket.example"),
 		})
 	}
 	// Активация ждёт на канале, пока все независимые записи не завершатся.

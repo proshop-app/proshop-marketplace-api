@@ -173,7 +173,7 @@ func (f *colorCatalog) publish(t *testing.T) {
 func (f *colorCatalog) put(t *testing.T, index *fake.Index, product ids.ProductID, shade string) {
 	ctx := context.Background()
 	store, clock := f.store, f.clock
-	projector := appcatalog.NewProjector(store, clock, nil)
+	projector := appcatalog.NewProjector(store, clock, nil, "https://bucket.example")
 	t.Helper()
 	seedProduct(store, "t1", product)
 	event := snapshot("t1", product, 2, clock.Now())

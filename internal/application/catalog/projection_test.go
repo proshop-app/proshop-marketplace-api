@@ -16,7 +16,7 @@ import (
 
 func TestApplyProduct(t *testing.T) {
 	store := fake.NewStore()
-	projector := appcatalog.NewProjector(store, fake.NewClock(t1), nil)
+	projector := appcatalog.NewProjector(store, fake.NewClock(t1), nil, "https://bucket.example")
 	ctx := context.Background()
 
 	if err := projector.ApplyProduct(ctx, productEvent("e1", snapshot("t1", "p1", 2, t0))); err != nil {
@@ -59,7 +59,7 @@ func TestApplyProduct(t *testing.T) {
 // Повторная доставка того же сообщения — та же ревизия: запись и очередь не меняются.
 func TestApplyProductRedeliveryIsNoop(t *testing.T) {
 	store := fake.NewStore()
-	projector := appcatalog.NewProjector(store, fake.NewClock(t1), nil)
+	projector := appcatalog.NewProjector(store, fake.NewClock(t1), nil, "https://bucket.example")
 	ctx := context.Background()
 	event := productEvent("e1", snapshot("t1", "p1", 1, t0))
 
@@ -83,7 +83,7 @@ func TestApplyProductRedeliveryIsNoop(t *testing.T) {
 // Пачка применяет снимки разных товаров одной транзакцией, а сбой одного откатывает все.
 func TestApplyProductsBatchIsAtomic(t *testing.T) {
 	store := fake.NewStore()
-	projector := appcatalog.NewProjector(store, fake.NewClock(t1), nil)
+	projector := appcatalog.NewProjector(store, fake.NewClock(t1), nil, "https://bucket.example")
 	ctx := context.Background()
 	batch := []appcatalog.ProductEvent{
 		productEvent("e1", snapshot("t1", "p1", 1, t0)),
@@ -118,7 +118,7 @@ func TestApplyProductsBatchIsAtomic(t *testing.T) {
 
 func TestApplyProductInvalidRollsBack(t *testing.T) {
 	store := fake.NewStore()
-	projector := appcatalog.NewProjector(store, fake.NewClock(t1), nil)
+	projector := appcatalog.NewProjector(store, fake.NewClock(t1), nil, "https://bucket.example")
 
 	bad := snapshot("t1", "p1", 1, t0)
 	bad.Card.Name = ""
@@ -135,7 +135,7 @@ func TestApplyProductInvalidRollsBack(t *testing.T) {
 func TestApplyStockAndPrice(t *testing.T) {
 	store := fake.NewStore()
 	clock := fake.NewClock(t1)
-	projector := appcatalog.NewProjector(store, clock, nil)
+	projector := appcatalog.NewProjector(store, clock, nil, "https://bucket.example")
 	ctx := context.Background()
 
 	price := catalog.PriceSignal{Price: money.FromKopecks(9900), At: t1}
@@ -204,7 +204,7 @@ func TestApplyStockAndPrice(t *testing.T) {
 // сходится к последнему событию, а невзятая задача синхронизации склеивается.
 func TestStockRedeliveryWithEqualTimeConverges(t *testing.T) {
 	store := fake.NewStore()
-	projector := appcatalog.NewProjector(store, fake.NewClock(t1), nil)
+	projector := appcatalog.NewProjector(store, fake.NewClock(t1), nil, "https://bucket.example")
 	ctx := context.Background()
 	first := appcatalog.StockEvent{TenantID: "t1", ProductID: "p1", Stock: catalog.StockSignal{Available: 1, At: t1}}
 	second := first

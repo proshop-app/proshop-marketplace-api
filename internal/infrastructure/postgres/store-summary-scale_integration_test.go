@@ -121,7 +121,7 @@ func TestStoreSummaryPriceDeltaIgnoresOtherStores(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := app.NewService(uow, clock, &fake.IDs{})
-	projector := appcatalog.NewProjector(uow, clock, nil)
+	projector := appcatalog.NewProjector(uow, clock, nil, "https://bucket.example")
 	refreshSummary(t, service)
 
 	measure := func(product ids.ProductID, kopecks int64, minute int) storeSummaryCost {
@@ -265,7 +265,7 @@ func measureStoreSummaryPriceDelta(t *testing.T, size int, pinHorizon bool) stor
 	price := summarySnapshot("p000001", "c1", "", 99, 0, 0)
 	price.Revision++
 	price.At = at(2)
-	projector := appcatalog.NewProjector(uow, clock, nil)
+	projector := appcatalog.NewProjector(uow, clock, nil, "https://bucket.example")
 	applySummarySnapshot(t, projector, price)
 	task := ports.Task{Kind: ports.TaskStoreCard, TenantID: "t1"}
 	if err := service.RefreshStoreCard(ctx, task); err != nil {

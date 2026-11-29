@@ -36,6 +36,8 @@ func validEnv() map[string]string {
 		"PLATFORM_API_URL":            "http://server:3000",
 		"SERVICE_TOKEN_MARKETPLACE":   strings.Repeat("s", 32),
 		"SMSRU_API_ID":                "key",
+
+		"MARKETPLACE_IMAGE_STORAGE_ORIGIN": "https://bucket.example",
 	}
 }
 

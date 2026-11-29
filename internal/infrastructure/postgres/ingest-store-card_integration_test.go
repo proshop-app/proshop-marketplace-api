@@ -37,7 +37,7 @@ func TestPostgresStoreCardTriggerFollowsSnapshotNotStock(t *testing.T) {
 
 	queue := postgres.NewTaskQueue(postgres.Single(pool))
 	clock := fake.NewClock(at(1))
-	projector := appcatalog.NewProjector(uow, clock, nil)
+	projector := appcatalog.NewProjector(uow, clock, nil, "https://bucket.example")
 	event := appcatalog.StockEvent{
 		TenantID:  "t1",
 		ProductID: "p1",

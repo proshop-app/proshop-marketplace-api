@@ -58,7 +58,7 @@ func TestConsumerFinalCommitReachesBrokerAfterProcessCancellation(t *testing.T) 
 	})
 	defer func() { _ = reader.Close() }()
 	source := &stoppingSource{Reader: reader, applied: make(chan struct{}, 1), final: make(chan error, 1)}
-	router := kafka.NewRouter(appcatalog.NewProjector(uow, clock.System{}, nil), nil)
+	router := kafka.NewRouter(appcatalog.NewProjector(uow, clock.System{}, nil, "https://bucket.example"), nil)
 	consumer := kafka.NewConsumer(
 		source,
 		router,

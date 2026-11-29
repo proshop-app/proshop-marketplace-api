@@ -19,7 +19,7 @@ func TestStockSyncUpdatesIndexWithoutStoreCardTask(t *testing.T) {
 	store, index, clock := fake.NewStore(), fake.NewIndex(), fake.NewClock(t1)
 	seedSeller(store, "t1", participant.TenantActive, true)
 	seedProduct(store, "t1", "p1")
-	projector := appcatalog.NewProjector(store, clock, nil)
+	projector := appcatalog.NewProjector(store, clock, nil, "https://bucket.example")
 	stock := appcatalog.StockEvent{
 		TenantID:  "t1",
 		ProductID: "p1",
@@ -54,7 +54,7 @@ func TestUnpublishedSnapshotDoesNotQueueStoreCardTask(t *testing.T) {
 	ctx := context.Background()
 	store, clock := fake.NewStore(), fake.NewClock(t1)
 	seedSeller(store, "t1", participant.TenantActive, true)
-	projector := appcatalog.NewProjector(store, clock, nil)
+	projector := appcatalog.NewProjector(store, clock, nil, "https://bucket.example")
 	p := snapshot("t1", "p1", 1, t0)
 	p.Card.Marketplace = nil
 	p.Card.Publication.Published = false
@@ -92,7 +92,7 @@ func TestStoreCardMarkSurvivesCoalescingAndIsTransferredOnce(t *testing.T) {
 	store, index, clock := fake.NewStore(), fake.NewIndex(), fake.NewClock(t1)
 	seedSeller(store, "t1", participant.TenantActive, true)
 	seedProduct(store, "t1", "p1")
-	projector := appcatalog.NewProjector(store, clock, nil)
+	projector := appcatalog.NewProjector(store, clock, nil, "https://bucket.example")
 	stock := appcatalog.StockEvent{
 		TenantID:  "t1",
 		ProductID: "p1",

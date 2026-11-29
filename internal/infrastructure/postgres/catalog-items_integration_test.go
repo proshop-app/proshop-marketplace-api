@@ -102,7 +102,7 @@ func newItemTestFixture(t *testing.T) itemTestFixture {
 	f := itemTestFixture{
 		pool:      pool,
 		uow:       uow,
-		projector: appcatalog.NewProjector(uow, fake.NewClock(at(0)), nil),
+		projector: appcatalog.NewProjector(uow, fake.NewClock(at(0)), nil, "https://bucket.example"),
 	}
 	f.tx(t, func(ctx context.Context, tx ports.Tx) error {
 		return tx.Taxonomy().Save(ctx, itemTestTaxonomy(), 0)
@@ -268,7 +268,7 @@ func TestCatalogItemBackfillResumesOnUnassignedRows(t *testing.T) {
 	before := f.link(t, "shop-a", "p1")
 	// Две строки старой проекции до назначения номера. Первая пачка полностью зафиксирована.
 	testItemExec(t, f.pool, `UPDATE catalog_products SET item_id=NULL,item_link_source=NULL`)
-	n, err := appcatalog.BackfillItems(ctx, f.uow, 1)
+	n, err := appcatalog.BackfillItems(ctx, f.uow, 1, "https://bucket.example")
 	if err != nil || n != 2 {
 		t.Fatal(n, err)
 	}
@@ -276,7 +276,7 @@ func TestCatalogItemBackfillResumesOnUnassignedRows(t *testing.T) {
 	if a.item != before.item || a.item != b.item || a.version <= before.version {
 		t.Fatal(before, a, b)
 	}
-	n, err = appcatalog.BackfillItems(ctx, f.uow, 1)
+	n, err = appcatalog.BackfillItems(ctx, f.uow, 1, "https://bucket.example")
 	if err != nil || n != 0 {
 		t.Fatal(n, err)
 	}

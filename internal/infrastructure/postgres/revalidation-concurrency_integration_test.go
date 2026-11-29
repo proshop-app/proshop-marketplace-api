@@ -108,7 +108,7 @@ func TestTaxonomyPageAndReverseEventOrderDoNotDeadlock(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	receipt := &signalledProductUOW{UnitOfWork: uow, saving: make(chan struct{})}
-	projector := appcatalog.NewProjector(receipt, clock.System{}, nil)
+	projector := appcatalog.NewProjector(receipt, clock.System{}, nil, "https://bucket.example")
 	receiptDone := make(chan error, 1)
 	go func() { receiptDone <- applyReverseTaxonomyEvents(ctx, projector) }()
 	select {
