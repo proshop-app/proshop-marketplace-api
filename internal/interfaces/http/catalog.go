@@ -1,11 +1,11 @@
 package http
 
 import (
-	"encoding/json"
 	"net/http"
 	"time"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -25,30 +25,29 @@ type categoryJSON struct {
 
 // offerJSON — предложение в ответе. Суммы — числовые рубли.
 type offerJSON struct {
-	SellersCount      *int                                   `json:"sellersCount,omitempty"`
-	Assets            *[]string                              `json:"assets,omitempty"`
-	Rating            *catalog.Rating                        `json:"rating"`
-	Variants          *variantGroupJSON                      `json:"variants,omitempty"`
-	DeliveryAvailable *bool                                  `json:"deliveryAvailable,omitempty"`
-	CategoryID        string                                 `json:"categoryId"`
-	AttributeDetails  map[string]appcatalog.AttributeDisplay `json:"attributeDetails,omitempty"`
-	Attributes        map[string]json.RawMessage             `json:"attributes"`
-	ID                string                                 `json:"id"`
-	TenantID          string                                 `json:"tenantId"`
-	ProductID         string                                 `json:"productId"`
-	Seller            sellerJSON                             `json:"seller"`
-	Name              string                                 `json:"name"`
-	Description       string                                 `json:"description,omitempty"`
-	Image             string                                 `json:"image,omitempty"`
-	URL               string                                 `json:"url,omitempty"`
-	SKU               string                                 `json:"sku,omitempty"`
-	Categories        []categoryJSON                         `json:"categories"`
-	Price             rubles                                 `json:"price"`
-	BasePrice         rubles                                 `json:"basePrice"`
-	Available         int                                    `json:"available"`
-	InStock           bool                                   `json:"inStock"`
-	CheckoutAvailable bool                                   `json:"checkoutAvailable"`
-	UpdatedAt         time.Time                              `json:"updatedAt"`
+	SellersCount      *int                        `json:"sellersCount,omitempty"`
+	Assets            *[]string                   `json:"assets,omitempty"`
+	Rating            *catalog.Rating             `json:"rating"`
+	Variants          *variantGroupJSON           `json:"variants,omitempty"`
+	DeliveryAvailable *bool                       `json:"deliveryAvailable,omitempty"`
+	CategoryID        string                      `json:"categoryId"`
+	Attributes        []appcatalog.OfferAttribute `json:"attributes"`
+	ID                string                      `json:"id"`
+	TenantID          string                      `json:"tenantId"`
+	ProductID         string                      `json:"productId"`
+	Seller            sellerJSON                  `json:"seller"`
+	Name              string                      `json:"name"`
+	Description       string                      `json:"description,omitempty"`
+	Image             string                      `json:"image,omitempty"`
+	URL               string                      `json:"url,omitempty"`
+	SKU               string                      `json:"sku,omitempty"`
+	Categories        []categoryJSON              `json:"categories"`
+	Price             rubles                      `json:"price"`
+	BasePrice         rubles                      `json:"basePrice"`
+	Available         int                         `json:"available"`
+	InStock           bool                        `json:"inStock"`
+	CheckoutAvailable bool                        `json:"checkoutAvailable"`
+	UpdatedAt         time.Time                   `json:"updatedAt"`
 }
 
 type offerPageJSON struct {
@@ -70,19 +69,22 @@ type offerCorrectionJSON struct {
 	Kind  string `json:"kind"`
 }
 
+type offerPresentation interface {
+	OfferAttributes(ports.OfferDocument) []appcatalog.OfferAttribute
+}
+
 type catalogHandlers struct {
 	alternativeQueries *appcatalog.AlternativeQueries
 	queries            *appcatalog.Queries
 	search             *searchHandlers
 }
 
-func toOfferJSON(card appcatalog.OfferCard, withDescription bool) offerJSON {
-	doc := card.Offer
+func toOfferJSON(doc ports.OfferDocument, view offerPresentation) offerJSON {
 	out := offerJSON{
-		SellersCount: card.Offer.SellersCount,
+		SellersCount: doc.SellersCount,
 		Rating:       doc.Rating,
 		CategoryID:   doc.CategoryID,
-		Attributes:   doc.Attributes,
+		Attributes:   view.OfferAttributes(doc),
 		ID:           doc.ID,
 		TenantID:     doc.TenantID,
 		ProductID:    doc.ProductID,
@@ -103,22 +105,21 @@ func toOfferJSON(card appcatalog.OfferCard, withDescription bool) offerJSON {
 		CheckoutAvailable: doc.CheckoutAvailable,
 		UpdatedAt:         doc.UpdatedAt.UTC(),
 	}
-	if out.Attributes == nil {
-		out.Attributes = map[string]json.RawMessage{}
-	}
-	if withDescription {
-		assets := append([]string{}, doc.Assets...)
-		out.Assets = &assets
-		out.Description = doc.Description
-		out.AttributeDetails = card.AttributeDetails
-		if doc.Variants != nil {
-			out.Variants = &variantGroupJSON{GroupID: doc.Variants.GroupID}
-		}
-	}
 	for _, c := range doc.Categories {
 		out.Categories = append(out.Categories, categoryJSON{ID: c.ID, Name: c.Name, URL: c.URL})
 	}
 
+	return out
+}
+
+func offerDetailJSON(doc ports.OfferDocument, view offerPresentation) offerJSON {
+	out := toOfferJSON(doc, view)
+	assets := append([]string{}, doc.Assets...)
+	out.Assets = &assets
+	out.Description = doc.Description
+	if doc.Variants != nil {
+		out.Variants = &variantGroupJSON{GroupID: doc.Variants.GroupID}
+	}
 	return out
 }
 
@@ -179,7 +180,7 @@ func (h *catalogHandlers) list(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, card := range list.Items {
-		item := toOfferJSON(card, false)
+		item := toOfferJSON(card, h.queries)
 		annotateDelivery(&item, r)
 		body.Items = append(body.Items, item)
 	}
@@ -213,7 +214,7 @@ func (h *catalogHandlers) card(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	body := toOfferJSON(card, true)
+	body := offerDetailJSON(card, h.queries)
 	annotateDelivery(&body, r)
 	w.Header().Set("Cache-Control", publicCatalogCacheControl)
 	writeJSON(w, http.StatusOK, body)

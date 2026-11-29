@@ -13,6 +13,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
@@ -22,26 +23,22 @@ func TestSeparateVariantRequestAndCardReference(t *testing.T) {
 	store.SeedTaxonomy(taxonomy.Definition{
 		Attributes: []taxonomy.Attribute{
 			{
-				Code:   "size",
-				Name:   "Размер",
-				Type:   "enum",
-				Values: []string{"S", "M"},
+				Code:       "size",
+				Name:       "Размер",
+				Type:       "enum",
+				Values:     []string{"S", "M"},
+				ValuesMeta: map[string]taxonomy.ValueMeta{"M": {SecondaryLabel: "48"}},
 			},
 		},
-		Schemas: map[string]taxonomy.Schema{
-			"schema": {
-				Attributes: []string{"size"},
-			},
-		},
-		Categories: []taxonomy.Category{
-			{
-				ID:     "category",
-				Slug:   "category",
-				Name:   "Категория",
-				Schema: "schema",
-			},
-		},
+		Schemas:    map[string]taxonomy.Schema{"schema": {Attributes: []string{"size"}}},
+		Categories: []taxonomy.Category{{ID: "category", Schema: "schema"}},
 	})
+	axis := catalog.VariantAxis{
+		Key:   "platform.size",
+		Code:  "size",
+		Name:  "Размер",
+		Value: "M",
+	}
 	doc := ports.OfferDocument{
 		ID:         "seller~m",
 		ProductID:  "m",
@@ -51,37 +48,24 @@ func TestSeparateVariantRequestAndCardReference(t *testing.T) {
 		VariantsID: "group",
 		Variants: &catalog.Variants{
 			GroupID: "group",
-			Axes: []catalog.VariantAxis{
-				{
-					Key:   "platform.size",
-					Code:  "size",
-					Name:  "Размер",
-					Value: "M",
-				},
-			},
+			Axes:    []catalog.VariantAxis{axis},
 		},
 		Price:     money.FromKopecks(12000).Kopecks(),
 		BasePrice: money.FromKopecks(12345).Kopecks(),
 	}
+	axis.Value = "S"
 	small := doc
 	small.ID, small.ProductID = "seller~s", "s"
 	small.Variants = &catalog.Variants{
 		GroupID:  "group",
 		Position: 1,
-		Axes: []catalog.VariantAxis{
-			{
-				Key:   "platform.size",
-				Code:  "size",
-				Name:  "Размер",
-				Value: "S",
-			},
-		},
+		Axes:     []catalog.VariantAxis{axis},
 	}
 	if err := index.Put(context.Background(), []ports.OfferDocument{doc, small}); err != nil {
 		t.Fatal(err)
 	}
 	handler := catalogHandlers{
-		queries: appcatalog.NewQueries(store, index, fake.NewPlatform(), nil, nil, nil),
+		queries: catalogfixture.NewCatalogQueries(store, index, fake.NewPlatform(), nil, nil, nil),
 	}
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/catalog/variants/seller/group", nil)
 	request.SetPathValue("tenantId", "seller")
@@ -93,18 +77,17 @@ func TestSeparateVariantRequestAndCardReference(t *testing.T) {
 	}
 	body := response.Body.String()
 	for _, expected := range []string{
-		`"options":[{"key":"platform.size","code":"size","name":"Размер","values":["M","S"]}]`,
-		`"values":["M","S"]`,
+		`"values":[{"code":"size","value":"M","meta":{"secondaryLabel":"48"}},{"code":"size","value":"S"}]`,
 		`"price":120`,
 		`"basePrice":123.45`,
-		`"attrs":{"platform.size":"M"}`,
+		`"attrs":[{"code":"size","value":"M","meta":{"secondaryLabel":"48"}}]`,
 		`"id":"seller~s"`,
 	} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("нет %s: %s", expected, body)
 		}
 	}
-	card, err := json.Marshal(toOfferJSON(appcatalog.OfferCard{Offer: doc}, true))
+	card, err := json.Marshal(offerDetailJSON(doc, &appcatalog.TaxonomyPresentation{}))
 	if err != nil || !strings.Contains(string(card), `"variants":{"groupId":"group"}`) {
 		t.Fatalf("карточка содержит только ссылку: %s %v", card, err)
 	}

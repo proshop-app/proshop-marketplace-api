@@ -10,9 +10,13 @@ import (
 
 func TestOfferAssetsOnlyInCard(t *testing.T) {
 	for _, assets := range [][]string{nil, {"main", "detail"}} {
-		card := appcatalog.OfferCard{Offer: ports.OfferDocument{Assets: assets}}
+		card := ports.OfferDocument{Assets: assets}
 		for _, detail := range []bool{true, false} {
-			raw, err := json.Marshal(toOfferJSON(card, detail))
+			item := toOfferJSON(card, &appcatalog.TaxonomyPresentation{})
+			if detail {
+				item = offerDetailJSON(card, &appcatalog.TaxonomyPresentation{})
+			}
+			raw, err := json.Marshal(item)
 			if err != nil {
 				t.Fatal(err)
 			}

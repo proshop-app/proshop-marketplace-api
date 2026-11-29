@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -12,6 +11,7 @@ import (
 )
 
 type buyerFeatureHandlers struct {
+	presentation   offerPresentation
 	service        *appbuyer.Features
 	trustedProxies int
 }
@@ -107,7 +107,7 @@ func (h *buyerFeatureHandlers) favorites(w http.ResponseWriter, r *http.Request)
 	}{Items: []favoriteJSON{}, Total: total}
 	for _, item := range items {
 		result.Items = append(result.Items, favoriteJSON{
-			offerJSON: toOfferJSON(appcatalog.OfferCard{Offer: item.Offer}, false),
+			offerJSON: toOfferJSON(item.Offer, h.presentation),
 			Listed:    item.Listed,
 		})
 	}
@@ -125,7 +125,7 @@ func (h *buyerFeatureHandlers) watches(w http.ResponseWriter, r *http.Request) {
 	}{Items: []watchJSON{}}
 	for _, item := range items {
 		result.Items = append(result.Items, watchJSON{
-			Offer:        toOfferJSON(appcatalog.OfferCard{Offer: item.Offer}, false),
+			Offer:        toOfferJSON(item.Offer, h.presentation),
 			PriceAtWatch: rubles(item.PriceAtWatch),
 			CurrentPrice: rublesPointer(item.CurrentPrice),
 			TargetPrice:  rublesPointer(item.TargetPrice),

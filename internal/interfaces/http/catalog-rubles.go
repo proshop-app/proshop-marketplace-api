@@ -9,14 +9,14 @@ import (
 )
 
 type variantItemJSON struct {
-	ID        string            `json:"id"`
-	Attrs     map[string]string `json:"attrs"`
-	Position  int               `json:"position"`
-	Price     rubles            `json:"price"`
-	BasePrice rubles            `json:"basePrice"`
-	Available int               `json:"available"`
-	InStock   bool              `json:"inStock"`
-	Image     string            `json:"image,omitempty"`
+	ID        string                    `json:"id"`
+	Attrs     []appcatalog.VariantValue `json:"attrs"`
+	Position  int                       `json:"position"`
+	Price     rubles                    `json:"price"`
+	BasePrice rubles                    `json:"basePrice"`
+	Available int                       `json:"available"`
+	InStock   bool                      `json:"inStock"`
+	Image     string                    `json:"image,omitempty"`
 }
 
 type variantBlockJSON struct {

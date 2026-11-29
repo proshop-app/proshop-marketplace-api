@@ -102,7 +102,11 @@ func routes(deps Deps) []route {
 	reader := func(next http.HandlerFunc) http.HandlerFunc {
 		return referenceReader(deps.ReferenceReadToken, operator(next), next)
 	}
-	promotion := &promotionHandlers{service: deps.Promotion, trustedProxies: deps.TrustedProxies}
+	promotion := &promotionHandlers{
+		service:        deps.Promotion,
+		presentation:   deps.Catalog,
+		trustedProxies: deps.TrustedProxies,
+	}
 	checkouts := &checkoutHandlers{checkouts: deps.Checkouts}
 
 	result := buyerRoutes(deps, signedIn)

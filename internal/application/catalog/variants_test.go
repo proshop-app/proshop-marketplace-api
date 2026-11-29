@@ -52,7 +52,7 @@ func TestVariantBlockScopeOrderAndDuplicates(t *testing.T) {
 	if len(block.Items) != 3 || len(block.Options) != 1 {
 		t.Fatalf("состав: %+v", block)
 	}
-	if strings.Join(block.Options[0].Values, ",") != "M,S" || block.Items[1].ID != duplicate.ID {
+	if strings.Join(variantLabels(block.Options[0].Values), ",") != "M,S" || block.Items[1].ID != duplicate.ID {
 		t.Fatalf("порядок и сохранение всех предложений: %+v", block)
 	}
 	for _, item := range block.Items {
@@ -72,7 +72,7 @@ func TestVariantValuesFollowFirstPositionThenID(t *testing.T) {
 		},
 	}
 	block := variantBlock("seller", "group", group, nil)
-	if strings.Join(block.Options[0].Values, ",") != "L,S,M" {
+	if strings.Join(variantLabels(block.Options[0].Values), ",") != "L,S,M" {
 		t.Fatalf("значения идут по первому появлению, без таксономии: %+v", block.Options)
 	}
 	want := []string{"seller~a", "seller~b", "seller~z", "seller~later"}
@@ -179,4 +179,12 @@ func TestVariantBlockAllItemsMultipleAxesAndOrderedJSON(t *testing.T) {
 			}
 		}
 	}
+}
+
+func variantLabels(values []VariantValue) []string {
+	labels := make([]string, 0, len(values))
+	for _, value := range values {
+		labels = append(labels, value.Value)
+	}
+	return labels
 }

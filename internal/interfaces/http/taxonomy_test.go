@@ -228,7 +228,8 @@ func TestTaxonomyCatalogHTTP(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
 		t.Fatal(err)
 	}
-	if w.Code != 200 || page.Total != 1 || len(page.Facets) != 5 || string(page.Items[0].Attributes["a1"]) != `"v1"` {
+	if w.Code != 200 || page.Total != 1 || len(page.Facets) != 5 || len(page.Items[0].Attributes) != 1 ||
+		page.Items[0].Attributes[0].Code != "a1" || string(page.Items[0].Attributes[0].Value) != `"v1"` {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 	if w := call(http.MethodGet, "/api/v1/catalog/offers?tenant=t1&tenant=t2&groupId=g1", "", "", ""); w.Code != 400 {

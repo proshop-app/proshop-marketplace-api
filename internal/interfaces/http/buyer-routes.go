@@ -9,6 +9,7 @@ import (
 func buyerRoutes(deps Deps, signedIn routeGuard) []route {
 	cities := &cityHandlers{service: deps.Cities, trustedProxies: deps.TrustedProxies}
 	features := &buyerFeatureHandlers{
+		presentation:   deps.Catalog,
 		service:        deps.Features,
 		trustedProxies: deps.TrustedProxies,
 	}

@@ -42,7 +42,7 @@ type RecommendationRequest struct {
 
 // Recommendations — карточки с объяснением правила отбора.
 type Recommendations struct {
-	Items  []OfferCard
+	Items  []ports.OfferDocument
 	Reason string
 }
 
@@ -77,7 +77,7 @@ func (q *Queries) Reviews(ctx context.Context, id ids.OfferID, limit, offset int
 
 // Recommend читает кандидатов пачкой; пустой персональный отбор заменяет популярным.
 func (q *Queries) Recommend(ctx context.Context, request RecommendationRequest) (Recommendations, error) {
-	result := Recommendations{Items: []OfferCard{}, Reason: "popular"}
+	result := Recommendations{Items: []ports.OfferDocument{}, Reason: "popular"}
 	if request.Context != RecommendationContextHome && request.Context != RecommendationContextOffer ||
 		(request.Region != "" && !regions.ValidRU(request.Region)) {
 		return result, ErrInvalidQuery.WithMessage("неизвестный контекст или регион")
@@ -150,12 +150,12 @@ func appendRecommendations(
 		if !ok || !doc.Visible {
 			continue
 		}
-		result.Items = append(result.Items, OfferCard{Offer: doc})
+		result.Items = append(result.Items, doc)
 	}
 	if otherTenant != "" {
 		sort.SliceStable(result.Items, func(i, j int) bool {
-			return result.Items[i].Offer.TenantID != string(otherTenant) &&
-				result.Items[j].Offer.TenantID == string(otherTenant)
+			return result.Items[i].TenantID != string(otherTenant) &&
+				result.Items[j].TenantID == string(otherTenant)
 		})
 	}
 }

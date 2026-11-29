@@ -320,13 +320,13 @@ func checkPipelinePublicOffers(
 		Sort: ports.SortPriceDesc,
 	})
 
-	if err != nil || list.Total != 2 || list.Items[0].Offer.ID != "t1~p2" || !list.Items[0].Offer.CheckoutAvailable {
+	if err != nil || list.Total != 2 || list.Items[0].ID != "t1~p2" || !list.Items[0].CheckoutAvailable {
 		t.Fatalf("включённый участник в выдаче, с настройками доступен для оформления: %+v, %v", list, err)
 	}
 
 	for _, item := range list.Items {
-		if !slices.Equal(item.Offer.Assets, assets) {
-			t.Fatalf("поиск изменил галерею: %v, ожидалась %v", item.Offer.Assets, assets)
+		if !slices.Equal(item.Assets, assets) {
+			t.Fatalf("поиск изменил галерею: %v, ожидалась %v", item.Assets, assets)
 		}
 	}
 	doc, found, err := index.Get(ctx, "t1~p1")
@@ -342,14 +342,14 @@ func checkPipelinePublicOffers(
 		},
 	)
 
-	if err != nil || !card.Offer.CheckoutAvailable || card.Offer.SellerName != "Первый магазин" {
+	if err != nil || !card.CheckoutAvailable || card.SellerName != "Первый магазин" {
 		t.Fatalf("карточка после настроек участия: %+v, %v", card, err)
 	}
 
-	if card.Offer.Price != 10000 ||
-		!reflect.DeepEqual(card.Offer.Attributes["a3"], json.RawMessage(`false`)) ||
-		!reflect.DeepEqual(card.Offer.Delivery, w3PipelineIntegrationDelivery) ||
-		len(card.Offer.Categories) != 1 || card.Offer.Categories[0].ID != "c1" {
+	if card.Price != 10000 ||
+		!reflect.DeepEqual(card.Attributes["a3"], json.RawMessage(`false`)) ||
+		!reflect.DeepEqual(card.Delivery, w3PipelineIntegrationDelivery) ||
+		len(card.Categories) != 1 || card.Categories[0].ID != "c1" {
 		t.Fatalf("потеряны проверенные данные предложения: %+v", card)
 	}
 	publicPage, err := queries.Search(ctx, ports.OfferQuery{
@@ -364,7 +364,7 @@ func checkPipelinePublicOffers(
 	})
 
 	if err != nil || publicPage.Total != 2 || len(publicPage.Items) != 1 ||
-		publicPage.Items[0].Offer.ID != "t1~p1" || publicPage.Items[0].Offer.Price != 10000 {
+		publicPage.Items[0].ID != "t1~p1" || publicPage.Items[0].Price != 10000 {
 		t.Fatalf("публичная цена и фильтр до пагинации: %+v, %v", publicPage, err)
 	}
 

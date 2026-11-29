@@ -8,22 +8,32 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 )
 
-// AttributeDisplay дополняет каноническое значение карточки сведениями для покупателя.
-type AttributeDisplay struct {
-	Name string              `json:"name"`
-	Meta *taxonomy.ValueMeta `json:"meta,omitempty"`
+// OfferAttribute — характеристика предложения в порядке схемы категории.
+type OfferAttribute struct {
+	Code  string              `json:"code"`
+	Name  string              `json:"name"`
+	Value json.RawMessage     `json:"value"`
+	Meta  *taxonomy.ValueMeta `json:"meta,omitempty"`
+}
+
+// TaxonomyPresentation хранит прогретый снимок для всех покупательских представлений каталога.
+type TaxonomyPresentation struct {
+	display   atomic.Pointer[taxonomyDisplay]
+	displayMu sync.Mutex
 }
 
 type taxonomyDisplay struct {
 	definition        taxonomy.Definition
 	fields            map[string]taxonomy.Attribute
 	sources           map[string]map[string]string
-	panels            map[string]facetPanel
+	categories        map[string]categoryDisplay
 	searchFacetFields map[string]taxonomy.Attribute
 }
 
@@ -41,7 +51,7 @@ type valueOrder struct {
 }
 
 // RefreshTaxonomyDisplay прогревает снимок для карточек и вариантов вне HTTP-запросов.
-func (q *Queries) RefreshTaxonomyDisplay(
+func (q *TaxonomyPresentation) RefreshTaxonomyDisplay(
 	ctx context.Context, load func(context.Context, int64) (taxonomy.Definition, error),
 ) error {
 	known := int64(-1)
@@ -55,7 +65,7 @@ func (q *Queries) RefreshTaxonomyDisplay(
 	return err
 }
 
-func (q *Queries) displayFor(definition taxonomy.Definition) *taxonomyDisplay {
+func (q *TaxonomyPresentation) displayFor(definition taxonomy.Definition) *taxonomyDisplay {
 	if current := q.display.Load(); current != nil && current.definition.Version == definition.Version {
 		return current
 	}
@@ -71,7 +81,7 @@ func (q *Queries) displayFor(definition taxonomy.Definition) *taxonomyDisplay {
 		fields:     definition.Fields(),
 		sources:    definition.SelectionSources(),
 	}
-	view.panels = view.buildFacetPanels()
+	view.categories = view.buildCategoryDisplay()
 	view.searchFacetFields = view.collectSearchFacetFields()
 	if current == nil || current.definition.Version < definition.Version {
 		q.display.Store(view)
@@ -79,36 +89,56 @@ func (q *Queries) displayFor(definition taxonomy.Definition) *taxonomyDisplay {
 	return view
 }
 
-func (v *taxonomyDisplay) attributes(doc ports.OfferDocument) map[string]AttributeDisplay {
-	if v == nil {
-		return nil
+// OfferAttributes собирает покупательское представление из прогретого снимка.
+func (q *TaxonomyPresentation) OfferAttributes(doc ports.OfferDocument) []OfferAttribute {
+	v := q.display.Load()
+	out := make([]OfferAttribute, 0, len(doc.Attributes))
+	if v == nil || len(doc.Attributes) == 0 {
+		return out
 	}
-	out := make(map[string]AttributeDisplay, len(doc.Attributes))
-	for code, raw := range doc.Attributes {
-		field, exists := v.fields[code]
+	for _, code := range v.categories[doc.CategoryID].attributes {
+		raw, exists := doc.Attributes[code]
 		if !exists {
 			continue
 		}
+		field := v.fields[code]
+		attr := OfferAttribute{Code: code, Name: field.BuyerName(), Value: raw}
 		var value string
-		var meta *taxonomy.ValueMeta
 		if (field.Type == "enum" || field.Type == "string") && json.Unmarshal(raw, &value) == nil {
-			metadata := field.ValuesMeta
-			if field.DictionarySelection {
-				source := v.sources[doc.CategoryID][code]
-				metadata = v.definition.SelectionValues[source].ValuesMeta
-			}
-			meta = metadata[value].DisplayMeta()
+			attr.Meta = v.categoryValueMeta(doc.CategoryID, field, value).DisplayMeta()
 		}
-		out[code] = AttributeDisplay{Name: field.BuyerName(), Meta: meta}
+		out = append(out, attr)
 	}
 	return out
 }
 
-func (v facetDisplay) meta(field taxonomy.Attribute, value string) taxonomy.ValueMeta {
-	if field.DictionarySelection && v.taxonomy != nil {
-		return v.taxonomy.definition.SharedValueMeta(v.sources[field.Code], value)
+func (v *taxonomyDisplay) categoryValueMeta(
+	categoryID string, field taxonomy.Attribute, value string,
+) taxonomy.ValueMeta {
+	source := v.sources[categoryID][field.Code]
+	return v.valueMeta(field, []string{source}, value)
+}
+
+func (v *taxonomyDisplay) valueMeta(field taxonomy.Attribute, dictionaries []string, value string) taxonomy.ValueMeta {
+	if field.DictionarySelection && v != nil {
+		return v.definition.SharedValueMeta(dictionaries, value)
 	}
 	return field.ValuesMeta[value]
+}
+
+func (v *taxonomyDisplay) variantAxes(offer ports.OfferDocument) []VariantValue {
+	if offer.Variants == nil {
+		return []VariantValue{}
+	}
+	axes := make([]VariantValue, 0, len(offer.Variants.Axes))
+	for _, axis := range offer.Variants.Axes {
+		value := VariantValue{Code: axis.Code, Value: axis.Value}
+		if v != nil {
+			value.Meta = v.categoryValueMeta(offer.CategoryID, v.fields[axis.Code], axis.Value).DisplayMeta()
+		}
+		axes = append(axes, value)
+	}
+	return axes
 }
 
 func (v *taxonomyDisplay) presentVariantOption(option *VariantOption, offers []ports.OfferDocument) {
@@ -120,39 +150,32 @@ func (v *taxonomyDisplay) presentVariantOption(option *VariantOption, offers []p
 		return
 	}
 	option.Name = field.BuyerName()
+	if !field.DictionarySelection {
+		return
+	}
 	var dictionaries []string
-	if field.DictionarySelection {
-		for _, offer := range offers {
-			source := v.sources[offer.CategoryID][field.Code]
-			if source != "" && !slices.Contains(dictionaries, source) {
-				dictionaries = append(dictionaries, source)
+	for _, offer := range offers {
+		source := v.sources[offer.CategoryID][field.Code]
+		if source != "" && !slices.Contains(dictionaries, source) {
+			dictionaries = append(dictionaries, source)
+		}
+	}
+	for i := range option.Values {
+		value := &option.Values[i]
+		value.Meta = v.valueMeta(field, dictionaries, value.Value).DisplayMeta()
+	}
+	sortAttributeValues(
+		option.Values,
+		func(value VariantValue) string {
+			return value.Value
+		},
+		func(value VariantValue) *int {
+			if value.Meta == nil {
+				return nil
 			}
-		}
-	}
-	metadata := make(map[string]taxonomy.ValueMeta, len(option.Values))
-	for _, value := range option.Values {
-		meta := field.ValuesMeta[value]
-		if field.DictionarySelection {
-			meta = v.definition.SharedValueMeta(dictionaries, value)
-		}
-		metadata[value] = meta
-	}
-	if field.DictionarySelection {
-		sortAttributeValues(option.Values, stringValue, func(value string) *int {
-			return metadata[value].Order
-		})
-	}
-	option.ValueDetails = make([]VariantValue, 0, len(option.Values))
-	for _, value := range option.Values {
-		option.ValueDetails = append(option.ValueDetails, VariantValue{
-			Value: value,
-			Meta:  metadata[value].DisplayMeta(),
-		})
-	}
-}
-
-func stringValue(value string) string {
-	return value
+			return value.Meta.Order
+		},
+	)
 }
 
 func sortAttributeValues[T any](

@@ -57,7 +57,7 @@ func TestSearchPriceDoesNotEnumerateTenants(t *testing.T) {
 			uow := &publicPriceStore{UnitOfWork: store}
 			queries := catalogfixture.NewCatalogQueries(uow, index, nil, nil, nil, nil)
 			result, err := queries.Search(context.Background(), ports.OfferQuery{})
-			if err != nil || uow.calls != 1 || result.Total != 1 || result.Items[0].Offer.Price != 0 {
+			if err != nil || uow.calls != 1 || result.Total != 1 || result.Items[0].Price != 0 {
 				t.Fatal(result, err, uow.calls)
 			}
 		})
@@ -86,7 +86,7 @@ func TestCardAndVariantsUseIndexedPublicPriceWithoutDatabase(t *testing.T) {
 	}
 	queries := catalogfixture.NewCatalogQueries(nil, index, nil, nil, nil, nil)
 	card, err := queries.Offer(ctx, ids.OfferID{Tenant: "t1", Product: "p1"})
-	if err != nil || card.Offer.Price != 0 || card.Offer.BasePrice != 100 {
+	if err != nil || card.Price != 0 || card.BasePrice != 100 {
 		t.Fatal(card, err)
 	}
 	variants, err := queries.Variants(ctx, "t1", "g1")

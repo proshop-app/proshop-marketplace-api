@@ -3,7 +3,6 @@ package http
 import (
 	"net/http"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -28,7 +27,7 @@ func (h *promotionHandlers) sponsored(w http.ResponseWriter, r *http.Request) {
 	}
 	items := []sponsoredJSON{}
 	for _, row := range rows {
-		offer := toOfferJSON(appcatalog.OfferCard{Offer: row.Offer}, false)
+		offer := toOfferJSON(row.Offer, h.presentation)
 		annotateDelivery(&offer, r)
 		items = append(items, sponsoredJSON{
 			Position:    row.Position,

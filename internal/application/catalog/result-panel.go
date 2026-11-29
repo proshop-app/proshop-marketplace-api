@@ -11,7 +11,7 @@ import (
 
 func (v *taxonomyDisplay) collectSearchFacetFields() map[string]taxonomy.Attribute {
 	fields := make(map[string]taxonomy.Attribute)
-	for _, panel := range v.panels {
+	for _, panel := range v.categories {
 		for _, filter := range panel.filters {
 			if field, ok := v.fields[filter.Code]; ok {
 				fields[filter.Code] = field
@@ -21,7 +21,7 @@ func (v *taxonomyDisplay) collectSearchFacetFields() map[string]taxonomy.Attribu
 	return fields
 }
 
-func (v *taxonomyDisplay) prepareFacetPanel(query *ports.OfferQuery, panel facetPanel) (facetDisplay, error) {
+func (v *taxonomyDisplay) prepareFacetPanel(query *ports.OfferQuery, panel categoryDisplay) (facetDisplay, error) {
 	automatic := query.Text != "" && query.CategoryID == "" && query.GroupID == ""
 	if err := v.prepareFacetFilters(query, panel, automatic); err != nil {
 		return facetDisplay{}, err
@@ -53,7 +53,7 @@ func (v *taxonomyDisplay) prepareFacetPanel(query *ports.OfferQuery, panel facet
 	return display, nil
 }
 
-func (v *taxonomyDisplay) prepareFacetFilters(query *ports.OfferQuery, panel facetPanel, automatic bool) error {
+func (v *taxonomyDisplay) prepareFacetFilters(query *ports.OfferQuery, panel categoryDisplay, automatic bool) error {
 	if len(query.Attributes) == 0 {
 		return nil
 	}
@@ -79,7 +79,7 @@ func (v *taxonomyDisplay) prepareFacetFilters(query *ports.OfferQuery, panel fac
 	return nil
 }
 
-func (v *taxonomyDisplay) resultFacetDisplay(query ports.OfferQuery, panel facetPanel) facetDisplay {
+func (v *taxonomyDisplay) resultFacetDisplay(query ports.OfferQuery, panel categoryDisplay) facetDisplay {
 	display := facetDisplay{
 		taxonomy: v,
 		sources:  panel.sources,

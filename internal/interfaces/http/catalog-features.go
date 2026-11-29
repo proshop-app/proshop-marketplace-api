@@ -79,7 +79,7 @@ func (h *catalogHandlers) recommendations(w http.ResponseWriter, r *http.Request
 	}
 	body := recommendationsJSON{Items: []offerJSON{}, Reason: result.Reason}
 	for _, item := range result.Items {
-		body.Items = append(body.Items, toOfferJSON(item, false))
+		body.Items = append(body.Items, toOfferJSON(item, h.queries))
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, body)

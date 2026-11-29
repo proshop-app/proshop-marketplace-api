@@ -1,13 +1,17 @@
 package catalog
 
-import "context"
+import (
+	"context"
+
+	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+)
 
 // Ранжирование возвращает предложения, а текущий состав продавцов читается один раз для всей подборки.
-func (q *Queries) fillRecommendationCounts(ctx context.Context, cards []OfferCard) error {
+func (q *Queries) fillRecommendationCounts(ctx context.Context, cards []ports.OfferDocument) error {
 	var ids []string
 	seen := make(map[string]bool, len(cards))
 	for _, card := range cards {
-		id := card.Offer.ItemID
+		id := card.ItemID
 		if id != nil && !seen[*id] {
 			seen[*id] = true
 			ids = append(ids, *id)
@@ -21,9 +25,9 @@ func (q *Queries) fillRecommendationCounts(ctx context.Context, cards []OfferCar
 		return err
 	}
 	for i, card := range cards {
-		if id := card.Offer.ItemID; id != nil {
+		if id := card.ItemID; id != nil {
 			if count, ok := counts[*id]; ok {
-				cards[i].Offer.SellersCount = &count
+				cards[i].SellersCount = &count
 			}
 		}
 	}

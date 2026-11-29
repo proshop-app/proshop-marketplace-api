@@ -67,11 +67,12 @@ func TestCatalogPublicCacheOnlyOnSuccess(t *testing.T) {
 	clock := fake.NewClock(time.Time{})
 	queries := catalogfixture.NewCatalogQueries(store, index, nil, nil, nil, clock)
 	catalog := catalogHandlers{queries: queries}
-	promotion := promotionHandlers{service: apppromotion.NewService(store, clock, nil, index, apppromotion.Config{
+	service := apppromotion.NewService(store, clock, nil, index, apppromotion.Config{
 		Catalog:  queries,
 		Location: time.UTC,
 		Random:   fake.Random{},
-	})}
+	})
+	promotion := promotionHandlers{service: service, presentation: queries}
 	for _, route := range []struct {
 		name    string
 		path    string

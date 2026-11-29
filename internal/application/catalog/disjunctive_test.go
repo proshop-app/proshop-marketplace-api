@@ -152,7 +152,7 @@ func TestTenantFacetPublicPrice(t *testing.T) {
 	query := ports.OfferQuery{TenantIDs: []string{"t1"}}
 	for _, buyer := range []ids.UUID{"", "buyer"} {
 		page, err := queries.Search(ctx, query)
-		if err != nil || page.Total != 1 || page.Items[0].Offer.TenantID != "t1" {
+		if err != nil || page.Total != 1 || page.Items[0].TenantID != "t1" {
 			t.Fatalf("%+v %v", page, err)
 		}
 		want := 2

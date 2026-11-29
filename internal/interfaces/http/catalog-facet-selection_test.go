@@ -39,6 +39,7 @@ func facetSelectionHandler(t *testing.T) catalogHandlers {
 		Attributes: []taxonomy.Attribute{
 			{
 				Code:  "a1",
+				Name:  "Поле",
 				Type:  "enum",
 				Facet: true,
 			},
