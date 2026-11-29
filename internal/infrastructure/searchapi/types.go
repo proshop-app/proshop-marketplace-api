@@ -29,8 +29,8 @@ type offerDocument struct {
 	TileKey           string                       `json:"tileKey,omitempty"`
 	Rating            *catalog.Rating              `json:"rating"`
 	Variants          *catalog.Variants            `json:"variants,omitempty"`
-	ModelKey          string                       `json:"modelKey,omitempty"`
-	ModelKeySource    string                       `json:"modelKeySource,omitempty"`
+	ItemID            *string                      `json:"itemId"`
+	SellersCount      *int                         `json:"sellersCount,omitempty"`
 	VariantKey        string                       `json:"variantKey,omitempty"`
 	CategoryPath      []string                     `json:"categoryPath"`
 	Delivery          participant.DeliverySettings `json:"delivery"`
@@ -69,6 +69,7 @@ type attribute struct {
 }
 
 type offerQuery struct {
+	ItemID               string                           `json:"itemId,omitempty"`
 	FacetTaxonomyVersion int64                            `json:"facetTaxonomyVersion,omitempty"`
 	PanelAttributes      bool                             `json:"panelAttributes,omitempty"`
 	Exact                bool                             `json:"exact,omitempty"`

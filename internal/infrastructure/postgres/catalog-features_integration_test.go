@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -61,14 +63,13 @@ func seedRecommendationProducts(t *testing.T, uow *postgres.UnitOfWork, tenant i
 	seedTenant(t, uow, tenant, string(tenant), participant.TenantActive)
 	if err := uow.Do(context.Background(), func(ctx context.Context, tx ports.Tx) error {
 		member := participant.Restore(participant.State{
-			TenantID: tenant,
-			Slug:     string(tenant),
-			Name:     "Магазин",
-			Stage:    participant.StageConnected,
-			Enabled:  true,
-			Trust:    participant.Probation,
-			Delivery: w3RepositoriesIntegrationDelivery,
-
+			TenantID:  tenant,
+			Slug:      string(tenant),
+			Name:      "Магазин",
+			Stage:     participant.StageConnected,
+			Enabled:   true,
+			Trust:     participant.Probation,
+			Delivery:  w3RepositoriesIntegrationDelivery,
 			Version:   1,
 			CreatedAt: at(0),
 			UpdatedAt: at(0),
@@ -336,7 +337,14 @@ func TestFavoriteCategoryProducesPersonalRecommendations(t *testing.T) {
 		len(interests.Purchased) != 0 {
 		t.Fatal(interests, err)
 	}
-	queries := appcatalog.NewQueries(uow, nil, fake.NewPlatform(), repository, repository, fake.NewClock(at(0)))
+	queries := catalogfixture.NewCatalogQueries(
+		uow,
+		nil,
+		fake.NewPlatform(),
+		repository,
+		repository,
+		fake.NewClock(at(0)),
+	)
 	personal, err := queries.Recommend(ctx, appcatalog.RecommendationRequest{
 		Context: "home",
 		BuyerID: buyerA,
@@ -420,7 +428,7 @@ func TestViewedCategoriesAndGuestRecommendations(t *testing.T) {
 	if err != nil || len(categories) != 1 || categories[0] != "c1" {
 		t.Fatal(categories, err)
 	}
-	q := appcatalog.NewQueries(uow, nil, fake.NewPlatform(), repository, repository, fake.NewClock(at(0)))
+	q := catalogfixture.NewCatalogQueries(uow, nil, fake.NewPlatform(), repository, repository, fake.NewClock(at(0)))
 	result, err := q.Recommend(ctx, appcatalog.RecommendationRequest{Context: "home", Viewed: viewed, Limit: 20})
 	if err != nil || result.Reason != "personal" || len(result.Items) != 3 {
 		t.Fatal(result, err)

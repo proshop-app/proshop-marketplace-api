@@ -12,6 +12,7 @@ import (
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	appcart "github.com/proshop-app/proshop-marketplace/internal/application/cart"
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/application/catalogitem"
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	appdelivery "github.com/proshop-app/proshop-marketplace/internal/application/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
@@ -55,9 +56,11 @@ var searchLaneKinds = []string{
 
 // services — сценарии приложения процесса.
 type services struct {
-	cities        *appbuyer.Cities
-	statuses      *moderationstatus.Service
-	buyerFeatures *appbuyer.Features
+	itemOperator   *catalogitem.Operator
+	itemProjection *appcatalog.ItemProjection
+	cities         *appbuyer.Cities
+	statuses       *moderationstatus.Service
+	buyerFeatures  *appbuyer.Features
 
 	promotion         *apppromotion.Service
 	moderationMetrics *jobs.ModerationMetrics

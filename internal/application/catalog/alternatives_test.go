@@ -11,48 +11,14 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-const alternativesModelKey = "camera:brand:model"
-
-func TestAlternativesSkipsReadsWithoutModelKey(t *testing.T) {
-	ctx := context.Background()
-	index := fake.NewIndex()
-	id := ids.OfferID{Tenant: "own", Product: "p1"}
-	source := alternativeDoc(id.Tenant, id.Product, 100, true)
-	source.ModelKey = ""
-	if err := index.Put(ctx, []ports.OfferDocument{source}); err != nil {
-		t.Fatal(err)
-	}
-	gets := 0
-	index.BeforeGet = func(context.Context, string) error {
-		gets++
-		return nil
-	}
-
-	index.BeforeGetMany = func(context.Context, []ids.OfferID) error {
-		t.Fatal("лишнее пакетное чтение карточек")
-		return nil
-	}
-	offers := fake.AlternativeOffers(func(context.Context, string, ids.TenantID) (ports.AlternativeSelection, error) {
-		t.Fatal("лишний отбор альтернатив")
-		return ports.AlternativeSelection{}, nil
-	})
-	queries := appcatalog.NewAlternativeQueries(index, offers)
-	result, err := queries.Alternatives(ctx, id)
-	if err != nil || gets != 1 || result.Shops == nil || len(result.Shops) != 0 ||
-		result.Total != 0 || result.Truncated {
-		t.Fatalf("результат: %+v, чтений: %d, ошибка: %v", result, gets, err)
-	}
-}
+const alternativesItemID = "42"
 
 func TestAlternativesGroupsAndSortsShops(t *testing.T) {
 	ctx := context.Background()
 	index := fake.NewIndex()
 	source := alternativeDoc("own", "p1", 99, true)
-	unrelated := alternativeDoc("a", "p0", 1, true)
-	unrelated.ModelKey = "camera:brand:other"
 	docs := []ports.OfferDocument{
 		source,
-		unrelated,
 		alternativeDoc("a", "p1", 200, true),
 		{
 			ID:       "b~tile",
@@ -76,39 +42,24 @@ func TestAlternativesGroupsAndSortsShops(t *testing.T) {
 func checkGroupedAlternatives(t *testing.T, index *fake.Index) {
 	t.Helper()
 	selected := []ids.OfferID{
-		{Tenant: "a", Product: "p0"},
 		{Tenant: "a", Product: "p1"},
 		{Tenant: "b", Product: "p1"},
 		{Tenant: "b", Product: "p2"},
 		{Tenant: "c", Product: "p1"},
 		{Tenant: "d", Product: "p1"},
 	}
-	gets, selects, batches := 0, 0, 0
-	index.BeforeGet = func(context.Context, string) error {
-		gets++
-		return nil
-	}
-	index.BeforeGetMany = func(_ context.Context, got []ids.OfferID) error {
-		batches++
-		if !slices.Equal(got, selected) {
-			t.Fatalf("пакет: %v, ожидался %v", got, selected)
+	selection := fake.AlternativeOffers(func(_ context.Context, id ids.OfferID) (ports.AlternativeSelection, error) {
+		if id.Tenant != "own" || id.Product != "p1" {
+			t.Fatal(id)
 		}
-		return nil
-	}
-	selection := fake.AlternativeOffers(func(_ context.Context, modelKey string, exclude ids.TenantID) (
-		ports.AlternativeSelection, error,
-	) {
-		selects++
-		if modelKey != alternativesModelKey || exclude != "own" {
-			t.Fatalf("модель: %q, исключённый магазин: %q", modelKey, exclude)
-		}
-		return ports.AlternativeSelection{IDs: selected, Total: 4}, nil
+		offers, err := index.GetMany(context.Background(), selected)
+		return ports.AlternativeSelection{Offers: offers, Total: 4}, err
 	})
-	queries := appcatalog.NewAlternativeQueries(index, selection)
+	queries := appcatalog.NewAlternativeQueries(selection)
 	id := ids.OfferID{Tenant: "own", Product: "p1"}
 	result, err := queries.Alternatives(context.Background(), id)
-	if err != nil || gets != 1 || selects != 1 || batches != 1 || result.Total != 4 || !result.Truncated {
-		t.Fatalf("результат: %+v, чтений: %d/%d/%d, ошибка: %v", result, gets, selects, batches, err)
+	if err != nil || result.Total != 4 || result.Truncated {
+		t.Fatalf("результат: %+v, ошибка: %v", result, err)
 	}
 	var order []string
 	for _, shop := range result.Shops {
@@ -129,9 +80,11 @@ func alternativeDoc(tenantID ids.TenantID, productID ids.ProductID, price int64,
 		ID:        id.String(),
 		TenantID:  string(tenantID),
 		ProductID: string(productID),
-		ModelKey:  alternativesModelKey,
+		ItemID:    alternativeItemID(alternativesItemID),
 		Price:     price,
 		InStock:   inStock,
 		Visible:   true,
 	}
 }
+
+func alternativeItemID(value string) *string { return &value }

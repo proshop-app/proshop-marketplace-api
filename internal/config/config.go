@@ -21,7 +21,6 @@ type Config struct {
 	City       City
 	Promotion  Promotion
 	Moderation Moderation
-	ModelKeys  bool
 	Identity   Identity
 	HTTP       HTTP
 	Database   Database
@@ -69,7 +68,6 @@ func Load(env func(string) (string, bool)) (Config, error) {
 		Settings:   r.settings(),
 		Reference:  r.reference(),
 		Moderation: r.moderation(),
-		ModelKeys:  r.boolean("MARKETPLACE_MODEL_KEYS", false),
 		LogLevel:   r.oneOf("LOG_LEVEL", "info", "debug", "info", "warn", "error"),
 	}
 

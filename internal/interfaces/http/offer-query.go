@@ -8,6 +8,7 @@ import (
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 )
 
 // parseCatalogOfferQuery добавляет exact только каталогу: общий разбор используется также рекламой.
@@ -24,6 +25,15 @@ func parseCatalogOfferQuery(r *http.Request) (ports.OfferQuery, error) {
 		query.Exact = exact[0] == "true"
 	}
 
+	if item, supplied := r.URL.Query()["itemId"]; supplied {
+		if len(item) != 1 {
+			return query, appcatalog.ErrInvalidQuery
+		}
+		if _, err := taxonomy.ParseItemID(item[0]); err != nil {
+			return query, appcatalog.ErrInvalidQuery
+		}
+		query.ItemID = item[0]
+	}
 	query.FacetKeys = r.URL.Query()["facetKeys"]
 	if histogram, present := r.URL.Query()["priceHistogram"]; present {
 		if len(histogram) != 1 || (histogram[0] != "true" && histogram[0] != "false") {

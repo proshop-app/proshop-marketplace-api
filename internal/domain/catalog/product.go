@@ -21,21 +21,19 @@ type Category struct {
 
 // Card — то, что покупатель видит о товаре.
 type Card struct {
-	TileKey        string
-	ModelKey       string
-	ModelKeySource string
-	VariantKey     string
-	Variants       *Variants
-	Marketplace    *taxonomy.Card
-	Publication    taxonomy.Publication
-	Name           string
-	Description    string
-	Image          string
-	Assets         []string
-	URL            string
-	SKU            string
-	Categories     []Category
-	VariantsID     string
+	TileKey     string
+	VariantKey  string
+	Variants    *Variants
+	Marketplace *taxonomy.Card
+	Publication taxonomy.Publication
+	Name        string
+	Description string
+	Image       string
+	Assets      []string
+	URL         string
+	SKU         string
+	Categories  []Category
+	VariantsID  string
 	// Visible — товар включён в каталоге магазина.
 	Visible bool
 }

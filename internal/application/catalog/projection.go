@@ -7,6 +7,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -83,7 +84,9 @@ func (p *Projector) ApplyProducts(ctx context.Context, events []ProductEvent) er
 	})
 }
 
-func (p *Projector) applyProduct(ctx context.Context, tx ports.Tx, snapshot catalog.Snapshot, now time.Time) error {
+func (p *Projector) applyProduct(
+	ctx context.Context, tx *projectionBatch, snapshot catalog.Snapshot, now time.Time,
+) error {
 	product, previous, err := projectedProduct(ctx, tx, snapshot, now)
 	if err != nil || product == nil {
 		return err
@@ -93,6 +96,13 @@ func (p *Projector) applyProduct(ctx context.Context, tx ports.Tx, snapshot cata
 		return err
 	}
 	state := product.State()
+	if !state.Deleted {
+		var choice taxonomy.ItemSelection
+		if previous != nil && previous.Card.Marketplace != nil {
+			choice = previous.Card.Marketplace.ItemID
+		}
+		tx.items = append(tx.items, itemInput(state, choice))
+	}
 	tasks := make([]ports.NewTask, 0, 2)
 	if !reused {
 		tasks = append(tasks, ports.ModerationOfferStatusTask(state.TenantID, state.ProductID, now))

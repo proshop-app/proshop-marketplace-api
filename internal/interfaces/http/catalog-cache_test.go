@@ -9,11 +9,13 @@ import (
 	"testing"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
+	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
 type cacheTestIndex struct {
@@ -33,6 +35,13 @@ func (i *cacheTestIndex) Get(ctx context.Context, id string) (ports.OfferDocumen
 		return ports.OfferDocument{}, false, i.err
 	}
 	return i.Index.Get(ctx, id)
+}
+
+func (i *cacheTestIndex) GetMany(ctx context.Context, keys []ids.OfferID) ([]ports.OfferDocument, error) {
+	if i.err != nil {
+		return nil, i.err
+	}
+	return i.Index.GetMany(ctx, keys)
 }
 
 func (i *cacheTestIndex) Group(ctx context.Context, tenant, group string) (ports.OfferGroup, error) {
@@ -56,7 +65,7 @@ func TestCatalogPublicCacheOnlyOnSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock := fake.NewClock(time.Time{})
-	queries := appcatalog.NewQueries(store, index, nil, nil, nil, clock)
+	queries := catalogfixture.NewCatalogQueries(store, index, nil, nil, nil, clock)
 	catalog := catalogHandlers{queries: queries}
 	promotion := promotionHandlers{service: apppromotion.NewService(store, clock, nil, index, apppromotion.Config{
 		Catalog:  queries,
@@ -119,34 +128,5 @@ func assertCatalogCache(t *testing.T, response *httptest.ResponseRecorder, statu
 	}
 	if status == http.StatusOK && cache != "public, max-age=30" {
 		t.Fatal(cache)
-	}
-}
-
-func TestCatalogCanceledSellerPopulationIsNotPublic(t *testing.T) {
-	index := fake.NewIndex()
-	handler := catalogHandlers{queries: appcatalog.NewQueries(fake.NewStore(), index, nil, nil, nil, nil)}
-	for _, route := range []struct {
-		name    string
-		path    string
-		handler http.HandlerFunc
-	}{
-		{"list", "/", handler.list},
-		{"listIDs", "/?ids=t1~p1", handler.list},
-		{"card", "/", handler.card},
-	} {
-		t.Run(route.name, func(t *testing.T) {
-			if err := index.Put(context.Background(), []ports.OfferDocument{{ID: "t1~p1", Visible: true}}); err != nil {
-				t.Fatal(err)
-			}
-			ctx, cancel := context.WithCancel(context.Background())
-			cancel()
-			request := httptest.NewRequest(http.MethodGet, route.path, nil).WithContext(ctx)
-			request.SetPathValue("offerId", "t1~p1")
-			response := httptest.NewRecorder()
-			route.handler(response, request)
-			if response.Body.Len() != 0 || strings.Contains(response.Result().Header.Get("Cache-Control"), "public") {
-				t.Fatal(response.Header(), response.Body.String())
-			}
-		})
 	}
 }

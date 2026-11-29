@@ -12,10 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/prometheus/client_golang/prometheus"
 
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
@@ -55,7 +57,7 @@ func TestOfferSearchQueryTextHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	queries := appcatalog.NewQueries(store, index, fake.NewPlatform(), nil, nil, clock)
+	queries := catalogfixture.NewCatalogQueries(store, index, fake.NewPlatform(), nil, nil, clock)
 	var logs bytes.Buffer
 	handler := NewHandler(Deps{
 		RequestTimeout:         time.Minute,
@@ -74,18 +76,8 @@ func TestOfferSearchQueryTextHTTP(t *testing.T) {
 		"/api/v1/catalog/offers/t1~p1",
 		"/api/v1/catalog/variants/t1/group",
 	} {
-		store.calls = 0
-		r := httptest.NewRequest(http.MethodGet, path, nil)
-		r.Header.Set(moneyUnitHeader, "RUB")
-		r.Header.Set("Authorization", "Bearer "+access.Token)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, r)
-		if store.calls != 0 ||
-			strings.Contains(response.Header().Get("Cache-Control"), "public") != (response.Code == http.StatusOK) {
-			t.Fatal(path, store.calls, response.Header())
-		}
+		checkQueryTextCard(t, handler, store, path, access.Token)
 	}
-
 	text32 := "\ufeff" + strings.Repeat("я\u0085", 16) + strings.Repeat("я\ufeff", 15) + "я\u200bя\u180eя \t"
 	for _, path := range []string{"/api/v1/catalog/offers", "/api/v1/catalog/sponsored"} {
 		t.Run(path, func(t *testing.T) {
@@ -145,5 +137,19 @@ func assertOfferSearchRejection(t *testing.T, response *httptest.ResponseRecorde
 	}
 	if response.Code != http.StatusBadRequest || body.Error.Code != code || body.Error.Message != message {
 		t.Fatal(response.Code, response.Body.String())
+	}
+}
+
+func checkQueryTextCard(t *testing.T, handler http.Handler, store *queryTextStore, path, token string) {
+	t.Helper()
+	store.calls = 0
+	r := httptest.NewRequest(http.MethodGet, path, nil)
+	r.Header.Set(moneyUnitHeader, "RUB")
+	r.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, r)
+	if store.calls != 0 ||
+		strings.Contains(response.Header().Get("Cache-Control"), "public") != (response.Code == http.StatusOK) {
+		t.Fatal(path, store.calls, response.Header())
 	}
 }

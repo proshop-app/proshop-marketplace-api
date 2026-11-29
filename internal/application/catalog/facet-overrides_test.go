@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -47,7 +49,7 @@ func TestFacetOverridesLimitSearchScope(t *testing.T) {
 	}
 	store := fake.NewStore()
 	store.SeedTaxonomy(d)
-	queries := appcatalog.NewQueries(store, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(store, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
 	for id, want := range map[string][]string{
 		"":   {"a2"},
 		"c1": {"a2"},

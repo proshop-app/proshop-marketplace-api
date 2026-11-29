@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/prometheus/client_golang/prometheus"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
@@ -31,7 +33,14 @@ const testTaxonomyYAML = `- id: c1
   schema: s1
 `
 
-func TestTaxonomyHTTP(t *testing.T) {
+type taxonomyHTTPFixture struct {
+	store *fake.Store
+	index *fake.Index
+	clock *fake.Clock
+	call  func(method, path, body, token, etag string) *httptest.ResponseRecorder
+}
+
+func newTaxonomyHTTPFixture(t *testing.T) taxonomyHTTPFixture {
 	store := fake.NewStore()
 	store.SeedTaxonomy(taxonomy.Definition{
 		Version: 1,
@@ -69,7 +78,7 @@ func TestTaxonomyHTTP(t *testing.T) {
 		ReferenceImportTimeout: time.Minute,
 		Registerer:             prometheus.NewRegistry(),
 		Taxonomy:               apptaxonomy.NewService(store, clock, nil),
-		Catalog: appcatalog.NewQueries(
+		Catalog: catalogfixture.NewCatalogQueries(
 			store,
 			index,
 			fake.NewPlatform(),
@@ -97,6 +106,11 @@ func TestTaxonomyHTTP(t *testing.T) {
 		handler.ServeHTTP(w, r)
 		return w
 	}
+	return taxonomyHTTPFixture{store: store, index: index, clock: clock, call: call}
+}
+
+func TestTaxonomyHTTP(t *testing.T) {
+	call := newTaxonomyHTTPFixture(t).call
 	if w := call(http.MethodPut, "/api/v1/operator/taxonomy/categories", testTaxonomyYAML, "", ""); w.Code != 401 {
 		t.Fatal(w.Code)
 	}
@@ -168,6 +182,11 @@ func TestTaxonomyHTTP(t *testing.T) {
 	if old := call(http.MethodPut, "/api/v1/operator/taxonomy", testTaxonomyYAML, "token", ""); old.Code != 404 {
 		t.Fatal(old.Code)
 	}
+}
+
+func TestTaxonomyCatalogHTTP(t *testing.T) {
+	f := newTaxonomyHTTPFixture(t)
+	store, index, clock, call := f.store, f.index, f.clock, f.call
 	if err := appcatalog.NewProjector(store, clock, nil).ApplyProduct(context.Background(), appcatalog.ProductEvent{
 		Snapshot: catalog.Snapshot{
 			TenantID:  "t1",
@@ -179,7 +198,7 @@ func TestTaxonomyHTTP(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	w = call(http.MethodGet, "/api/v1/operator/catalog/offers/t1~p1/publication", "", "token", "")
+	w := call(http.MethodGet, "/api/v1/operator/catalog/offers/t1~p1/publication", "", "token", "")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "taxonomy.card_missing") {
 		t.Fatal(w.Code, w.Body.String())
 	}

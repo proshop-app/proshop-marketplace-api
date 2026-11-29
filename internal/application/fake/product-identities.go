@@ -16,8 +16,6 @@ func (r products) SaveIdentities(_ context.Context, products []*catalog.Product)
 		if !ok || stored.Version != product.OriginVersion() {
 			continue
 		}
-		stored.Card.ModelKey = p.Card.ModelKey
-		stored.Card.ModelKeySource = p.Card.ModelKeySource
 		stored.Card.VariantKey = p.Card.VariantKey
 		stored.Version = p.Version
 		r.d.products[key] = stored

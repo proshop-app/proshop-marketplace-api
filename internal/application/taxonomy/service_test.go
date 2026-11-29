@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -171,7 +173,7 @@ func TestInvalidCardIsStoredAndNotParked(t *testing.T) {
 		if p.Card.Publication.Published || len(p.Card.Publication.Issues) != 1 {
 			t.Fatalf("%+v", p)
 		}
-		queries := appcatalog.NewQueries(
+		queries := catalogfixture.NewCatalogQueries(
 			store,
 			fake.NewIndex(),
 			fake.NewPlatform(),

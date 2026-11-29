@@ -45,22 +45,20 @@ type Products struct {
 
 // cardJSON — карточка товара в колонке jsonb.
 type cardJSON struct {
-	TileKey        string               `json:"tileKey,omitempty"`
-	Variants       *catalog.Variants    `json:"variants,omitempty"`
-	ModelKey       string               `json:"modelKey,omitempty"`
-	ModelKeySource string               `json:"modelKeySource,omitempty"`
-	VariantKey     string               `json:"variantKey,omitempty"`
-	Marketplace    *taxonomy.Card       `json:"marketplace,omitempty"`
-	Publication    taxonomy.Publication `json:"publication"`
-	Name           string               `json:"name"`
-	Description    string               `json:"description,omitempty"`
-	Image          string               `json:"image,omitempty"`
-	Assets         []string             `json:"assets"`
-	URL            string               `json:"url,omitempty"`
-	SKU            string               `json:"sku,omitempty"`
-	Categories     []categoryJSON       `json:"categories,omitempty"`
-	VariantsID     string               `json:"variantsId,omitempty"`
-	Visible        bool                 `json:"visible"`
+	TileKey     string               `json:"tileKey,omitempty"`
+	Variants    *catalog.Variants    `json:"variants,omitempty"`
+	VariantKey  string               `json:"variantKey,omitempty"`
+	Marketplace *taxonomy.Card       `json:"marketplace,omitempty"`
+	Publication taxonomy.Publication `json:"publication"`
+	Name        string               `json:"name"`
+	Description string               `json:"description,omitempty"`
+	Image       string               `json:"image,omitempty"`
+	Assets      []string             `json:"assets"`
+	URL         string               `json:"url,omitempty"`
+	SKU         string               `json:"sku,omitempty"`
+	Categories  []categoryJSON       `json:"categories,omitempty"`
+	VariantsID  string               `json:"variantsId,omitempty"`
+	Visible     bool                 `json:"visible"`
 }
 
 type categoryJSON struct {
@@ -174,21 +172,19 @@ func (r *productRow) product() (*catalog.Product, error) {
 
 func encodeCard(card catalog.Card) ([]byte, error) {
 	doc := cardJSON{
-		Marketplace:    card.Marketplace,
-		Variants:       card.Variants,
-		ModelKey:       card.ModelKey,
-		ModelKeySource: card.ModelKeySource,
-		VariantKey:     card.VariantKey,
-		Publication:    card.Publication,
-		Name:           card.Name,
-		Description:    card.Description,
-		Image:          card.Image,
-		Assets:         card.Assets,
-		URL:            card.URL,
-		SKU:            card.SKU,
-		VariantsID:     card.VariantsID,
-		TileKey:        card.TileKey,
-		Visible:        card.Visible,
+		Marketplace: card.Marketplace,
+		Variants:    card.Variants,
+		VariantKey:  card.VariantKey,
+		Publication: card.Publication,
+		Name:        card.Name,
+		Description: card.Description,
+		Image:       card.Image,
+		Assets:      card.Assets,
+		URL:         card.URL,
+		SKU:         card.SKU,
+		VariantsID:  card.VariantsID,
+		TileKey:     card.TileKey,
+		Visible:     card.Visible,
 	}
 
 	for _, category := range card.Categories {
@@ -208,21 +204,19 @@ func decodeCard(raw []byte) (catalog.Card, error) {
 		return catalog.Card{}, err
 	}
 	card := catalog.Card{
-		Marketplace:    doc.Marketplace,
-		Variants:       doc.Variants,
-		ModelKey:       doc.ModelKey,
-		ModelKeySource: doc.ModelKeySource,
-		VariantKey:     doc.VariantKey,
-		Publication:    doc.Publication,
-		Name:           doc.Name,
-		Description:    doc.Description,
-		Image:          doc.Image,
-		Assets:         doc.Assets,
-		URL:            doc.URL,
-		SKU:            doc.SKU,
-		VariantsID:     doc.VariantsID,
-		TileKey:        doc.TileKey,
-		Visible:        doc.Visible,
+		Marketplace: doc.Marketplace,
+		Variants:    doc.Variants,
+		VariantKey:  doc.VariantKey,
+		Publication: doc.Publication,
+		Name:        doc.Name,
+		Description: doc.Description,
+		Image:       doc.Image,
+		Assets:      doc.Assets,
+		URL:         doc.URL,
+		SKU:         doc.SKU,
+		VariantsID:  doc.VariantsID,
+		TileKey:     doc.TileKey,
+		Visible:     doc.Visible,
 	}
 
 	for _, category := range doc.Categories {

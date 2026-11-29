@@ -10,6 +10,7 @@ import (
 
 // Card — отдельный блок площадки в проекции магазина.
 type Card struct {
+	ItemID     ItemSelection              `json:"itemId,omitempty"`
 	Price      *json.Number               `json:"price,omitempty"`
 	CategoryID string                     `json:"categoryId"`
 	Attributes map[string]json.RawMessage `json:"attributes"`

@@ -76,6 +76,11 @@ func (r statusCountingOffers) Batch(ctx context.Context, keys []ids.OfferID) ([]
 	return r.OfferStates.Batch(ctx, keys)
 }
 
+func (r statusCountingOffers) StatusBatch(ctx context.Context, keys []ids.OfferID) ([]ports.OfferStatus, error) {
+	r.reads.batch++
+	return r.OfferStates.StatusBatch(ctx, keys)
+}
+
 func (r statusCountingOffers) Offer(ctx context.Context, t ids.TenantID, p ids.ProductID) (ports.OfferState, error) {
 	r.reads.single++
 	return r.OfferStates.Offer(ctx, t, p)
@@ -126,19 +131,17 @@ func TestStatusBatchReadCount(t *testing.T) {
 				snapshot, err := service.Get(context.Background(), "t1", products)
 				want := statusReads{batch: 1}
 				wantItems := count
-				if action == moderation.Allow || action == moderation.Reject {
-					want.latest = 1
-				}
-				if action == moderation.Reject {
-					want.reasons = 1
-				}
 				if action == "deleted" {
 					wantItems = 0
 				}
 				if err != nil || *reads != want || len(snapshot.Items) != wantItems || snapshot.Participant != nil {
 					t.Fatalf("обращения %+v, ожидалось %+v; снимок %+v; ошибка %v", *reads, want, snapshot, err)
 				}
-				assertStatusDecisions(t, snapshot.Items, action)
+				events := make([]*moderationstatus.OfferEvent, 0, len(snapshot.Items))
+				for _, item := range snapshot.Items {
+					events = append(events, item.OfferEvent)
+				}
+				assertStatusDecisions(t, events, action)
 			})
 		}
 	}
@@ -257,7 +260,7 @@ func TestStatusBatchSkipsMismatchedDecisions(t *testing.T) {
 	)
 	snapshot, err := service.Get(context.Background(), "t1", []ids.ProductID{"p0"})
 	if err != nil || len(snapshot.Items) != 1 || snapshot.Items[0].Decision != nil ||
-		*reads != (statusReads{batch: 1, latest: 1}) {
+		*reads != (statusReads{batch: 1}) {
 		t.Fatal(snapshot, *reads, err)
 	}
 }

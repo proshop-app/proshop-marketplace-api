@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"gorm.io/gorm"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
@@ -135,12 +137,13 @@ func snapshotProductPipeline(
 	evaluator := appmoderation.NewService(uow, clock, &fake.IDs{}, appmoderation.Config{})
 	projector := appcatalog.NewProjector(uow, clock, evaluator)
 	indexer := appcatalog.NewIndexer(
+		fake.EmptyItemCatalog{},
 		uow,
 		fake.NewIndex(),
 		clock,
 		100,
 		nil,
-		appcatalog.NewPointwiseModelKeys(nil, nil, true),
+		appcatalog.NewVariantKeys(nil, nil),
 		time.Second,
 	)
 	// Прогрев не входит в измерение: версия на последующих событиях не меняется.
@@ -196,7 +199,7 @@ func TestApplyProductSnapshotReadVolume(t *testing.T) {
 				t.Fatal("ожидались только три bigint версии/ревизии", reads, volume)
 			}
 			// Настоящая подготовка фасетов тоже читает общий снимок.
-			queries := appcatalog.NewQueries(uow, nil, nil, nil, nil, fake.NewClock(time.Time{}))
+			queries := catalogfixture.NewCatalogQueries(uow, nil, nil, nil, nil, fake.NewClock(time.Time{}))
 			if _, err := queries.PrepareQuery(ctx, ports.OfferQuery{CategoryID: "c1"}); err != nil {
 				t.Fatal(err)
 			}

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -59,7 +61,7 @@ func TestResultFacetPanelPresentationAndFilters(t *testing.T) {
 			},
 		},
 	}
-	queries := appcatalog.NewQueries(store, index, nil, nil, nil, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(store, index, nil, nil, nil, fake.NewClock(time.Time{}))
 	ctx := context.Background()
 	query := ports.OfferQuery{Text: "товар"}
 	page, err := queries.Search(ctx, query)

@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	contractVersion         = 14
-	generationSchemaVersion = 13
+	contractVersion         = 15
+	generationSchemaVersion = 14
 	apiPath                 = "/api/v1/internal/marketplace"
 	batchLimit              = 200
 	requestLimit            = 4 << 20
@@ -205,6 +205,7 @@ func (x *Index) Search(ctx context.Context, query ports.OfferQuery) (ports.Offer
 		Text:                 query.Text,
 		TenantIDs:            query.TenantIDs,
 		GroupID:              query.GroupID,
+		ItemID:               query.ItemID,
 		CategoryID:           query.CategoryID,
 		PriceMin:             query.PriceMin,
 		PriceMax:             query.PriceMax,

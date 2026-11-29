@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -43,7 +45,7 @@ func TestFacetScopeUsesLeafIntersection(t *testing.T) {
 	}
 	store := fake.NewStore()
 	store.SeedTaxonomy(d)
-	queries := appcatalog.NewQueries(store, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(store, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
 	for id, want := range map[string][]string{
 		"":   {"a1"},
 		"c1": {"a1"},
@@ -105,7 +107,7 @@ func TestFacetBudgetAndSearchFilterLimit(t *testing.T) {
 	d.Categories = []taxonomy.Category{{ID: "c1", Schema: "s1"}}
 	store := fake.NewStore()
 	store.SeedTaxonomy(d)
-	queries := appcatalog.NewQueries(store, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(store, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
 	filters := map[string]ports.AttributeFilter{"a255": {Values: []string{"v1"}}}
 	for range 3 {
 		prepared, err := queries.PrepareQuery(context.Background(), ports.OfferQuery{Attributes: filters})

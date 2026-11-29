@@ -79,7 +79,16 @@ func TestRebuildJournalTracksCommittedChangeWithOldTimestamp(t *testing.T) {
 		}
 	}
 	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
-	result, err := appcatalog.NewIndexer(uow, probe, clock, 30, lock, nil, time.Minute).Rebuild(ctx)
+	result, err := appcatalog.NewIndexer(
+		fake.EmptyItemCatalog{},
+		uow,
+		probe,
+		clock,
+		30,
+		lock,
+		nil,
+		time.Minute,
+	).Rebuild(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +129,16 @@ func TestRebuildJournalKeepsChangeArrivingDuringReplay(t *testing.T) {
 		}
 	}
 	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
-	result, err := appcatalog.NewIndexer(uow, probe, clock, 30, lock, nil, time.Minute).Rebuild(ctx)
+	result, err := appcatalog.NewIndexer(
+		fake.EmptyItemCatalog{},
+		uow,
+		probe,
+		clock,
+		30,
+		lock,
+		nil,
+		time.Minute,
+	).Rebuild(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

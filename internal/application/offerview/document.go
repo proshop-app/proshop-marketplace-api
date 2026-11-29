@@ -74,6 +74,7 @@ func Document(state ports.OfferState) (ports.OfferDocument, bool) {
 		return doc, true
 	}
 
+	doc.ItemID = state.ItemID
 	doc.SellerSlug = offer.Seller.Slug
 	doc.SellerName = offer.Seller.Name
 	doc.Delivery = state.Participant.State().Delivery
@@ -95,8 +96,6 @@ func Document(state ports.OfferState) (ports.OfferDocument, bool) {
 	doc.VariantsID = offer.Card.VariantsID
 	doc.TileKey = offer.Card.TileKey
 	doc.Variants = offer.Card.Variants
-	doc.ModelKey = offer.Card.ModelKey
-	doc.ModelKeySource = offer.Card.ModelKeySource
 	doc.VariantKey = offer.Card.VariantKey
 	doc.Price = offer.Price.Kopecks()
 	doc.BasePrice = offer.BasePrice.Kopecks()

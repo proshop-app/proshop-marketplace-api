@@ -83,12 +83,13 @@ func TestModelKeysBatchUniqueValuesAndVersionConflicts(t *testing.T) {
 	uow := &modelBatchUOW{UnitOfWork: store}
 	index := fake.NewIndex()
 	indexer := appcatalog.NewIndexer(
+		fake.EmptyItemCatalog{},
 		uow,
 		index,
 		fake.NewClock(t1),
 		200,
 		&fake.IndexRebuildLock{},
-		appcatalog.NewModelKeys(resolver, resolver, nil, true),
+		appcatalog.NewVariantKeys(resolver, resolver),
 		time.Second,
 	)
 	err := indexer.SyncTenant(ctx, "t1")
@@ -100,7 +101,8 @@ func TestModelKeysBatchUniqueValuesAndVersionConflicts(t *testing.T) {
 	}
 	conflict, _ := store.Product("t1", "p000")
 	saved, _ := store.Product("t1", "p001")
-	if conflict.Card.Name != "Новая карточка" || conflict.Card.ModelKey != "" || saved.Card.ModelKey != "s1:brand-id" {
+	if conflict.Card.Name != "Новая карточка" || conflict.Card.VariantKey != "" ||
+		saved.Card.VariantKey != "s1:brand-id" {
 		t.Fatal(conflict, saved)
 	}
 }

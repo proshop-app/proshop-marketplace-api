@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	appcart "github.com/proshop-app/proshop-marketplace/internal/application/cart"
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
@@ -47,70 +49,34 @@ type dependencyRoute struct {
 	array     string
 }
 
+var dependencyGuardConfig = platformguard.Config{
+	ReadTimeout:           50 * time.Millisecond,
+	StrictTimeout:         10 * time.Millisecond,
+	CacheTTL:              time.Second,
+	StaleTTL:              time.Minute,
+	CacheSize:             16,
+	TenantMaxConcurrent:   2,
+	CheckoutMaxConcurrent: 2,
+	ReadMaxConcurrent:     2,
+	QueueSize:             8,
+	TenantQueueSize:       2,
+	TenantStateSize:       100,
+	TenantIdleTTL:         time.Minute,
+	MaxConcurrent:         4,
+	FailureWindow:         30 * time.Second,
+	FailureMinCalls:       20,
+	FailurePercent:        50,
+	FailureThreshold:      5,
+	OpenInterval:          time.Second,
+	LogInterval:           time.Minute,
+}
+
 func newDependencyFixture(t *testing.T) *dependencyFixture {
 	t.Helper()
-	ctx := context.Background()
 	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	clock := fake.NewClock(now)
 	store, index, upstream := fake.NewStore(), fake.NewIndex(), fake.NewPlatform()
-	store.SeedTaxonomy(taxonomy.Definition{
-		Categories: []taxonomy.Category{{ID: "c1", Name: "Категория", Slug: "c1"}},
-	})
-	store.SeedTenant(participant.TenantState{TenantID: "t1", Slug: "shop", Status: participant.TenantActive})
-	store.SeedParticipant(participant.State{
-		TenantID: "t1",
-		Slug:     "shop",
-		Name:     "Магазин",
-		Stage:    participant.StageConnected,
-		Enabled:  true,
-		Delivery: participant.DeliverySettings{Regions: []string{"RU-MOW"}, Carriers: []string{"cdek", "yandex"}},
-	})
-	store.SeedProduct(catalog.ProductState{
-		TenantID:  "t1",
-		ProductID: "p1",
-
-		Available: 3,
-		Card: catalog.Card{
-			Name:        "Товар",
-			Visible:     true,
-			Publication: taxonomy.Publication{Published: true, CategoryID: "c1"},
-		},
-		HasPrice:  true,
-		Price:     money.FromKopecks(10000),
-		BasePrice: money.FromKopecks(10000),
-	})
-	store.SeedVerdict(moderation.VerdictState{TenantID: "t1", ProductID: "p1", Status: moderation.Allowed})
-	var state ports.OfferState
-	var doc ports.OfferDocument
-	err := store.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		var err error
-		state, err = tx.Offers().Offer(ctx, "t1", "p1")
-		if err != nil {
-			return err
-		}
-		doc, _ = appcatalog.Document(state)
-		for _, kind := range []ports.SavedKind{ports.Favorites, ports.PriceWatches} {
-			if err := tx.BuyerFeatures().PutSaved(ctx, "b1", kind, ports.SavedOffer{
-				Offer:        ports.Snapshot(doc),
-				PriceAtWatch: money.FromKopecks(10000),
-			}); err != nil {
-				return err
-			}
-		}
-		return tx.StoreCards().Save(ctx, ports.StoreRecord{
-			Public:     true,
-			PagePublic: true,
-			Header:     ports.ShopHeader{TenantID: "t1", Slug: "shop", Name: "Магазин"},
-			Card:       ports.ShopCard{TenantID: "t1", Slug: "shop", Name: "Магазин"},
-		})
-	})
-	if err != nil || !doc.Visible {
-		t.Fatal("фикстура не видна", err, doc)
-	}
-	doc.Version = 1
-	if err := index.Put(ctx, []ports.OfferDocument{doc}); err != nil {
-		t.Fatal(err)
-	}
+	state := seedDependencyOffer(t, store, index, now)
 	id := ids.OfferID{Tenant: "t1", Product: "p1"}
 	basket := cart.New("cart1", "b1", now, time.Hour)
 	item := cart.Offer{
@@ -134,30 +100,10 @@ func newDependencyFixture(t *testing.T) *dependencyFixture {
 	})
 	upstream.Reviews = []ports.Review{{Author: "Имя", Rating: 5, CreatedAt: now}}
 	metrics := &fake.PlatformMetrics{}
-	guardConfig := platformguard.Config{
-		ReadTimeout:           50 * time.Millisecond,
-		StrictTimeout:         10 * time.Millisecond,
-		CacheTTL:              time.Second,
-		StaleTTL:              time.Minute,
-		CacheSize:             16,
-		TenantMaxConcurrent:   2,
-		CheckoutMaxConcurrent: 2,
-		ReadMaxConcurrent:     2,
-		QueueSize:             8,
-		TenantQueueSize:       2,
-		TenantStateSize:       100,
-		TenantIdleTTL:         time.Minute,
-		MaxConcurrent:         4,
-		FailureWindow:         30 * time.Second,
-		FailureMinCalls:       20,
-		FailurePercent:        50,
-		FailureThreshold:      5,
-		OpenInterval:          time.Second,
-		LogInterval:           time.Minute,
-	}
-	guarded := platformguard.New(upstream, guardConfig, clock, metrics, nil)
+
+	guarded := platformguard.New(upstream, dependencyGuardConfig, clock, metrics, nil)
 	features := &fake.CatalogFeatures{States: []ports.OfferState{state}}
-	queries := appcatalog.NewQueries(store, index, guarded, features, features, clock)
+	queries := catalogfixture.NewCatalogQueries(store, index, guarded, features, features, clock)
 	promotions := apppromotion.NewService(store, clock, &fake.IDs{}, index, apppromotion.Config{
 		Catalog:     queries,
 		Location:    time.UTC,
@@ -415,4 +361,66 @@ func TestPublicPriceMatchesAuthenticatedResponse(t *testing.T) {
 	if _, found := body["pricing"]; found {
 		t.Fatal("гостевой контракт получил новое поле", after.Body.String())
 	}
+}
+
+func seedDependencyOffer(t *testing.T, store *fake.Store, index *fake.Index, now time.Time) ports.OfferState {
+	ctx := context.Background()
+	store.SeedTaxonomy(taxonomy.Definition{
+		Categories: []taxonomy.Category{{ID: "c1", Name: "Категория", Slug: "c1"}},
+	})
+	store.SeedTenant(participant.TenantState{TenantID: "t1", Slug: "shop", Status: participant.TenantActive})
+	store.SeedParticipant(participant.State{
+		TenantID: "t1",
+		Slug:     "shop",
+		Name:     "Магазин",
+		Stage:    participant.StageConnected,
+		Enabled:  true,
+		Delivery: participant.DeliverySettings{Regions: []string{"RU-MOW"}, Carriers: []string{"cdek", "yandex"}},
+	})
+	store.SeedProduct(catalog.ProductState{
+		TenantID:  "t1",
+		ProductID: "p1",
+		Available: 3,
+		Card: catalog.Card{
+			Name:        "Товар",
+			Visible:     true,
+			Publication: taxonomy.Publication{Published: true, CategoryID: "c1"},
+		},
+		HasPrice:  true,
+		Price:     money.FromKopecks(10000),
+		BasePrice: money.FromKopecks(10000),
+	})
+	store.SeedVerdict(moderation.VerdictState{TenantID: "t1", ProductID: "p1", Status: moderation.Allowed})
+	var state ports.OfferState
+	var doc ports.OfferDocument
+	err := store.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		var err error
+		state, err = tx.Offers().Offer(ctx, "t1", "p1")
+		if err != nil {
+			return err
+		}
+		doc, _ = appcatalog.Document(state)
+		for _, kind := range []ports.SavedKind{ports.Favorites, ports.PriceWatches} {
+			if err := tx.BuyerFeatures().PutSaved(ctx, "b1", kind, ports.SavedOffer{
+				Offer:        ports.Snapshot(doc),
+				PriceAtWatch: money.FromKopecks(10000),
+			}); err != nil {
+				return err
+			}
+		}
+		return tx.StoreCards().Save(ctx, ports.StoreRecord{
+			Public:     true,
+			PagePublic: true,
+			Header:     ports.ShopHeader{TenantID: "t1", Slug: "shop", Name: "Магазин"},
+			Card:       ports.ShopCard{TenantID: "t1", Slug: "shop", Name: "Магазин"},
+		})
+	})
+	if err != nil || !doc.Visible {
+		t.Fatal("фикстура не видна", err, doc)
+	}
+	doc.Version = 1
+	if err := index.Put(ctx, []ports.OfferDocument{doc}); err != nil {
+		t.Fatal(err)
+	}
+	return state
 }

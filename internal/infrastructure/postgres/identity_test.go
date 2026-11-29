@@ -9,18 +9,16 @@ import (
 
 func TestCardIdentityRoundTrip(t *testing.T) {
 	source := catalog.Card{
-		ModelKey:       "s1:brand:model",
-		ModelKeySource: "identity",
-		VariantKey:     "s1:brand:model:axis",
-		Publication:    taxonomy.Publication{Schema: "s1"},
+		VariantKey:  "s1:brand:model:axis",
+		Publication: taxonomy.Publication{Schema: "s1"},
 	}
 	raw, err := encodeCard(source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	restored, err := decodeCard(raw)
-	if err != nil || restored.ModelKey != source.ModelKey || restored.VariantKey != source.VariantKey ||
-		restored.ModelKeySource != source.ModelKeySource || restored.Publication.Schema != source.Publication.Schema {
+	if err != nil || restored.VariantKey != source.VariantKey ||
+		restored.Publication.Schema != source.Publication.Schema {
 		t.Fatal(restored, err)
 	}
 	old, err := decodeCard([]byte(`{"name":"Товар"}`))

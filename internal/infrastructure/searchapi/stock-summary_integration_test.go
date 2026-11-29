@@ -54,7 +54,7 @@ func TestStockSnapshotUpdatesIndexWithoutStoreSummaryTask(t *testing.T) {
 	clock := fake.NewClock(time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC))
 	seedStockSummarySeller(t, uow, clock)
 	member := appparticipant.NewService(uow, clock, &fake.IDs{})
-	indexer := appcatalog.NewIndexer(uow, index, clock, 100, nil, nil, time.Second)
+	indexer := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, uow, index, clock, 100, nil, nil, time.Second)
 	statuses := moderationstatus.NewService(uow, clock, &fake.Publisher{}, "offer", "participant")
 	dispatcher := messaging.NewDispatcher(
 		postgres.NewTaskQueue(postgres.Single(pool)),
@@ -77,45 +77,11 @@ func TestStockSnapshotUpdatesIndexWithoutStoreSummaryTask(t *testing.T) {
 		slog.Default(),
 		kafka.NewConsumerMetrics(prometheus.NewRegistry()),
 	)
-	drain := func() int {
-		t.Helper()
-		refreshes := 0
-		for {
-			clock.Advance(time.Second)
-			outcomes, _, _, err := dispatcher.RunWork(ctx, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(outcomes) == 0 {
-				return refreshes
-			}
-			for _, outcome := range outcomes {
-				if outcome.Err != nil {
-					t.Fatal(outcome.Err)
-				}
-				if outcome.Task.Kind == ports.TaskStoreCard {
-					refreshes++
-				}
-			}
-		}
-	}
-	project := func(id string, rev, available int) {
-		t.Helper()
-		msg := kafkago.Message{
-			Topic:  "shop." + kafka.TopicProductProjected,
-			Key:    []byte(fmt.Sprintf(`["t1","%s"]`, id)),
-			Value:  []byte(fmt.Sprintf(stockSummarySnapshot, id, rev, id, available)),
-			Time:   clock.Now(),
-			Offset: clock.Now().Unix(),
-		}
-		if err := consumer.Process(ctx, msg); err != nil {
-			t.Fatal(err)
-		}
-	}
-	project("p1", 1, 4)
+
+	projectStockSummary(ctx, t, clock, consumer, "p1", 1, 4)
 	clock.Advance(time.Second)
-	project("p2", 1, 4)
-	if refreshes := drain(); refreshes != 1 {
+	projectStockSummary(ctx, t, clock, consumer, "p2", 1, 4)
+	if refreshes := drainStockSummary(ctx, t, clock, dispatcher); refreshes != 1 {
 		t.Fatalf("первичные карточки должны поставить одну сводку: %d", refreshes)
 	}
 
@@ -131,7 +97,7 @@ func TestStockSnapshotUpdatesIndexWithoutStoreSummaryTask(t *testing.T) {
 	if err := consumer.Process(ctx, stock); err != nil {
 		t.Fatal(err)
 	}
-	if refreshes := drain(); refreshes != 0 {
+	if refreshes := drainStockSummary(ctx, t, clock, dispatcher); refreshes != 0 {
 		t.Fatalf("складское событие поставило сводку: %d", refreshes)
 	}
 	fromStock, found, err := index.Get(ctx, "t1~p1")
@@ -139,8 +105,8 @@ func TestStockSnapshotUpdatesIndexWithoutStoreSummaryTask(t *testing.T) {
 		t.Fatalf("остаток после stock.item.updated: %+v, %v, %v", fromStock, found, err)
 	}
 
-	project("p1", 2, 8)
-	if refreshes := drain(); refreshes != 0 {
+	projectStockSummary(ctx, t, clock, consumer, "p1", 2, 8)
+	if refreshes := drainStockSummary(ctx, t, clock, dispatcher); refreshes != 0 {
 		t.Fatalf("снимок склада поставил сводку: %d", refreshes)
 	}
 	fromSnapshot, found, err := index.Get(ctx, "t1~p1")
@@ -207,6 +173,47 @@ func seedStockSummarySeller(t *testing.T, uow ports.UnitOfWork, clock ports.Cloc
 		return tx.Participants().Add(ctx, p)
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func drainStockSummary(
+	ctx context.Context, t *testing.T, clock *fake.Clock, dispatcher *messaging.Dispatcher,
+) int {
+	t.Helper()
+	refreshes := 0
+	for {
+		clock.Advance(time.Second)
+		outcomes, _, _, err := dispatcher.RunWork(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(outcomes) == 0 {
+			return refreshes
+		}
+		for _, outcome := range outcomes {
+			if outcome.Err != nil {
+				t.Fatal(outcome.Err)
+			}
+			if outcome.Task.Kind == ports.TaskStoreCard {
+				refreshes++
+			}
+		}
+	}
+}
+
+func projectStockSummary(
+	ctx context.Context, t *testing.T, clock *fake.Clock, consumer *kafka.Consumer, id string, rev, available int,
+) {
+	t.Helper()
+	msg := kafkago.Message{
+		Topic:  "shop." + kafka.TopicProductProjected,
+		Key:    []byte(fmt.Sprintf(`["t1","%s"]`, id)),
+		Value:  []byte(fmt.Sprintf(stockSummarySnapshot, id, rev, id, available)),
+		Time:   clock.Now(),
+		Offset: clock.Now().Unix(),
+	}
+	if err := consumer.Process(ctx, msg); err != nil {
 		t.Fatal(err)
 	}
 }

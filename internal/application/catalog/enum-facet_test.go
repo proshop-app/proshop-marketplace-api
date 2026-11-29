@@ -7,13 +7,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 )
 
-func TestEnumFacetAndFilter(t *testing.T) {
+func enumCatalogQueries(t *testing.T) *appcatalog.Queries {
 	ctx := context.Background()
 	d := taxonomy.Definition{
 		Attributes: []taxonomy.Attribute{
@@ -75,7 +77,12 @@ func TestEnumFacetAndFilter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	queries := appcatalog.NewQueries(store, index, fake.NewPlatform(), nil, nil, fake.NewClock(time.Time{}))
+	return catalogfixture.NewCatalogQueries(store, index, fake.NewPlatform(), nil, nil, fake.NewClock(time.Time{}))
+}
+
+func TestEnumFacetAndFilter(t *testing.T) {
+	ctx := context.Background()
+	queries := enumCatalogQueries(t)
 	query := ports.OfferQuery{CategoryID: "c1", Text: "Товар"}
 	page, err := queries.Search(ctx, query)
 	if err != nil {
@@ -103,11 +110,16 @@ func TestEnumFacetAndFilter(t *testing.T) {
 	if len(facet.Values) != 2 {
 		t.Fatalf("собственный отбор скрыл альтернативы: %+v", facet)
 	}
-	page, err = queries.Search(ctx, ports.OfferQuery{CategoryID: "c2"})
+}
+
+func TestLeafEnumFacet(t *testing.T) {
+	ctx := context.Background()
+	queries := enumCatalogQueries(t)
+	page, err := queries.Search(ctx, ports.OfferQuery{CategoryID: "c2"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	facet = findFacet(t, page.Facets, "attr.a1")
+	facet := findFacet(t, page.Facets, "attr.a1")
 	if !facet.Primary || len(facet.Values) != 1 || facet.Values[0].Value != "v1" {
 		t.Fatalf("фильтр листа с одним значением: %+v", facet)
 	}

@@ -57,7 +57,7 @@ func changedTileMembers(tiles []ports.TileState) []ports.OfferState {
 
 func (i *Indexer) indexDocuments(ctx context.Context, tiles []ports.TileState) ([]ports.OfferDocument, error) {
 	// Ревизия плитки соответствует прочитанному снимку. Сохранение ключа
-	// модели ставит следующую задачу с новой ревизией.
+	// варианта ставит следующую задачу с новой ревизией.
 	cards := make([]ports.OfferDocument, len(tiles))
 	for n, tile := range tiles {
 		if tile.Version > 0 {
@@ -65,7 +65,7 @@ func (i *Indexer) indexDocuments(ctx context.Context, tiles []ports.TileState) (
 		}
 	}
 	changed := changedTileMembers(tiles)
-	ready, err := i.refreshModelKeys(ctx, changed)
+	ready, err := i.refreshVariantKeys(ctx, changed)
 	if err != nil {
 		return nil, err
 	}

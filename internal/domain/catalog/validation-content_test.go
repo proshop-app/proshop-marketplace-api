@@ -99,8 +99,6 @@ func TestValidationContentIgnoresUnrelatedFields(t *testing.T) {
 		{name: "variant position", edit: func(p *catalog.ProductState) { p.Card.Variants.Position++ }},
 		{name: "variant group ID", edit: func(p *catalog.ProductState) { p.Card.Variants.GroupID = "group-2" }},
 		{name: "variant axes", edit: func(p *catalog.ProductState) { p.Card.Variants.Axes[0].Value = "v2" }},
-		{name: "model key", edit: func(p *catalog.ProductState) { p.Card.ModelKey = "new" }},
-		{name: "model key source", edit: func(p *catalog.ProductState) { p.Card.ModelKeySource = "new" }},
 		{name: "variant key", edit: func(p *catalog.ProductState) { p.Card.VariantKey = "new" }},
 		{
 			name: "derived publication",

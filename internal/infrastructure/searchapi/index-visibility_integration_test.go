@@ -105,7 +105,7 @@ func TestHiddenShopDisappearsAfterVisibilityPublication(t *testing.T) {
 	disableTime, disableSQL := time.Since(started), trace.statements
 	trace.statements = 0
 	publisher := delayedShopVisibility{OfferIndex: index, rejectPuts: true}
-	indexer := appcatalog.NewIndexer(observed, publisher, clock, 7, lock, nil, time.Minute)
+	indexer := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, observed, publisher, clock, 7, lock, nil, time.Minute)
 	dispatcher := visibilityDispatcher(postgres.NewTaskQueue(postgres.Single(observedPool)), clock, indexer)
 	started = time.Now()
 	if err := runVisibilityPage(ctx, dispatcher, ports.TaskShopVisibility); err != nil {
@@ -123,7 +123,7 @@ func TestHiddenShopDisappearsAfterVisibilityPublication(t *testing.T) {
 		checkReplicaVisibility(ctx, t, replica, reader, query, 0)
 		checkHealthyVisibilityCache(ctx, t, replica, reader, healthy, addresses)
 	}
-	indexer = appcatalog.NewIndexer(observed, index, clock, 7, lock, nil, time.Minute)
+	indexer = appcatalog.NewIndexer(fake.EmptyItemCatalog{}, observed, index, clock, 7, lock, nil, time.Minute)
 	dispatcher = visibilityDispatcher(postgres.NewTaskQueue(postgres.Single(observedPool)), clock, indexer)
 	if err := runVisibilityPage(ctx, dispatcher, ports.TaskShopVisibilitySweep); err != nil {
 		t.Fatal(err)
@@ -223,7 +223,16 @@ func seedShopVisibility(
 	}
 	var late ports.OfferDocument
 	recorder := visibilityRebuildProbe{OfferIndex: index, after: recordTile(&late, "p01")}
-	if _, err := appcatalog.NewIndexer(uow, recorder, clock, 175, lock, nil, time.Minute).Rebuild(ctx); err != nil {
+	if _, err := appcatalog.NewIndexer(
+		fake.EmptyItemCatalog{},
+		uow,
+		recorder,
+		clock,
+		175,
+		lock,
+		nil,
+		time.Minute,
+	).Rebuild(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if !late.Visible || late.Version == 0 {
@@ -282,7 +291,7 @@ func TestLateShopVisibilityPublicationDoesNotHideReenabledShop(t *testing.T) {
 	identity := &fake.IDs{}
 	seedIndexRecoveryCatalog(t, uow, clock, identity)
 	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
-	worker := appcatalog.NewIndexer(uow, index, clock, 30, lock, nil, time.Minute)
+	worker := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, uow, index, clock, 30, lock, nil, time.Minute)
 	if _, err := worker.Rebuild(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +309,7 @@ func TestLateShopVisibilityPublicationDoesNotHideReenabledShop(t *testing.T) {
 	if _, err := service.Disable(ctx, "t1", decision); err != nil {
 		t.Fatal(err)
 	}
-	first := appcatalog.NewIndexer(uow, delayed, clock, 30, lock, nil, time.Minute)
+	first := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, uow, delayed, clock, 30, lock, nil, time.Minute)
 	go func() { finished <- runVisibilityPage(ctx, dispatcher(first), ports.TaskShopVisibility) }()
 	select {
 	case <-delayed.entered:
@@ -384,7 +393,7 @@ func TestRebuildReplaysShopVisibilityBeforeActivation(t *testing.T) {
 		},
 	}
 	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
-	indexer := appcatalog.NewIndexer(uow, probe, clock, 30, lock, nil, time.Minute)
+	indexer := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, uow, probe, clock, 30, lock, nil, time.Minute)
 	if _, err := indexer.Rebuild(ctx); err != nil {
 		t.Fatal(err)
 	}

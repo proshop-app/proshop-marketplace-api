@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -20,7 +22,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
-func TestPrepareFacetSelectionPreservesDefaultsAndFilters(t *testing.T) {
+func facetSelectionQueries() (*appcatalog.Queries, *fake.PromotionIndex) {
 	store := fake.NewStore()
 	store.SeedTaxonomy(taxonomy.Definition{
 		Schemas: map[string]taxonomy.Schema{
@@ -37,7 +39,12 @@ func TestPrepareFacetSelectionPreservesDefaultsAndFilters(t *testing.T) {
 		},
 	})
 	index := &fake.PromotionIndex{}
-	queries := appcatalog.NewQueries(store, index, nil, nil, nil, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(store, index, nil, nil, nil, fake.NewClock(time.Time{}))
+	return queries, index
+}
+
+func TestPrepareFacetSelectionPreservesDefaultsAndFilters(t *testing.T) {
+	queries, index := facetSelectionQueries()
 	empty := []ports.FacetCode{}
 	partial := []ports.FacetCode{ports.FacetCategory, ports.FacetTenant}
 	attributes := []ports.FacetCode{ports.FacetAttributes}
@@ -90,6 +97,11 @@ func TestPrepareFacetSelectionPreservesDefaultsAndFilters(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInvalidFacetSelection(t *testing.T) {
+	queries, _ := facetSelectionQueries()
+	empty := []ports.FacetCode{}
 	unknown := []ports.FacetCode{"missing"}
 	duplicate := []ports.FacetCode{ports.FacetPrice, ports.FacetPrice}
 	for _, codes := range []*[]ports.FacetCode{&unknown, &duplicate} {
@@ -109,7 +121,7 @@ func TestPrepareFacetSelectionPreservesDefaultsAndFilters(t *testing.T) {
 	}
 }
 
-func TestFacetSelectionPreservesCardsPricesSortAndPagination(t *testing.T) {
+func facetListingQueries(t *testing.T) *appcatalog.Queries {
 	store, index, platform := fake.NewStore(), fake.NewIndex(), fake.NewPlatform()
 	for _, tenant := range []ids.TenantID{"t1", "t2"} {
 		seedSeller(store, tenant, participant.TenantActive, true)
@@ -151,7 +163,10 @@ func TestFacetSelectionPreservesCardsPricesSortAndPagination(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	queries := appcatalog.NewQueries(store, index, platform, nil, nil, fake.NewClock(time.Time{}))
+	return catalogfixture.NewCatalogQueries(store, index, platform, nil, nil, fake.NewClock(time.Time{}))
+}
+
+func TestFacetSelectionPreservesCardsPricesSortAndPagination(t *testing.T) {
 	empty := []ports.FacetCode{}
 	category := []ports.FacetCode{ports.FacetCategory}
 	partial := []ports.FacetCode{ports.FacetTenant, ports.FacetAttributes}
@@ -163,6 +178,7 @@ func TestFacetSelectionPreservesCardsPricesSortAndPagination(t *testing.T) {
 		ports.FacetAttributes,
 	}
 	for _, buyer := range []ids.UUID{"", "buyer"} {
+		queries := facetListingQueries(t)
 		for _, order := range []ports.OfferSort{
 			ports.SortRelevance,
 			ports.SortPriceAsc,
@@ -171,7 +187,6 @@ func TestFacetSelectionPreservesCardsPricesSortAndPagination(t *testing.T) {
 			ports.SortRating,
 		} {
 			query := ports.OfferQuery{
-
 				Sort:   order,
 				Limit:  2,
 				Offset: 1,
@@ -223,7 +238,7 @@ func TestFacetSelectionAlwaysValidatesTaxonomy(t *testing.T) {
 			},
 		},
 	})
-	queries := appcatalog.NewQueries(store, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(store, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
 	none := []ports.FacetCode{}
 	attributes := []ports.FacetCode{ports.FacetAttributes}
 	for _, selection := range []*[]ports.FacetCode{nil, &none, &attributes} {

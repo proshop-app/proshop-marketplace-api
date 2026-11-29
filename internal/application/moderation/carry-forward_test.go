@@ -48,7 +48,7 @@ func TestReviewedProjectionReplayPreservesHistoricalApproval(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		product.SetModelKey("derived-key", "derived-source")
+		product.SetVariantKey("derived-key")
 		return tx.Products().Save(ctx, product)
 	})
 	if err != nil {
@@ -427,16 +427,14 @@ func reviewedProjectionTaxonomy(version int64) taxonomy.Definition {
 func reviewedProjectionSnapshot(e environment, revision int64) catalog.Snapshot {
 	marketplacePrice := json.Number("1.00")
 	return catalog.Snapshot{
-
 		TenantID:      "t1",
 		ProductID:     "p1",
 		Revision:      revision,
 		SalesCount:    3,
 		AverageRating: 3.5,
 		RatingsCount:  2,
-
-		Available: 4,
-		At:        e.clock.Now(),
+		Available:     4,
+		At:            e.clock.Now(),
 		Card: catalog.Card{
 			Marketplace: &taxonomy.Card{
 				Price:      &marketplacePrice,

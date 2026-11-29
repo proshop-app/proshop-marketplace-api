@@ -27,7 +27,7 @@ func TestBulkIdentitiesSkipStaleSourceAndKeepOtherProducts(t *testing.T) {
 			if err := tx.Products().Save(ctx, product); err != nil {
 				return err
 			}
-			product.SetIdentityKeys("model", "identity", "variant")
+			product.SetVariantKey("variant")
 			products = append(products, product)
 		}
 		return nil
@@ -63,8 +63,8 @@ func TestBulkIdentitiesSkipStaleSourceAndKeepOtherProducts(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if first.State().Card.Name != "Новая карточка" || first.State().Card.ModelKey != "" ||
-			second.State().Card.ModelKey != "model" || second.State().Card.VariantKey != "variant" {
+		if first.State().Card.Name != "Новая карточка" || first.State().Card.VariantKey != "" ||
+			second.State().Card.VariantKey != "variant" {
 			t.Fatal(first.State(), second.State())
 		}
 		return nil

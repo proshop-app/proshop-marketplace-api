@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
@@ -147,7 +148,7 @@ func TestTenantFacetPublicPrice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	queries := appcatalog.NewQueries(store, index, platform, nil, nil, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(store, index, platform, nil, nil, fake.NewClock(time.Time{}))
 	query := ports.OfferQuery{TenantIDs: []string{"t1"}}
 	for _, buyer := range []ids.UUID{"", "buyer"} {
 		page, err := queries.Search(ctx, query)

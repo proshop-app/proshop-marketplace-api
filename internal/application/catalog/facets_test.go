@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -15,7 +17,7 @@ import (
 	pricemoney "github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
-func TestCanonicalFiltersAndSparseFacets(t *testing.T) {
+func canonicalFacetQueries(t *testing.T) *appcatalog.Queries {
 	ctx := context.Background()
 	store := fake.NewStore()
 	index := fake.NewIndex()
@@ -76,7 +78,12 @@ func TestCanonicalFiltersAndSparseFacets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	q := appcatalog.NewQueries(store, index, fake.NewPlatform(), nil, nil, fake.NewClock(time.Time{}))
+	return catalogfixture.NewCatalogQueries(store, index, fake.NewPlatform(), nil, nil, fake.NewClock(time.Time{}))
+}
+
+func TestCanonicalFiltersAndSparseFacets(t *testing.T) {
+	ctx := context.Background()
+	q := canonicalFacetQueries(t)
 	page, err := q.Search(ctx, ports.OfferQuery{Limit: 1, Offset: 8})
 	if err != nil || page.Total != 10 || len(page.Facets) != 7 {
 		t.Fatalf("%+v %v", page, err)
@@ -126,6 +133,11 @@ func TestCanonicalFiltersAndSparseFacets(t *testing.T) {
 	if err != nil || page.Total != 0 || len(page.Facets) != 4 {
 		t.Fatalf("пустая выдача: %+v %v", page, err)
 	}
+}
+
+func TestInvalidCanonicalFilters(t *testing.T) {
+	ctx := context.Background()
+	q := canonicalFacetQueries(t)
 	invalid := []map[string]ports.AttributeFilter{
 		{"missing": {Values: []string{"v1"}}},
 		{"a2": {Min: "NaN"}},

@@ -67,7 +67,7 @@ func TestPostgresStoreCardTriggerFollowsSnapshotNotStock(t *testing.T) {
 		return result.Tasks
 	}
 	index := fake.NewIndex()
-	indexer := appcatalog.NewIndexer(uow, index, clock, 200, nil, nil, time.Minute)
+	indexer := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, uow, index, clock, 200, nil, nil, time.Minute)
 	offers := claim(ports.TaskSyncOffer, 1)
 	if result := indexer.HandleOfferBatch(ctx, offers); len(result) != 1 || result[0] != nil {
 		t.Fatal(result)

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -23,7 +25,7 @@ func TestCatalogFeaturesHTTP(t *testing.T) {
 	store, index, platform := fake.NewStore(), fake.NewIndex(), fake.NewPlatform()
 	features := &fake.CatalogFeatures{}
 	store.SeedTaxonomy(taxonomy.Definition{})
-	q := appcatalog.NewQueries(store, index, platform, features, features, fake.NewClock(time.Time{}))
+	q := catalogfixture.NewCatalogQueries(store, index, platform, features, features, fake.NewClock(time.Time{}))
 	h := catalogHandlers{queries: q}
 	platform.Reviews = []ports.Review{{Author: "Имя", Rating: 5, CreatedAt: time.Now()}}
 	if err := index.Put(context.Background(), []ports.OfferDocument{
@@ -97,6 +99,9 @@ func TestCatalogFeaturesHTTP(t *testing.T) {
 	if rating == nil || rating.Value != 4.5 || rating.Count != 2 {
 		t.Fatal(rating)
 	}
+}
+
+func TestOfferWithoutRating(t *testing.T) {
 	item := toOfferJSON(appcatalog.OfferCard{}, false)
 	if item.Rating != nil {
 		t.Fatal(item)
@@ -106,7 +111,7 @@ func TestCatalogFeaturesHTTP(t *testing.T) {
 func TestRecommendationsPrivateResponse(t *testing.T) {
 	store, index, platform := fake.NewStore(), fake.NewIndex(), fake.NewPlatform()
 	features := &fake.CatalogFeatures{}
-	queries := appcatalog.NewQueries(store, index, platform, features, features, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(store, index, platform, features, features, fake.NewClock(time.Time{}))
 	h := catalogHandlers{queries: queries}
 	for _, buyer := range []ids.UUID{"", "buyer"} {
 		request := httptest.NewRequest(http.MethodGet, "/recommendations?context=home", nil)
@@ -127,7 +132,14 @@ func TestRecommendationsPrivateResponse(t *testing.T) {
 
 func TestReviewsHiddenAndUnavailable(t *testing.T) {
 	store, index, platform := fake.NewStore(), fake.NewIndex(), fake.NewPlatform()
-	h := catalogHandlers{queries: appcatalog.NewQueries(store, index, platform, nil, nil, fake.NewClock(time.Time{}))}
+	h := catalogHandlers{queries: catalogfixture.NewCatalogQueries(
+		store,
+		index,
+		platform,
+		nil,
+		nil,
+		fake.NewClock(time.Time{}),
+	)}
 	request := httptest.NewRequest(http.MethodGet, "/reviews", nil)
 	request.Header.Set("X-Marketplace-Money-Unit", "RUB")
 	request.SetPathValue("offerId", "t1~p1")
@@ -154,7 +166,7 @@ func TestReviewsHiddenAndUnavailable(t *testing.T) {
 
 func TestRecommendationsViewedValidation(t *testing.T) {
 	features := &fake.CatalogFeatures{}
-	q := appcatalog.NewQueries(
+	q := catalogfixture.NewCatalogQueries(
 		fake.NewStore(),
 		fake.NewIndex(),
 		fake.NewPlatform(),

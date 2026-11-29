@@ -21,7 +21,7 @@ func (h *catalogHandlers) listIDs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	cards, diagnostics, err := h.queries.OffersView(r.Context(), offerIDs, h.sellers)
+	cards, err := h.queries.Offers(r.Context(), offerIDs)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -32,9 +32,6 @@ func (h *catalogHandlers) listIDs(w http.ResponseWriter, r *http.Request) {
 		Total:         len(cards),
 		TotalRelation: "eq",
 		Limit:         len(offerIDs),
-	}
-	if !catalogSellersReady(r, diagnostics) {
-		return
 	}
 	for _, card := range cards {
 		item := toOfferJSON(card, false)
@@ -47,7 +44,7 @@ func (h *catalogHandlers) listIDs(w http.ResponseWriter, r *http.Request) {
 func parseOfferIDs(values url.Values) ([]ids.OfferID, error) {
 	for key := range values {
 		switch key {
-		case "q", "tenant", "groupId", "category", "priceMin", "priceMax", "inStock":
+		case "q", "tenant", "groupId", "itemId", "category", "priceMin", "priceMax", "inStock":
 			return nil, appcatalog.ErrInvalidQuery
 		case "sort", "limit", "offset", "track", "facetKeys", "priceHistogram":
 			return nil, appcatalog.ErrInvalidQuery

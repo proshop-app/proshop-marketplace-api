@@ -65,11 +65,6 @@ func (s *leasedStats) Stats(context.Context) ([]appreference.Stats, error) {
 	return []appreference.Stats{{Dictionary: "d1", Revision: 7}}, nil
 }
 
-func (s *leasedStats) Report(context.Context, bool) (ports.ModelKeyReport, error) {
-	s.reads++
-	return ports.ModelKeyReport{Counts: []ports.ModelKeyCount{{Schema: "s1", Source: "identity", Offers: 7}}}, nil
-}
-
 func (s *leasedStats) OpenStats(context.Context) ([]moderation.OpenStat, error) {
 	s.reads++
 	return []moderation.OpenStat{{TenantID: "t1", Count: 7, Oldest: s.now}}, nil
@@ -98,15 +93,6 @@ func TestLeasedStatsKeepTheirOwnMetricPolicy(t *testing.T) {
 			busyPresent: true,
 			newPass: func(f metricFixture) func(context.Context) {
 				return NewReferenceStatsRunner(f.stats, time.Hour, f.logger, f.registry).WithSchedule(f.lease).RunOnce
-			},
-		},
-		{
-			name:        "model-keys",
-			gauge:       "marketplace_model_key_offers_by_schema",
-			busyValue:   7,
-			busyPresent: true,
-			newPass: func(f metricFixture) func(context.Context) {
-				return NewModelKeyStatsRunner(f.stats, f.logger, f.registry).WithSchedule(f.lease).RunOnce
 			},
 		},
 		{
