@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
@@ -130,7 +132,7 @@ func TestTaxonomyPendingPagesAllowReadsAndEvents(t *testing.T) {
 		if other != nil {
 			return errors.New("вторая реплика взяла уже занятую категорию")
 		}
-		queries := appcatalog.NewQueries(uow, nil, nil, nil, nil, clock.System{})
+		queries := catalogfixture.NewCatalogQueries(uow, nil, nil, nil, nil, clock.System{})
 		if _, err := queries.PrepareQuery(ctx, ports.OfferQuery{}); err != nil {
 			return err
 		}

@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
@@ -50,7 +50,7 @@ func TestOffersOrderVisibilityAndPrices(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	queries := appcatalog.NewQueries(store, index, platform, nil, nil, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(store, index, platform, nil, nil, fake.NewClock(time.Time{}))
 	cards, err := queries.Offers(context.Background(), requested)
 	if err != nil {
 		t.Fatal(err)
@@ -71,13 +71,10 @@ func TestOffersOrderVisibilityAndPrices(t *testing.T) {
 func TestOffersIndexFailure(t *testing.T) {
 	index := fake.NewIndex()
 	failure := errors.New("индекс недоступен")
-	index.BeforeGet = func(_ context.Context, id string) error {
-		if id == "t1~p2" {
-			return failure
-		}
-		return nil
+	index.BeforeGetMany = func(context.Context, []ids.OfferID) error {
+		return failure
 	}
-	queries := appcatalog.NewQueries(fake.NewStore(), index, fake.NewPlatform(), nil, nil, nil)
+	queries := catalogfixture.NewCatalogQueries(fake.NewStore(), index, fake.NewPlatform(), nil, nil, nil)
 	requested := []ids.OfferID{
 		{Tenant: "t1", Product: "p1"},
 		{Tenant: "t1", Product: "p2"},
@@ -88,45 +85,19 @@ func TestOffersIndexFailure(t *testing.T) {
 	}
 }
 
-func TestOffersConcurrency(t *testing.T) {
+func TestOffersOneBatch(t *testing.T) {
 	index := fake.NewIndex()
-	var active atomic.Int32
-	started := make(chan struct{}, 20)
-	release := make(chan struct{})
-	index.BeforeGet = func(ctx context.Context, _ string) error {
-		if count := active.Add(1); count > 5 {
-			t.Errorf("одновременно %d запросов", count)
+	requested := []ids.OfferID{{Tenant: "t1", Product: "p1"}, {Tenant: "t2", Product: "p2"}}
+	var calls int
+	index.BeforeGetMany = func(_ context.Context, ids []ids.OfferID) error {
+		calls++
+		if !reflect.DeepEqual(ids, requested) {
+			t.Fatal(ids)
 		}
-		defer active.Add(-1)
-		started <- struct{}{}
-		select {
-		case <-release:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+		return nil
 	}
-	queries := appcatalog.NewQueries(fake.NewStore(), index, fake.NewPlatform(), nil, nil, nil)
-	requested := make([]ids.OfferID, 20)
-	for i := range requested {
-		requested[i] = ids.OfferID{Tenant: "t1", Product: "p1"}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		_, err := queries.Offers(ctx, requested)
-		done <- err
-	}()
-	for range 5 {
-		select {
-		case <-started:
-		case <-ctx.Done():
-			t.Fatal("не запущены пять параллельных запросов")
-		}
-	}
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	queries := catalogfixture.NewCatalogQueries(fake.NewStore(), index, fake.NewPlatform(), nil, nil, nil)
+	if _, err := queries.Offers(context.Background(), requested); err != nil || calls != 1 {
+		t.Fatal(calls, err)
 	}
 }

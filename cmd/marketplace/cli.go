@@ -22,7 +22,7 @@ var commands = map[string]command{
 	"serve":                   serve,
 	"reindex":                 reindex,
 	"reference":               referenceDelivery,
-	"model-keys":              modelKeysReport,
+	"catalog-items":           catalogItemsCommand,
 }
 
 // run проверяет окружение и выполняет команду до сигнала остановки; результат — код выхода.
@@ -69,7 +69,7 @@ func commandConfig(name string, env func(string) (string, bool)) (config.Config,
 
 		return config.Config{Database: database, Moderation: moderation, LogLevel: "info"}, err
 	}
-	if name == "reference" {
+	if name == "reference" || name == "catalog-items" {
 		database, err := config.LoadDatabase(env)
 		return config.Config{Database: database, LogLevel: "info"}, err
 	}

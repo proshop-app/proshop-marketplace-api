@@ -381,7 +381,7 @@ func exerciseSnapshot(d taxonomy.Definition, rules moderation.Rules) error {
 		return err
 	}
 	product.Revalidate(d, time.Time{})
-	appcatalog.NewPointwiseModelKeys(nil, nil, true).Apply(context.Background(), product, d)
+	appcatalog.NewVariantKeys(nil, nil).Apply(context.Background(), product, d)
 	d.Fields()
 	d.DictionarySources()
 	d.CandidateScopes("d1", reference.KindOpen)

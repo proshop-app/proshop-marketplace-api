@@ -46,11 +46,8 @@ func TestStatusQueryMatchesEvents(t *testing.T) {
 				e.store.SeedProduct(state)
 			}
 			task := ports.ModerationOfferStatusTask("t1", "p1", e.clock.Now())
-			if err := service.HandleTask(ctx, ports.Task{
-				Kind:     task.Kind,
-				TenantID: task.TenantID,
-				Payload:  task.Payload,
-			}); err != nil {
+			eventTask := ports.Task{Kind: task.Kind, TenantID: task.TenantID, Payload: task.Payload}
+			if err := service.HandleTask(ctx, eventTask); err != nil {
 				t.Fatal(err)
 			}
 			before := e.store.OutboxRows()
@@ -86,7 +83,7 @@ func TestStatusQueryMatchesEvents(t *testing.T) {
 				if err := json.Unmarshal(messages[0].Value, &event); err != nil {
 					t.Fatal(err)
 				}
-				if !reflect.DeepEqual(&event, snapshot.Items[0]) {
+				if !reflect.DeepEqual(&event, snapshot.Items[0].OfferEvent) {
 					t.Fatalf("событие: %+v; запрос: %+v", event, snapshot.Items[0])
 				}
 			}

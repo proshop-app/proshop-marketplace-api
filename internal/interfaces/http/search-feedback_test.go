@@ -12,10 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/prometheus/client_golang/prometheus"
 
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	appidentity "github.com/proshop-app/proshop-marketplace/internal/application/identity"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -171,7 +173,7 @@ func newFeedbackHTTPWithAuth(
 		RequestTimeout:         time.Second,
 		ReferenceImportTimeout: time.Second,
 		Auth:                   auth,
-		Catalog:                appcatalog.NewQueries(store, index, nil, nil, nil, clock),
+		Catalog:                catalogfixture.NewCatalogQueries(store, index, nil, nil, nil, clock),
 		SearchFeedback:         service,
 		SearchBuyerKeys:        keys,
 		TrustedProxies:         1,

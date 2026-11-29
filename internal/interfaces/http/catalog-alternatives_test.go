@@ -69,14 +69,14 @@ func TestOfferAlternativesHTTPValidation(t *testing.T) {
 
 func alternativesHTTPHandler(t *testing.T) http.Handler {
 	t.Helper()
-	const modelKey = "clothes:brand:model"
+	itemID := "42"
 	index := fake.NewIndex()
 	docs := []ports.OfferDocument{
-		{ID: "own~hidden", TenantID: "own", ModelKey: modelKey},
-		{ID: "own~p1", TenantID: "own", ModelKey: modelKey, Visible: true},
+		{ID: "own~hidden", TenantID: "own", ItemID: &itemID},
+		{ID: "own~p1", TenantID: "own", ItemID: &itemID, Visible: true},
 		{
 			ID:                "other~p2",
-			ModelKey:          modelKey,
+			ItemID:            &itemID,
 			TenantID:          "other",
 			SellerName:        "Другой магазин",
 			SellerSlug:        "other",
@@ -100,15 +100,22 @@ func alternativesHTTPHandler(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	selection := fake.AlternativeOffers(func(
-		context.Context, string, ids.TenantID,
+		ctx context.Context, id ids.OfferID,
 	) (ports.AlternativeSelection, error) {
+		source, found, err := index.Get(ctx, id.String())
+		if err != nil {
+			return ports.AlternativeSelection{}, err
+		}
+		if !found || !source.Visible {
+			return ports.AlternativeSelection{}, catalog.ErrOfferNotFound
+		}
 		return ports.AlternativeSelection{
-			IDs:   []ids.OfferID{{Tenant: "other", Product: "p2"}},
-			Total: 1,
+			Offers: docs[2:],
+			Total:  1,
 		}, nil
 	})
 	return NewHandler(Deps{
-		Alternatives:           appcatalog.NewAlternativeQueries(index, selection),
+		Alternatives:           appcatalog.NewAlternativeQueries(selection),
 		Logger:                 slog.Default(),
 		Registerer:             prometheus.NewRegistry(),
 		RequestTimeout:         time.Second,

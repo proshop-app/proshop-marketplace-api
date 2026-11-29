@@ -5,7 +5,8 @@ import (
 	"testing"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	app "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
@@ -37,7 +38,7 @@ func TestSponsoredPrepareQueryAndPrices(t *testing.T) {
 		Location:    time.UTC,
 		SearchDepth: 100,
 		Random:      fake.Random{},
-		Catalog:     appcatalog.NewQueries(e.store, e.index, nil, nil, nil, fake.NewClock(time.Time{})),
+		Catalog:     catalogfixture.NewCatalogQueries(e.store, e.index, nil, nil, nil, fake.NewClock(time.Time{})),
 	})
 	if _, err := service.Sponsored(ctx, ports.OfferQuery{Text: "Товар", TrackQuery: true}); err != nil {
 		t.Fatal(err)

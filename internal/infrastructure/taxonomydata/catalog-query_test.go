@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
@@ -20,7 +21,7 @@ func TestBundledCatalogFacetLayout(t *testing.T) {
 	d := release.Definition()
 	store := fake.NewStore()
 	store.SeedTaxonomy(d)
-	queries := appcatalog.NewQueries(store, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(store, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
 	for id, want := range map[string][]string{
 		"":            {"brand"},
 		"electronics": {"brand", "color"},

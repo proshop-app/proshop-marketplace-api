@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -12,7 +14,7 @@ import (
 
 func TestSearchPreservesExact(t *testing.T) {
 	index := &fake.PromotionIndex{}
-	queries := appcatalog.NewQueries(
+	queries := catalogfixture.NewCatalogQueries(
 		fake.NewStore(),
 		index,
 		fake.NewPlatform(),

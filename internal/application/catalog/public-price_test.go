@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	app "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
@@ -54,7 +55,7 @@ func TestSearchPriceDoesNotEnumerateTenants(t *testing.T) {
 				t.Fatal(err)
 			}
 			uow := &publicPriceStore{UnitOfWork: store}
-			queries := app.NewQueries(uow, index, nil, nil, nil, nil)
+			queries := catalogfixture.NewCatalogQueries(uow, index, nil, nil, nil, nil)
 			result, err := queries.Search(context.Background(), ports.OfferQuery{})
 			if err != nil || uow.calls != 1 || result.Total != 1 || result.Items[0].Offer.Price != 0 {
 				t.Fatal(result, err, uow.calls)
@@ -83,7 +84,7 @@ func TestCardAndVariantsUseIndexedPublicPriceWithoutDatabase(t *testing.T) {
 	if err := index.Put(ctx, []ports.OfferDocument{doc}); err != nil {
 		t.Fatal(err)
 	}
-	queries := app.NewQueries(nil, index, nil, nil, nil, nil)
+	queries := catalogfixture.NewCatalogQueries(nil, index, nil, nil, nil, nil)
 	card, err := queries.Offer(ctx, ids.OfferID{Tenant: "t1", Product: "p1"})
 	if err != nil || card.Offer.Price != 0 || card.Offer.BasePrice != 100 {
 		t.Fatal(card, err)

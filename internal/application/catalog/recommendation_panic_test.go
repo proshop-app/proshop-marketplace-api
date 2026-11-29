@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	app "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
@@ -14,7 +16,7 @@ import (
 func TestPanickingSharedRecommendationLoadClosesFlight(t *testing.T) {
 	features := &fake.CatalogFeatures{RecommendHook: func(context.Context) error { panic("сбой отбора") }}
 	store := fake.NewStore()
-	queries := app.NewQueries(
+	queries := catalogfixture.NewCatalogQueries(
 		store,
 		fake.NewIndex(),
 		fake.NewPlatform(),

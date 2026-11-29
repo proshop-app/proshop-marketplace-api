@@ -61,7 +61,7 @@ func TestReevaluationQueuesStoreCardOnlyWhenVisibilityChanges(t *testing.T) {
 	e.store.SeedParticipant(member)
 	e.project(t, "p1", 1)
 	e.project(t, "p2", 1)
-	index := appcatalog.NewIndexer(e.store, fake.NewIndex(), e.clock, 50, nil, nil, 0)
+	index := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, e.store, fake.NewIndex(), e.clock, 50, nil, nil, 0)
 	request := ports.ClaimRequest{
 		Now:        e.clock.Now(),
 		Limit:      10,

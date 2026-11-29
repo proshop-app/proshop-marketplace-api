@@ -52,7 +52,8 @@ func TestIntakeSQLCounts(t *testing.T) {
 		}
 		t.Logf("SQL %s: %d (+ BEGIN/COMMIT)", name, want)
 	}
-	check("product", 10, func() error {
+	// Приём включает назначение номера и обновление состава магазинов в той же транзакции.
+	check("product", 12, func() error {
 		return projector.ApplyProduct(ctx, appcatalog.ProductEvent{Snapshot: snapshot})
 	})
 	snapshot.Revision++
@@ -60,7 +61,7 @@ func TestIntakeSQLCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check("product/price-only", 6, func() error {
+	check("product/price-only", 8, func() error {
 		return projector.ApplyProduct(ctx, appcatalog.ProductEvent{Snapshot: snapshot})
 	})
 	snapshot.Revision--

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -35,7 +37,7 @@ func TestReleaseSearchLimits(t *testing.T) {
 	}
 	definition := release.Definition()
 	snapshot := releaseSnapshot{definition: definition}
-	queries := appcatalog.NewQueries(snapshot, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(snapshot, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
 	corpus := []offerQuery{}
 	report := []string{"category,kind,legacyFacets,facets"}
 	globalFields := definition.Fields()
@@ -56,35 +58,7 @@ func TestReleaseSearchLimits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		legacyFields := map[string]taxonomy.Attribute{}
-		var collect func(taxonomy.Category)
-		collect = func(category taxonomy.Category) {
-			for _, code := range definition.Schemas[category.Schema].Attributes {
-				legacyFields[code] = globalFields[code]
-			}
-			for _, child := range category.Children {
-				collect(child)
-			}
-		}
-		collect(node)
-		if depth == 0 {
-			legacyFields = globalFields
-		}
-		legacyFacets := 0
-		for _, field := range legacyFields {
-			if field.Facet {
-				legacyFacets++
-			}
-		}
-		kind := "intermediate"
-		switch {
-		case depth == 0:
-			kind = "root"
-		case depth == 1:
-			kind = "direction"
-		case len(node.Children) == 0:
-			kind = "leaf"
-		}
+		legacyFacets, kind := releaseFacetStats(definition, globalFields, node, depth)
 		report = append(report, fmt.Sprintf("%s,%s,%d,%d", node.ID, kind, legacyFacets, len(prepared.FacetFields)))
 		if len(prepared.FacetFields) > appcatalog.MaxAttributeFacets {
 			t.Errorf("%s: exceeded facet budget: %d", node.ID, len(prepared.FacetFields))
@@ -147,4 +121,39 @@ func (s releaseSnapshot) Taxonomy() taxonomy.Repository {
 
 func (s releaseSnapshot) Current(context.Context) (taxonomy.Definition, error) {
 	return s.definition, nil
+}
+
+func releaseFacetStats(
+	definition taxonomy.Definition, globalFields map[string]taxonomy.Attribute, node taxonomy.Category, depth int,
+) (int, string) {
+	legacyFields := map[string]taxonomy.Attribute{}
+	var collect func(taxonomy.Category)
+	collect = func(category taxonomy.Category) {
+		for _, code := range definition.Schemas[category.Schema].Attributes {
+			legacyFields[code] = globalFields[code]
+		}
+		for _, child := range category.Children {
+			collect(child)
+		}
+	}
+	collect(node)
+	if depth == 0 {
+		legacyFields = globalFields
+	}
+	legacyFacets := 0
+	for _, field := range legacyFields {
+		if field.Facet {
+			legacyFacets++
+		}
+	}
+	kind := "intermediate"
+	switch {
+	case depth == 0:
+		kind = "root"
+	case depth == 1:
+		kind = "direction"
+	case len(node.Children) == 0:
+		kind = "leaf"
+	}
+	return legacyFacets, kind
 }

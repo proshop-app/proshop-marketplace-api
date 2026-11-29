@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	app "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -21,7 +23,14 @@ func TestRecommendationRulesAndSingleCandidateQuery(t *testing.T) {
 	seedSeller(store, "t1", participant.TenantActive, true)
 	platform := fake.NewPlatform()
 	features := &fake.CatalogFeatures{}
-	queries := app.NewQueries(store, fake.NewIndex(), platform, features, features, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(
+		store,
+		fake.NewIndex(),
+		platform,
+		features,
+		features,
+		fake.NewClock(time.Time{}),
+	)
 	result, err := queries.Recommend(ctx, app.RecommendationRequest{
 		Context: app.RecommendationContextHome,
 		Region:  "RU-MOW",
@@ -68,7 +77,7 @@ func TestReviewsVisibilityAndPagination(t *testing.T) {
 	index := fake.NewIndex()
 	platform := fake.NewPlatform()
 	platform.Reviews = []ports.Review{{Author: "Имя", Rating: 5, CreatedAt: t0}}
-	q := app.NewQueries(fake.NewStore(), index, platform, nil, nil, fake.NewClock(time.Time{}))
+	q := catalogfixture.NewCatalogQueries(fake.NewStore(), index, platform, nil, nil, fake.NewClock(time.Time{}))
 	id := ids.OfferID{Tenant: "t1", Product: "p1"}
 	if _, err := q.Reviews(ctx, id, 20, 0); !errors.Is(err, catalog.ErrOfferNotFound) {
 		t.Fatal(err)
@@ -109,7 +118,7 @@ func TestRatingSortPlacesUnratedLast(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	query := app.NewQueries(store, index, fake.NewPlatform(), nil, nil, fake.NewClock(time.Time{}))
+	query := catalogfixture.NewCatalogQueries(store, index, fake.NewPlatform(), nil, nil, fake.NewClock(time.Time{}))
 	list, err := query.Search(ctx, ports.OfferQuery{Sort: ports.SortRating})
 	if err != nil || len(list.Items) != 3 {
 		t.Fatal(list, err)
@@ -154,7 +163,14 @@ func TestRecommendationAssemblyAndBuyerPrices(t *testing.T) {
 	seedProduct(store, "t1", "p0")
 	platform := fake.NewPlatform()
 	features := &fake.CatalogFeatures{States: states}
-	q := app.NewQueries(store, fake.NewIndex(), platform, features, features, fake.NewClock(time.Time{}))
+	q := catalogfixture.NewCatalogQueries(
+		store,
+		fake.NewIndex(),
+		platform,
+		features,
+		features,
+		fake.NewClock(time.Time{}),
+	)
 	request := app.RecommendationRequest{
 		Context: app.RecommendationContextOffer,
 		OfferID: ids.OfferID{Tenant: "t1", Product: "p0"},
@@ -196,7 +212,14 @@ func TestPersonalFallbackReturnsPopular(t *testing.T) {
 			Purchased:  []ids.OfferID{{Tenant: "t5", Product: "p1"}},
 		},
 	}
-	q := app.NewQueries(store, fake.NewIndex(), fake.NewPlatform(), features, features, fake.NewClock(time.Time{}))
+	q := catalogfixture.NewCatalogQueries(
+		store,
+		fake.NewIndex(),
+		fake.NewPlatform(),
+		features,
+		features,
+		fake.NewClock(time.Time{}),
+	)
 	result, err := q.Recommend(context.Background(), app.RecommendationRequest{
 		Context: app.RecommendationContextHome,
 		BuyerID: "buyer",
@@ -223,7 +246,7 @@ func TestGuestRecommendationExpiryAndSameTenant(t *testing.T) {
 	seedProduct(store, "t1", "p0")
 	features := &fake.CatalogFeatures{States: states[:1]}
 	clock := fake.NewClock(t0)
-	q := app.NewQueries(store, fake.NewIndex(), fake.NewPlatform(), features, features, clock)
+	q := catalogfixture.NewCatalogQueries(store, fake.NewIndex(), fake.NewPlatform(), features, features, clock)
 	request := app.RecommendationRequest{
 		Context: app.RecommendationContextOffer,
 		OfferID: ids.OfferID{Tenant: "t1", Product: "p0"},
@@ -268,7 +291,14 @@ func TestGuestRecommendationsShareMissAndDoNotCacheErrors(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	q := app.NewQueries(fake.NewStore(), fake.NewIndex(), fake.NewPlatform(), features, features, fake.NewClock(t0))
+	q := catalogfixture.NewCatalogQueries(
+		fake.NewStore(),
+		fake.NewIndex(),
+		fake.NewPlatform(),
+		features,
+		features,
+		fake.NewClock(t0),
+	)
 	request := app.RecommendationRequest{Context: app.RecommendationContextHome}
 	var wg sync.WaitGroup
 	ready := make(chan struct{}, 20)
@@ -323,7 +353,14 @@ func TestViewedRecommendationsForGuestAndBuyer(t *testing.T) {
 			ViewCategories: []string{"c1"},
 			BuyerInterests: ports.BuyerInterestSet{Categories: []string{"c2"}},
 		}
-		q := app.NewQueries(store, fake.NewIndex(), fake.NewPlatform(), features, features, fake.NewClock(t0))
+		q := catalogfixture.NewCatalogQueries(
+			store,
+			fake.NewIndex(),
+			fake.NewPlatform(),
+			features,
+			features,
+			fake.NewClock(t0),
+		)
 		viewed := ids.OfferID{Tenant: "t1", Product: "p1"}
 		result, err := q.Recommend(context.Background(), app.RecommendationRequest{
 			Context: app.RecommendationContextHome,
@@ -357,7 +394,14 @@ func TestGuestRecommendationsCancelSQLWhenLastWaiterLeaves(t *testing.T) {
 			return ctx.Err()
 		},
 	}
-	q := app.NewQueries(fake.NewStore(), fake.NewIndex(), fake.NewPlatform(), features, features, fake.NewClock(t0))
+	q := catalogfixture.NewCatalogQueries(
+		fake.NewStore(),
+		fake.NewIndex(),
+		fake.NewPlatform(),
+		features,
+		features,
+		fake.NewClock(t0),
+	)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
@@ -374,5 +418,32 @@ func TestGuestRecommendationsCancelSQLWhenLastWaiterLeaves(t *testing.T) {
 	case <-stopped:
 	case <-time.After(time.Second):
 		t.Fatal("SQL общей загрузки пережил последнего клиента")
+	}
+}
+
+func TestRecommendationReadsCurrentItemCount(t *testing.T) {
+	store := fake.NewStore()
+	states := recommendationStates(t, store)
+	number := "42"
+	for i := range states {
+		states[i].ItemID = &number
+	}
+	index := fake.NewIndex()
+	index.ItemSellers = map[string]int{number: 2}
+	features := &fake.CatalogFeatures{States: states}
+	clock := fake.NewClock(time.Time{})
+	q := catalogfixture.NewCatalogQueries(store, index, fake.NewPlatform(), features, features, clock)
+	request := app.RecommendationRequest{Context: app.RecommendationContextHome, Limit: 5}
+	for _, expected := range []int{2, 3} {
+		index.ItemSellers[number] = expected
+		page, err := q.Recommend(context.Background(), request)
+		if err != nil || len(page.Items) == 0 {
+			t.Fatal(page, err)
+		}
+		for _, card := range page.Items {
+			if card.Offer.SellersCount == nil || *card.Offer.SellersCount != expected {
+				t.Fatal(card)
+			}
+		}
 	}
 }

@@ -15,7 +15,7 @@ type offerCardsResponse struct {
 	Items []offerDocument `json:"items"`
 }
 
-// GetMany читает данные для блока других продавцов одним запросом к поиску.
+// GetMany читает полные видимые карточки по списку SKU одним запросом к поиску.
 func (x *Index) GetMany(ctx context.Context, offerIDs []ids.OfferID) ([]ports.OfferDocument, error) {
 	if len(offerIDs) == 0 {
 		return nil, nil

@@ -16,6 +16,7 @@ import (
 // OfferState — согласованный снимок всего, из чего собирается предложение:
 // товар, сигналы, участник и запись реестра. Читается одним запросом.
 type OfferState struct {
+	ItemID                 *string
 	StoreSummaryPending    bool
 	ShopHidden             bool
 	ShopVisibilityRevision int64
@@ -28,14 +29,17 @@ type OfferState struct {
 
 // OfferStatus содержит только данные обратной связи; Err относится к одному повреждённому товару.
 type OfferStatus struct {
-	Key         ids.OfferID
-	Revision    int64
-	Deleted     bool
-	Publication taxonomy.Publication
-	Verdict     *moderation.Verdict
-	Decision    *moderation.Decision
-	CaseReasons []moderation.Reason
-	Err         error
+	ItemID         *string
+	ItemLinkSource *string
+	ItemLinkState  string
+	Key            ids.OfferID
+	Revision       int64
+	Deleted        bool
+	Publication    taxonomy.Publication
+	Verdict        *moderation.Verdict
+	Decision       *moderation.Decision
+	CaseReasons    []moderation.Reason
+	Err            error
 }
 
 // OfferKey — позиция для постраничного чтения.
@@ -62,6 +66,8 @@ type OfferStates interface {
 
 // OfferDocument — предложение в индексе поиска. Суммы — в копейках.
 type OfferDocument struct {
+	ItemID               *string
+	SellersCount         *int
 	Tile                 *TileDocument
 	SalesTier            uint8
 	TileKey              string
@@ -69,8 +75,6 @@ type OfferDocument struct {
 	AttributeSearchTerms map[string][]string
 	Rating               *catalog.Rating
 	Variants             *catalog.Variants
-	ModelKey             string
-	ModelKeySource       string
 	VariantKey           string
 	CategoryID           string
 	CategoryPath         []string
@@ -129,6 +133,7 @@ type OfferQueryPreparer interface {
 
 // OfferQuery — поиск по выдаче каталога.
 type OfferQuery struct {
+	ItemID               string
 	FacetTaxonomyVersion int64
 	// Exact запрещает исправления опечаток, раскладки и транслита, сохраняя остальные правила поиска.
 	Exact       bool
@@ -199,6 +204,8 @@ type OfferReader interface {
 // OfferIndex — индекс предложений.
 type OfferIndex interface {
 	OfferReader
+	GetMany(context.Context, []ids.OfferID) ([]OfferDocument, error)
+	ItemCounts(context.Context, []string) (map[string]int, error)
 	SetShopVisibility(context.Context, ShopOfferVisibility) error
 	Group(context.Context, string, string) (OfferGroup, error)
 	// NeedsRebuild сообщает о незавершённой сборке или росте каталога.

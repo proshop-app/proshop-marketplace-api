@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/prometheus/client_golang/prometheus"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
@@ -81,7 +83,7 @@ func newModerationEnv(t *testing.T) moderationEnv {
 		ReferenceImportTimeout: time.Minute,
 		Moderation:             service,
 		Participants:           appparticipant.NewService(store, clock, &fake.IDs{}),
-		Catalog: appcatalog.NewQueries(
+		Catalog: catalogfixture.NewCatalogQueries(
 			store,
 			fake.NewIndex(),
 			fake.NewPlatform(),

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
@@ -65,51 +67,54 @@ func TestCatalogListingContractThroughSearchClient(t *testing.T) {
 		Categories: []taxonomy.Category{{ID: "c1", Schema: "s1"}},
 		Attributes: []taxonomy.Attribute{{Code: "color", Name: "Цвет", Type: "enum", Facet: true}},
 	})
-	handler := catalogHandlers{queries: appcatalog.NewQueries(store, index, nil, nil, nil, nil)}
+	handler := catalogHandlers{queries: catalogfixture.NewCatalogQueries(store, index, nil, nil, nil, nil)}
 	request := func(query string) *httptest.ResponseRecorder {
 		t.Helper()
 		response := httptest.NewRecorder()
 		handler.list(response, httptest.NewRequest(http.MethodGet, "/api/v1/catalog/offers?"+query, nil))
 		return response
 	}
-	readPage := func(response *httptest.ResponseRecorder) offerPageJSON {
-		t.Helper()
-		var page offerPageJSON
-		err := json.Unmarshal(response.Body.Bytes(), &page)
-		if response.Code != http.StatusOK || err != nil || page.Total != 10000 ||
-			page.TotalRelation != "gte" || !page.Limited {
-			t.Fatalf("ответ выдачи: HTTP %d %s (%v)", response.Code, response.Body, err)
-		}
-		return page
-	}
-	assertQuery := func(want searchListingRequest) {
-		t.Helper()
-		select {
-		case got := <-requests:
-			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("запрос движка: %+v, ожидался %+v", got, want)
-			}
-		default:
-			t.Fatal("движок не получил запрос")
-		}
-	}
-	last := readPage(request("offset=2399&limit=20"))
+
+	last := readLimitedListing(t, request("offset=2399&limit=20"))
 	if len(last.Items) != 1 || last.Offset+len(last.Items) != appcatalog.MaxWindow || last.Limit != 1 {
 		t.Fatalf("последняя порция: %+v", last)
 	}
-	assertQuery(searchListingRequest{Offset: 2399, Limit: 1})
+	assertListingRequest(t, requests, searchListingRequest{Offset: 2399, Limit: 1})
 	stop := request("offset=2400")
 	if stop.Code != http.StatusBadRequest || !strings.Contains(stop.Body.String(), "уточните фильтры") ||
 		len(requests) != 0 {
 		t.Fatalf("за пределами окна: HTTP %d %s, запросов к движку %d", stop.Code, stop.Body, len(requests))
 	}
-	facets := readPage(request("category=c1&facetKeys=attr.color&facetKeys=price&priceHistogram=true"))
+	facets := readLimitedListing(t, request("category=c1&facetKeys=attr.color&facetKeys=price&priceHistogram=true"))
 	if len(facets.Items) != 0 || len(facets.Facets) != 2 {
 		t.Fatalf("догрузка фасетов: %+v", facets)
 	}
-	assertQuery(searchListingRequest{
+	assertListingRequest(t, requests, searchListingRequest{
 		FacetKeys:      []string{"attr.color", "price"},
 		PriceHistogram: true,
 		Limit:          20,
 	})
+}
+
+func readLimitedListing(t *testing.T, response *httptest.ResponseRecorder) offerPageJSON {
+	t.Helper()
+	var page offerPageJSON
+	err := json.Unmarshal(response.Body.Bytes(), &page)
+	if response.Code != http.StatusOK || err != nil || page.Total != 10000 ||
+		page.TotalRelation != "gte" || !page.Limited {
+		t.Fatalf("ответ выдачи: HTTP %d %s (%v)", response.Code, response.Body, err)
+	}
+	return page
+}
+
+func assertListingRequest(t *testing.T, requests <-chan searchListingRequest, want searchListingRequest) {
+	t.Helper()
+	select {
+	case got := <-requests:
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("запрос движка: %+v, ожидался %+v", got, want)
+		}
+	default:
+		t.Fatal("движок не получил запрос")
+	}
 }

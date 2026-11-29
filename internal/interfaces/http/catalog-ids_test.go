@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
@@ -85,7 +86,7 @@ func TestOfferIDsResponse(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := catalogHandlers{queries: appcatalog.NewQueries(store, index, platform, nil, nil, nil)}
+	h := catalogHandlers{queries: catalogfixture.NewCatalogQueries(store, index, platform, nil, nil, nil)}
 	for _, buyer := range []ids.UUID{"", "buyer"} {
 		query := "/offers?ids=t1~p2&ids=t1~p1&ids=t1~p2&ids=t1~missing&deliveryCarrier=cdek&deliveryRegion=RU-MOW"
 		r := httptest.NewRequest(http.MethodGet, query, nil)
@@ -120,7 +121,7 @@ func TestOfferIDsResponse(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"items":[]`) {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	index.BeforeGet = func(context.Context, string) error {
+	index.BeforeGetMany = func(context.Context, []ids.OfferID) error {
 		return errors.New("индекс недоступен")
 	}
 	w = httptest.NewRecorder()

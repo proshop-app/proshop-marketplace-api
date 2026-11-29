@@ -1564,7 +1564,7 @@ paths:
       tags:
       - operator
       operationId: updateParticipantDelivery
-      security: &id001
+      security: &id0012
       - operatorToken: []
       - operatorSession: []
       responses:
@@ -1615,7 +1615,7 @@ paths:
       tags: [operator]
       operationId: outboxFailures
       summary: Карантин outbox без исходного payload и текста внутренних ошибок
-      security: *id001
+      security: *id0012
       parameters:
       - name: after
         in: query
@@ -1659,7 +1659,7 @@ paths:
       operationId: retryOutboxKind
       summary: Вернуть страницу карантина одного вида в очередь
       description: Повторять с after из ответа до пустого ids. Исходный payload сохраняется.
-      security: *id001
+      security: *id0012
       requestBody:
         required: true
         content:
@@ -1695,7 +1695,7 @@ paths:
       tags: [operator]
       operationId: retryOutboxTask
       summary: Вернуть одну задачу из карантина в очередь
-      security: *id001
+      security: *id0012
       parameters:
       - name: taskId
         in: path
@@ -1722,7 +1722,7 @@ paths:
       tags:
       - operator
       operationId: parkedEvents
-      security: *id001
+      security: *id0012
       responses:
         '200':
           description: Успешно
@@ -1789,7 +1789,7 @@ paths:
       tags:
       - operator
       operationId: retryParkedEvent
-      security: *id001
+      security: *id0012
       responses:
         '200':
           description: Успешно
@@ -1855,7 +1855,7 @@ paths:
       tags:
       - operator
       operationId: resolveParkedEvent
-      security: *id001
+      security: *id0012
       responses:
         '200':
           description: Успешно
@@ -2641,7 +2641,7 @@ paths:
       description: >-
         Публичная цена читается из индекса. HTTP 200 для существующего видимого предложения;
         оформление проверяет цену и наличие заново.
-        sellersCount рассчитывается по ключу модели тем же способом, что в выдаче.
+        Движок читает sellersCount из документа товара площадки по номеру, как в выдаче.
       operationId: getOffer
       parameters:
         - { $ref: "#/components/parameters/MoneyUnit" }
@@ -5584,6 +5584,490 @@ paths:
           $ref: '#/components/responses/CheckoutReadError'
         '503':
           $ref: '#/components/responses/Error'
+  /api/v1/operator/catalog/items:
+    get:
+      tags:
+      - operator
+      - catalog
+      operationId: listOperatorCatalogItems
+      summary: Список товаров площадки
+      security:
+      - operatorSession: []
+      - operatorToken: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 512
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      - name: categoryId
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      - name: state
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - active
+          - merged
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                - nextCursor
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CatalogItemSummary'
+                    maxItems: 100
+                  nextCursor:
+                    anyOf:
+                    - type: string
+                      maxLength: 512
+                    - type: 'null'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /api/v1/operator/catalog/items/{itemId}:
+    get:
+      tags:
+      - operator
+      - catalog
+      operationId: getOperatorCatalogItem
+      summary: Карточка товара площадки
+      security:
+      - operatorSession: []
+      - operatorToken: []
+      parameters:
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CatalogItemId'
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogItemDetail'
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Версия ресурса в двойных кавычках
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    patch:
+      tags:
+      - operator
+      - catalog
+      operationId: editOperatorCatalogItem
+      summary: Изменить снимок товара
+      security:
+      - operatorSession: []
+      - operatorToken: []
+      parameters:
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CatalogItemId'
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^"[1-9][0-9]{0,18}"$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogItemPatch'
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogItemDetail'
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Версия ресурса в двойных кавычках
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /api/v1/operator/catalog/items/{itemId}/offers:
+    get:
+      tags:
+      - operator
+      - catalog
+      operationId: listOperatorCatalogItemOffers
+      summary: Предложения товара
+      security:
+      - operatorSession: []
+      - operatorToken: []
+      parameters:
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CatalogItemId'
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 512
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                - nextCursor
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CatalogItemOffer'
+                    maxItems: 100
+                  nextCursor:
+                    anyOf:
+                    - type: string
+                      maxLength: 512
+                    - type: 'null'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /api/v1/operator/catalog/items/{itemId}/merge:
+    post:
+      tags:
+      - operator
+      - catalog
+      operationId: mergeOperatorCatalogItems
+      summary: Объединить товары площадки
+      security:
+      - operatorSession: []
+      - operatorToken: []
+      parameters:
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CatalogItemId'
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^"[1-9][0-9]{0,18}"$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogItemMergeInput'
+      responses:
+        '202':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogItemMergeAccepted'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /api/v1/operator/catalog/item-merge-jobs/{jobId}:
+    get:
+      tags:
+      - operator
+      - catalog
+      operationId: getCatalogItemMergeJob
+      summary: Состояние объединения
+      security:
+      - operatorSession: []
+      - operatorToken: []
+      parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CatalogItemId'
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogItemMergeJob'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /api/v1/operator/catalog/items/{itemId}/offers/{tenantId}/{productId}:
+    delete:
+      tags:
+      - operator
+      - catalog
+      operationId: detachCatalogItemOffer
+      summary: Отвязать предложение
+      security:
+      - operatorSession: []
+      - operatorToken: []
+      parameters:
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CatalogItemId'
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^"[1-9][0-9]{0,18}"$
+      responses:
+        '204':
+          description: Успешный ответ
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /api/v1/operator/catalog/item-conflicts:
+    get:
+      tags:
+      - operator
+      - catalog
+      operationId: listCatalogItemConflicts
+      summary: Очередь противоречий
+      security:
+      - operatorSession: []
+      - operatorToken: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 512
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - open
+          - resolved
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                - nextCursor
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CatalogItemConflict'
+                    maxItems: 100
+                  nextCursor:
+                    anyOf:
+                    - type: string
+                      maxLength: 512
+                    - type: 'null'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /api/v1/operator/catalog/item-conflicts/{id}/resolve:
+    post:
+      tags:
+      - operator
+      - catalog
+      operationId: resolveCatalogItemConflict
+      summary: Разрешить противоречие
+      security:
+      - operatorSession: []
+      - operatorToken: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CatalogItemId'
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^"[1-9][0-9]{0,18}"$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogItemResolveInput'
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogItemConflict'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     serverApiToken:
@@ -5725,6 +6209,434 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Participant" }
   schemas:
+    CatalogItemConflict:
+      type: object
+      required:
+      - id
+      - tenantId
+      - productId
+      - productRevision
+      - requestedItemId
+      - candidateItemIds
+      - version
+      - reason
+      - status
+      - createdAt
+      - updatedAt
+      - resolvedAt
+      - resolvedBy
+      - resolution
+      - evidence
+      properties:
+        id:
+          $ref: '#/components/schemas/CatalogItemId'
+        tenantId:
+          type: string
+        productId:
+          type: string
+        productRevision:
+          $ref: '#/components/schemas/CatalogItemId'
+        requestedItemId:
+          anyOf:
+          - $ref: '#/components/schemas/CatalogItemId'
+          - type: 'null'
+        candidateItemIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogItemId'
+          maxItems: 10
+        version:
+          $ref: '#/components/schemas/CatalogItemId'
+        reason:
+          type: string
+          enum:
+          - unknown_item
+          - identity_mismatch
+        status:
+          type: string
+          enum:
+          - open
+          - resolved
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        resolvedBy:
+          anyOf:
+          - type: string
+          - type: 'null'
+        resolution:
+          anyOf:
+          - type: object
+            required:
+            - action
+            - itemId
+            properties:
+              action:
+                type: string
+                enum:
+                - attach
+                - detach
+                - changed_request
+                - deleted
+                - matched
+              itemId:
+                anyOf:
+                - $ref: '#/components/schemas/CatalogItemId'
+                - type: 'null'
+          - type: 'null'
+        evidence:
+          type: object
+          required:
+          - categoryId
+          - brand
+          - model
+          - manufacturerArticle
+          - barcodes
+          - axes
+          properties:
+            categoryId:
+              anyOf:
+              - type: string
+              - type: 'null'
+            brand:
+              anyOf:
+              - $ref: '#/components/schemas/CatalogItemBrand'
+              - type: 'null'
+            model:
+              anyOf:
+              - type: string
+                minLength: 1
+                maxLength: 120
+              - type: 'null'
+            manufacturerArticle:
+              anyOf:
+              - type: string
+                minLength: 1
+                maxLength: 120
+              - type: 'null'
+            barcodes:
+              type: array
+              items:
+                type: string
+                pattern: ^[0-9]{14}$
+              maxItems: 16
+              uniqueItems: true
+            axes:
+              type: object
+    CatalogItemBrand:
+      type: object
+      required:
+      - id
+      - name
+      properties:
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+        name:
+          type: string
+          maxLength: 120
+    CatalogItemId:
+      type: string
+      pattern: ^[1-9][0-9]{0,18}$
+      description: Десятичная строка от 1 до 9223372036854775807
+    CatalogItemResolveInput:
+      oneOf:
+      - type: object
+        required:
+        - action
+        - itemId
+        properties:
+          action:
+            type: string
+            const: attach
+          itemId:
+            $ref: '#/components/schemas/CatalogItemId'
+        additionalProperties: false
+      - type: object
+        required:
+        - action
+        properties:
+          action:
+            type: string
+            const: detach
+        additionalProperties: false
+    CatalogItemMergeJob:
+      allOf:
+      - $ref: '#/components/schemas/CatalogItemMergeAccepted'
+      - type: object
+        required:
+        - errorCode
+        properties:
+          errorCode:
+            type:
+            - string
+            - 'null'
+    CatalogItemMergeAccepted:
+      type: object
+      required:
+      - jobId
+      - sourceItemId
+      - targetItemId
+      - status
+      - moved
+      properties:
+        jobId:
+          $ref: '#/components/schemas/CatalogItemId'
+        sourceItemId:
+          $ref: '#/components/schemas/CatalogItemId'
+        targetItemId:
+          $ref: '#/components/schemas/CatalogItemId'
+        status:
+          type: string
+          enum:
+          - queued
+          - running
+          - done
+          - failed
+        moved:
+          type: integer
+          minimum: 0
+    CatalogItemMergeInput:
+      type: object
+      required:
+      - targetItemId
+      - targetVersion
+      properties:
+        targetItemId:
+          $ref: '#/components/schemas/CatalogItemId'
+        targetVersion:
+          $ref: '#/components/schemas/CatalogItemId'
+      additionalProperties: false
+    CatalogItemOffer:
+      type: object
+      required:
+      - tenantId
+      - shopName
+      - productId
+      - offerId
+      - name
+      - visible
+      - source
+      - version
+      properties:
+        tenantId:
+          type: string
+        shopName:
+          type: string
+        productId:
+          type: string
+        offerId:
+          type: string
+        name:
+          type: string
+        visible:
+          type: boolean
+        source:
+          $ref: '#/components/schemas/CatalogItemLinkSource'
+        version:
+          $ref: '#/components/schemas/CatalogItemId'
+    CatalogItemLinkSource:
+      type: string
+      enum:
+      - shop_selection
+      - exact_match
+      - operator
+      - created
+    CatalogItemDetail:
+      type: object
+      required:
+      - itemId
+      - name
+      - brand
+      - model
+      - manufacturerArticle
+      - categoryId
+      - imageUrl
+      - sellersCount
+      - barcodes
+      - attributes
+      - state
+      - mergedIntoItemId
+      - version
+      - createdAt
+      - updatedAt
+      - mergeJobId
+      - description
+      - images
+      properties:
+        itemId:
+          $ref: '#/components/schemas/CatalogItemId'
+        name:
+          type: string
+          maxLength: 256
+        brand:
+          anyOf:
+          - $ref: '#/components/schemas/CatalogItemBrand'
+          - type: 'null'
+        model:
+          anyOf:
+          - type: string
+            minLength: 1
+            maxLength: 120
+          - type: 'null'
+        manufacturerArticle:
+          anyOf:
+          - type: string
+            minLength: 1
+            maxLength: 120
+          - type: 'null'
+        categoryId:
+          type: string
+        imageUrl:
+          anyOf:
+          - type: string
+            format: uri
+            maxLength: 2048
+          - type: 'null'
+        sellersCount:
+          type: integer
+          minimum: 0
+        barcodes:
+          type: array
+          items:
+            type: string
+            pattern: ^[0-9]{14}$
+          maxItems: 16
+          uniqueItems: true
+        attributes:
+          type: object
+          maxProperties: 64
+          additionalProperties:
+            type:
+            - string
+            - integer
+            - number
+            - boolean
+            - array
+        state:
+          type: string
+          enum:
+          - active
+          - merged
+        mergedIntoItemId:
+          anyOf:
+          - $ref: '#/components/schemas/CatalogItemId'
+          - type: 'null'
+        version:
+          $ref: '#/components/schemas/CatalogItemId'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        mergeJobId:
+          anyOf:
+          - $ref: '#/components/schemas/CatalogItemId'
+          - type: 'null'
+        description:
+          type: string
+          nullable: true
+        images:
+          type: array
+          items:
+            type: string
+            format: uri
+    CatalogItemPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+        model:
+          anyOf:
+          - type: string
+            minLength: 1
+            maxLength: 120
+          - type: 'null'
+        manufacturerArticle:
+          anyOf:
+          - type: string
+            minLength: 1
+            maxLength: 120
+          - type: 'null'
+        description:
+          type: [string, "null"]
+        images:
+          type: array
+          items:
+            type: string
+            format: uri
+      additionalProperties: false
+      minProperties: 1
+    CatalogItemSummary:
+      type: object
+      required:
+      - itemId
+      - name
+      - brand
+      - model
+      - manufacturerArticle
+      - categoryId
+      - imageUrl
+      - sellersCount
+      - state
+      - mergedIntoItemId
+      - version
+      properties:
+        itemId:
+          $ref: '#/components/schemas/CatalogItemId'
+        name:
+          type: string
+          maxLength: 256
+        brand:
+          anyOf:
+          - $ref: '#/components/schemas/CatalogItemBrand'
+          - type: 'null'
+        model:
+          anyOf:
+          - type: string
+            minLength: 1
+            maxLength: 120
+          - type: 'null'
+        manufacturerArticle:
+          anyOf:
+          - type: string
+            minLength: 1
+            maxLength: 120
+          - type: 'null'
+        categoryId:
+          type: string
+        imageUrl:
+          anyOf:
+          - type: string
+            format: uri
+            maxLength: 2048
+          - type: 'null'
+        sellersCount:
+          type: integer
+          minimum: 0
+        state:
+          type: string
+          enum:
+          - active
+          - merged
+        mergedIntoItemId:
+          anyOf:
+          - $ref: '#/components/schemas/CatalogItemId'
+          - type: 'null'
+        version:
+          $ref: '#/components/schemas/CatalogItemId'
     SearchSynonymBlockedTerms:
       type: array
       maxItems: 512
@@ -6174,7 +7086,7 @@ components:
         at: { type: string, format: date-time }
     MarketplaceOfferStatus:
       type: object
-      required: [schemaVersion, tenantId, productId, revision, status, visible, reasons, decision, at]
+      required: [schemaVersion, tenantId, productId, revision, status, visible, reasons, decision, at, itemId, itemLinkSource, itemLinkState]
       properties:
         schemaVersion: { type: integer, const: 1 }
         tenantId: { type: string }
@@ -6184,6 +7096,9 @@ components:
         visible:
           type: boolean
           description: Допуск карточки, без состояния участника, как в событии статуса.
+        itemId: { type: [string, "null"], description: Фактический номер товара площадки. }
+        itemLinkSource: { type: [string, "null"], enum: [created, shop_selection, exact_match, operator, null] }
+        itemLinkState: { type: string, enum: [none, linked, blocked, conflict] }
         reasons:
           type: array
           items:
@@ -7034,9 +7949,9 @@ components:
                   - key
                   - message
                   properties:
-                    key: &id001
+                    key: &id0013
                       type: string
-                    message: *id001
+                    message: *id0013
     ModerationCase:
       type: object
       required:
@@ -7085,13 +8000,13 @@ components:
         id:
           type: string
           format: uuid
-        offerId: &id001
+        offerId: &id0014
           type: string
         tenantId:
           type: string
         productId:
           type: string
-        revision: &id002
+        revision: &id0022
           type: integer
           format: int64
         source:
@@ -7106,7 +8021,7 @@ components:
           - allowed
           - rejected
           - superseded
-        reasons: &id003
+        reasons: &id0032
           type: array
           items:
             type: object
@@ -7317,14 +8232,14 @@ components:
       - revision
       - at
       properties:
-        operator: &id004
+        operator: &id0042
           type: object
           required:
           - id
           - name
           properties:
-            id: *id001
-            name: *id001
+            id: *id0014
+            name: *id0014
         action:
           type: string
           enum:
@@ -7334,8 +8249,8 @@ components:
           anyOf:
           - $ref: '#/components/schemas/ModerationReason'
           - type: 'null'
-        note: *id001
-        revision: *id002
+        note: *id0014
+        revision: *id0022
         at:
           type: string
           format: date-time
@@ -7347,9 +8262,9 @@ components:
       - operator
       - createdAt
       properties:
-        key: *id001
-        text: *id001
-        operator: *id004
+        key: *id0014
+        text: *id0014
+        operator: *id0042
         createdAt:
           type: string
           format: date-time
@@ -7453,8 +8368,8 @@ components:
           - code
           - message
           properties:
-            code: *id001
-            message: *id001
+            code: *id0014
+            message: *id0014
         case:
           $ref: '#/components/schemas/ModerationCase'
     Operator:
@@ -7932,6 +8847,11 @@ components:
       type: object
       required: [categoryId, attributes, published]
       properties:
+        itemId:
+          type: string
+          nullable: true
+          pattern: '^[1-9][0-9]{0,18}$'
+          description: Номер товара площадки.
         categoryId: { type: string }
         attributes: { $ref: "#/components/schemas/CanonicalAttributes" }
         published: { type: boolean }

@@ -137,7 +137,7 @@ func (q *Queries) Recommend(ctx context.Context, request RecommendationRequest) 
 		}
 		appendRecommendations(&result, states, "")
 	}
-	return result, nil
+	return result, q.fillRecommendationCounts(ctx, result.Items)
 }
 
 func appendRecommendations(

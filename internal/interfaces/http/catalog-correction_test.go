@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
@@ -36,7 +37,7 @@ func TestCatalogCorrectionHTTP(t *testing.T) {
 					Kind:  kind,
 				}
 			}
-			handler := catalogHandlers{queries: appcatalog.NewQueries(
+			handler := catalogHandlers{queries: catalogfixture.NewCatalogQueries(
 				store,
 				index,
 				fake.NewPlatform(),

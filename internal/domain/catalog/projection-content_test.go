@@ -17,8 +17,6 @@ func TestIdenticalProjectionContentIgnoresDeliveryAndDerivedSearchFields(t *test
 	current.ProjectedAt = current.ProjectedAt.Add(time.Hour)
 	current.Version++
 	current.UpdatedAt = current.UpdatedAt.Add(time.Hour)
-	current.Card.ModelKey = ""
-	current.Card.ModelKeySource = ""
 	current.Card.VariantKey = "different"
 	current.Card.Publication.Schema = "different"
 	current.Card.Publication.Version++
@@ -26,7 +24,7 @@ func TestIdenticalProjectionContentIgnoresDeliveryAndDerivedSearchFields(t *test
 	if !catalog.IdenticalProjectionContent(previous, current) {
 		t.Fatal("служебные поля повторной доставки изменили содержимое")
 	}
-	if previous.Card.Publication.Version != 3 || previous.Card.ModelKey != "derived-key" ||
+	if previous.Card.Publication.Version != 3 ||
 		previous.Card.Publication.AttributeSearchTerms["a1"][0] != "выражение" {
 		t.Fatal("сравнение изменило исходное состояние")
 	}
@@ -190,19 +188,15 @@ func reviewedProjectionContent(t *testing.T) catalog.ProductState {
 	marketplacePrice := json.Number("1.00")
 	product, err := catalog.NewProduct(
 		catalog.Snapshot{
-
 			TenantID:      "t1",
 			ProductID:     "p1",
 			Revision:      16,
 			SalesCount:    3,
 			AverageRating: 3.5,
 			RatingsCount:  2,
-
-			Available: 4,
-			At:        now,
+			Available:     4,
+			At:            now,
 			Card: catalog.Card{
-				ModelKey:       "derived-key",
-				ModelKeySource: "derived-source",
 				Variants: &catalog.Variants{
 					GroupID: "group-1",
 					Axes: []catalog.VariantAxis{

@@ -201,7 +201,16 @@ func newSearchOutageReplica(
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	indexer := appcatalog.NewIndexer(postgres.NewUnitOfWork(pool), index, clock, 100, nil, nil, time.Hour)
+	indexer := appcatalog.NewIndexer(
+		fake.EmptyItemCatalog{},
+		postgres.NewUnitOfWork(pool),
+		index,
+		clock,
+		100,
+		nil,
+		nil,
+		time.Hour,
+	)
 	dispatcher := messaging.NewDispatcher(
 		postgres.NewTaskQueue(postgres.Single(pool)),
 		clock,

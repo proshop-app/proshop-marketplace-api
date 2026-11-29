@@ -12,7 +12,6 @@ func catalogRoutes(deps Deps) []route {
 	catalog := &catalogHandlers{
 		queries:            deps.Catalog,
 		alternativeQueries: deps.Alternatives,
-		sellers:            deps.SellersCounts,
 		search:             search,
 	}
 

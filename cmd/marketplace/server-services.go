@@ -8,6 +8,7 @@ import (
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	appcart "github.com/proshop-app/proshop-marketplace/internal/application/cart"
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/application/catalogitem"
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	appdelivery "github.com/proshop-app/proshop-marketplace/internal/application/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
@@ -130,19 +131,21 @@ func (s *server) buildCatalogServices(deps serviceDependencies, app *services) e
 	})
 	synonyms := s.searchSynonyms(uow, now, writer)
 	resolver := referencecatalog.New(references)
-	models := appcatalog.NewModelKeys(
-		resolver,
-		resolver,
-		telemetry.NewModelKeys(s.metrics),
-		cfg.ModelKeys,
+	variants := appcatalog.NewVariantKeys(resolver, resolver)
+	operatorItems := postgres.NewOperatorItems(s.store.pools.Class(ports.DatabaseBackground))
+	app.itemOperator = catalogitem.NewOperator(operatorItems, operatorItems, s.logger)
+	app.itemProjection = appcatalog.NewItemProjection(
+		postgres.NewItemProjection(s.store.pools.Class(ports.DatabaseBackground)),
+		s.store.index,
 	)
 	indexer := appcatalog.NewIndexer(
+		app.itemProjection,
 		uow,
 		s.store.index,
 		now,
 		indexBatch,
 		postgres.NewIndexRebuildLock(s.store.sessions),
-		models,
+		variants,
 		cfg.Settings.StoreCardRefreshDelay,
 	)
 	app.settings = settings
@@ -281,7 +284,7 @@ func (s *server) buildCatalogQueries(deps serviceDependencies, app *services) {
 	readPool := s.store.pools.Class(ports.DatabaseRead)
 	features := postgres.NewCatalogFeatures(readPool)
 	queries := appcatalog.NewQueries(uow, s.store.index, resyncing, features, features, now)
-	app.alternatives = appcatalog.NewAlternativeQueries(s.store.index, postgres.NewOfferAlternatives(readPool))
+	app.alternatives = appcatalog.NewAlternativeQueries(s.store.index)
 	promotions := apppromotion.NewService(uow, now, identities, s.store.index, apppromotion.Config{
 		Catalog:         queries,
 		Limiter:         redis.NewLimiter(s.cache, keyPrefix),

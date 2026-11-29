@@ -13,9 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/prometheus/client_golang/prometheus"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
@@ -61,7 +62,7 @@ func facetSelectionHandler(t *testing.T) catalogHandlers {
 		t.Fatal(err)
 	}
 	return catalogHandlers{
-		queries: appcatalog.NewQueries(store, index, nil, nil, nil, fake.NewClock(time.Time{})),
+		queries: catalogfixture.NewCatalogQueries(store, index, nil, nil, nil, fake.NewClock(time.Time{})),
 	}
 }
 
@@ -286,7 +287,7 @@ func TestCatalogFacetResponseBytesAfterRublesMigration(t *testing.T) {
 	}
 }
 
-func TestCatalogPanelOrderHTTP(t *testing.T) {
+func catalogPanelFixture(t *testing.T) (catalogHandlers, *facetCountingIndex) {
 	ctx := context.Background()
 	store, index := fake.NewStore(), fake.NewIndex()
 	store.SeedTaxonomy(taxonomy.Definition{
@@ -339,8 +340,12 @@ func TestCatalogPanelOrderHTTP(t *testing.T) {
 	}
 	search := &facetCountingIndex{OfferIndex: index}
 	handler := catalogHandlers{
-		queries: appcatalog.NewQueries(store, search, nil, nil, nil, fake.NewClock(time.Time{})),
+		queries: catalogfixture.NewCatalogQueries(store, search, nil, nil, nil, fake.NewClock(time.Time{})),
 	}
+	return handler, search
+}
+
+func TestCatalogPanelOrderHTTP(t *testing.T) {
 	for _, tc := range []struct {
 		query   string
 		codes   []string
@@ -361,7 +366,7 @@ func TestCatalogPanelOrderHTTP(t *testing.T) {
 		},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			search.queries = nil
+			handler, search := catalogPanelFixture(t)
 			response := httptest.NewRecorder()
 			handler.list(response, httptest.NewRequest(http.MethodGet, "/offers?"+tc.query, nil))
 			var page offerPageJSON

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
@@ -63,8 +65,36 @@ type response struct {
 
 var w3ServerDelivery = participant.DeliverySettings{Regions: []string{"RU-MOW"}, Carriers: []string{"cdek", "yandex"}}
 
-func newEnv(t *testing.T, options ...func(*transport.Deps)) *env {
-	t.Helper()
+var testBuyerAuth = appbuyer.AuthConfig{
+	ChallengeTTL:  5 * time.Minute,
+	CheckInterval: time.Second,
+	SessionTTL:    time.Hour,
+	PhoneLimit: appbuyer.Limit{
+		Count:  10,
+		Window: time.Minute,
+	},
+	IPLimit: appbuyer.Limit{Count: 10, Window: time.Minute},
+}
+
+var testCheckout = appcheckout.Config{
+	QuoteTTL:      30 * time.Minute,
+	QuoteTimeout:  time.Second,
+	ReturnBaseURL: "https://market.example",
+	PaymentStub:   true,
+}
+
+var testOperator = appoperator.Config{
+	Principal: operator.Principal{
+		ID:    "op1",
+		Name:  "Оператор",
+		Email: "op@example.test",
+		Role:  operator.Role,
+	},
+	PasswordHash: "fake:password",
+	SessionTTL:   time.Hour,
+}
+
+func newCatalogEnv() *env {
 	e := &env{
 		citySource: &fake.Cities{},
 		limiter:    fake.NewLimiter(),
@@ -81,6 +111,12 @@ func newEnv(t *testing.T, options ...func(*transport.Deps)) *env {
 		Version:    1,
 		Categories: []taxonomy.Category{{Schema: "s1", ID: "c1", Name: "Категория", Slug: "c1"}},
 	})
+	return e
+}
+
+func newEnv(t *testing.T, options ...func(*transport.Deps)) *env {
+	t.Helper()
+	e := newCatalogEnv()
 	registry := prometheus.NewRegistry()
 	identities := &fake.IDs{}
 	e.ids = &fake.IDs{}
@@ -95,7 +131,7 @@ func newEnv(t *testing.T, options ...func(*transport.Deps)) *env {
 		Cities:                 appbuyer.NewCities(e.citySource, e.citySource, e.limiter),
 		Features:               appbuyer.NewFeatures(e.store, e.citySource, e.pickups),
 		Taxonomy:               apptaxonomy.NewService(e.store, e.clock, nil),
-		Catalog: appcatalog.NewQueries(
+		Catalog: catalogfixture.NewCatalogQueries(
 			e.store,
 			e.index,
 			e.platform,
@@ -111,16 +147,7 @@ func newEnv(t *testing.T, options ...func(*transport.Deps)) *env {
 			fake.NewLimiter(),
 			identities,
 			e.clock,
-			appbuyer.AuthConfig{
-				ChallengeTTL:  5 * time.Minute,
-				CheckInterval: time.Second,
-				SessionTTL:    time.Hour,
-				PhoneLimit: appbuyer.Limit{
-					Count:  10,
-					Window: time.Minute,
-				},
-				IPLimit: appbuyer.Limit{Count: 10, Window: time.Minute},
-			},
+			testBuyerAuth,
 		),
 		Carts:     appcart.NewService(e.store, e.platform, identities, e.clock, time.Hour, "test-cart-key"),
 		Directory: directory,
@@ -131,12 +158,7 @@ func newEnv(t *testing.T, options ...func(*transport.Deps)) *env {
 			appcart.NewService(e.store, e.platform, identities, e.clock, time.Hour, "test-cart-key"),
 			identities,
 			e.clock,
-			appcheckout.Config{
-				QuoteTTL:      30 * time.Minute,
-				QuoteTimeout:  time.Second,
-				ReturnBaseURL: "https://market.example",
-				PaymentStub:   true,
-			},
+			testCheckout,
 		),
 		OperatorToken:  token,
 		OperatorOrigin: "https://admin.example",
@@ -146,16 +168,7 @@ func newEnv(t *testing.T, options ...func(*transport.Deps)) *env {
 			fake.Passwords{},
 			identities,
 			e.clock,
-			appoperator.Config{
-				Principal: operator.Principal{
-					ID:    "op1",
-					Name:  "Оператор",
-					Email: "op@example.test",
-					Role:  operator.Role,
-				},
-				PasswordHash: "fake:password",
-				SessionTTL:   time.Hour,
-			},
+			testOperator,
 		),
 		Events: messaging.NewEvents(e.store, e.clock, &fake.Replay{}),
 		Checks: []transport.Check{
@@ -198,7 +211,6 @@ func (e *env) seedOffer(t *testing.T, tenant ids.TenantID, product ids.ProductID
 		Revision:  1,
 		At:        t0,
 		Available: 2,
-
 		Card: catalog.Card{
 			Marketplace: &taxonomy.Card{CategoryID: "c1", Published: true},
 			Publication: taxonomy.Publication{
@@ -232,7 +244,16 @@ func (e *env) seedOffer(t *testing.T, tenant ids.TenantID, product ids.ProductID
 		Version:   1,
 	})
 
-	indexer := appcatalog.NewIndexer(e.store, e.index, e.clock, 100, &fake.IndexRebuildLock{}, nil, 30*time.Second)
+	indexer := appcatalog.NewIndexer(
+		fake.EmptyItemCatalog{},
+		e.store,
+		e.index,
+		e.clock,
+		100,
+		&fake.IndexRebuildLock{},
+		nil,
+		30*time.Second,
+	)
 	err = indexer.SyncTenant(context.Background(), tenant)
 	if err != nil {
 		t.Fatal(err)
@@ -378,13 +399,12 @@ func TestCatalog(t *testing.T) {
 	e := newEnv(t)
 	e.seedTenant("t1", "shop-one")
 	e.store.SeedParticipant(participant.State{
-		TenantID: "t1",
-		Slug:     "shop-one",
-		Name:     "Магазин",
-		Stage:    participant.StageConnected,
-		Enabled:  true,
-		Delivery: w3ServerDelivery,
-
+		TenantID:  "t1",
+		Slug:      "shop-one",
+		Name:      "Магазин",
+		Stage:     participant.StageConnected,
+		Enabled:   true,
+		Delivery:  w3ServerDelivery,
 		Version:   1,
 		CreatedAt: t0,
 		UpdatedAt: t0,

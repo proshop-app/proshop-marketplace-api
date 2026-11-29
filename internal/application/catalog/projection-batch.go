@@ -17,6 +17,7 @@ import (
 // товаров и вердиктов (projection-batch-writes.go) и задачи outbox (projection-batch-outbox.go)
 // пишутся в конце одним оператором на таблицу. Чего снимку не нужно, то не читается вовсе.
 type projectionBatch struct {
+	items []catalog.ItemInput
 	ports.Tx
 	keys         []ids.OfferID
 	tenants      []ids.TenantID
@@ -134,6 +135,9 @@ func (b *projectionBatch) Outbox() ports.Outbox { return b.outbox }
 // flush пишет отложенные товары и вердикты и задачи outbox пачки — по оператору на таблицу.
 func (b *projectionBatch) flush(ctx context.Context) error {
 	if err := b.writes.flush(ctx); err != nil {
+		return err
+	}
+	if err := assignItems(ctx, b.CatalogItemLinks(), b.items); err != nil {
 		return err
 	}
 	if len(b.outbox.tasks) == 0 {

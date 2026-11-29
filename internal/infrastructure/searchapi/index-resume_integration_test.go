@@ -4,12 +4,10 @@ package searchapi_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,14 +20,10 @@ import (
 	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	apptaxonomy "github.com/proshop-app/proshop-marketplace/internal/application/taxonomy"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
-	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
 type indexRecoveryProbe struct {
@@ -117,7 +111,7 @@ func TestIndexActivationLeavesCatalogWritesAvailable(t *testing.T) {
 		replyErr: lostReply,
 	}
 	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
-	indexer := appcatalog.NewIndexer(uow, index, clock, 100, lock, nil, time.Minute)
+	indexer := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, uow, index, clock, 100, lock, nil, time.Minute)
 	finished := make(chan struct{})
 	var rebuildErr error
 	go func() {
@@ -244,7 +238,16 @@ func TestIndexRecoveryWithSearch(t *testing.T) {
 		},
 	}
 	makeIndexer := func() *appcatalog.Indexer {
-		indexer := appcatalog.NewIndexer(postgres.NewUnitOfWork(pool), probe, clock, 10, lock, nil, time.Minute)
+		indexer := appcatalog.NewIndexer(
+			fake.EmptyItemCatalog{},
+			postgres.NewUnitOfWork(pool),
+			probe,
+			clock,
+			10,
+			lock,
+			nil,
+			time.Minute,
+		)
 		indexer.SetSkipObserver(skips)
 		return indexer
 	}
@@ -391,107 +394,4 @@ func runTenantIndexPage(t *testing.T, dispatcher *messaging.Dispatcher, clock *f
 		clock.Advance(time.Hour)
 	}
 	t.Fatal("поиск не подтвердил запись после расчёта ёмкости")
-}
-
-func seedIndexRecoveryCatalog(t *testing.T, uow ports.UnitOfWork, clock ports.Clock, identity *fake.IDs) {
-	t.Helper()
-	seedIndexRecoveryCatalogSize(t, uow, clock, identity, 20)
-}
-
-func seedIndexRecoveryCatalogSize(
-	t *testing.T, uow ports.UnitOfWork, clock ports.Clock, identity *fake.IDs, size int,
-) {
-	t.Helper()
-	ctx := context.Background()
-	_, err := apptaxonomy.NewService(uow, clock, nil).Apply(ctx, taxonomy.Release{
-		Checksum: strings.Repeat("a", 64),
-		Version:  1,
-		Attributes: []taxonomy.Attribute{
-			{Code: "a1", Name: "Атрибут", Type: "string"},
-		},
-		Schemas: map[string]taxonomy.Schema{"s1": {Attributes: []string{"a1"}}},
-		Categories: []taxonomy.Category{
-			{ID: "c1", Slug: "c1", Name: "Категория", Schema: "s1"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	seedIndexRecoverySeller(t, uow, clock, "t1")
-	moderation := appmoderation.NewService(uow, clock, identity, appmoderation.Config{ProbationOffers: 50})
-	projector := appcatalog.NewProjector(uow, clock, moderation)
-	for first := 1; first <= size; first += 100 {
-		last := min(first+99, size)
-		events := make([]appcatalog.ProductEvent, 0, last-first+1)
-		for n := first; n <= last; n++ {
-			product := ids.ProductID(fmt.Sprintf("p%02d", n))
-			events = append(events, appcatalog.ProductEvent{Snapshot: recoverySnapshot(product, clock.Now())})
-		}
-		if err := projector.ApplyProducts(ctx, events); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func seedIndexRecoverySeller(t *testing.T, uow ports.UnitOfWork, clock ports.Clock, id ids.TenantID) {
-	t.Helper()
-	ctx := context.Background()
-	err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		event := participant.RegistryEvent{
-			TenantID: id,
-			Slug:     string(id),
-			Status:   participant.TenantActive,
-			At:       clock.Now(),
-		}
-		tenant, err := participant.NewTenant(event, clock.Now())
-		if err != nil {
-			return err
-		}
-		seller, err := participant.New(tenant, "Магазин", clock.Now())
-		if err != nil {
-			return err
-		}
-		readiness := participant.CardReadiness{Ready: true}
-		if _, err := seller.ApplyStoreCard(participant.Profile{}, readiness, nil, clock.Now()); err != nil {
-			return err
-		}
-		if _, err := seller.ApplyShopSettings(w3PipelineIntegrationDelivery, clock.Now()); err != nil {
-			return err
-		}
-		if _, err := seller.SetTrust(participant.Trusted, clock.Now()); err != nil {
-			return err
-		}
-		if _, err := seller.Enable(clock.Now()); err != nil {
-			return err
-		}
-		if err := tx.Registry().Save(ctx, tenant); err != nil {
-			return err
-		}
-		return tx.Participants().Add(ctx, seller)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func recoverySnapshot(product ids.ProductID, at time.Time) catalog.Snapshot {
-	return catalog.Snapshot{
-		TenantID:  "t1",
-		ProductID: product,
-		Revision:  1,
-		At:        at,
-		Available: 2,
-		HasPrice:  true,
-		Price:     money.FromKopecks(100),
-		BasePrice: money.FromKopecks(100),
-		Card: catalog.Card{
-			Name:    "Товар",
-			Visible: true,
-			Marketplace: &taxonomy.Card{
-				CategoryID: "c1",
-				Published:  true,
-				Attributes: map[string]json.RawMessage{"a1": json.RawMessage(`"Значение"`)},
-			},
-		},
-	}
 }

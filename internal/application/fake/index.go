@@ -13,6 +13,7 @@ import (
 
 // Index — индекс предложений в памяти с поколениями и версиями документов.
 type Index struct {
+	ItemSellers   map[string]int
 	BeforeGetMany func(context.Context, []ids.OfferID) error
 	BeforeGet     func(context.Context, string) error
 	Facets        []ports.Facet
@@ -286,4 +287,17 @@ func (x *Index) Active() string {
 // NeedsRebuild не требует фонового переноса у индекса в памяти.
 func (x *Index) NeedsRebuild(context.Context) (bool, error) {
 	return false, nil
+}
+
+// ItemCounts возвращает известные сводки по переданным номерам.
+func (x *Index) ItemCounts(_ context.Context, ids []string) (map[string]int, error) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	counts := make(map[string]int, len(ids))
+	for _, id := range ids {
+		if n, ok := x.ItemSellers[id]; ok {
+			counts[id] = n
+		}
+	}
+	return counts, nil
 }

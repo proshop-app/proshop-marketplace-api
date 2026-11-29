@@ -74,14 +74,14 @@ func TestRebuildResumesAfterAnIsolatedRejectionAndTemporaryFailure(t *testing.T)
 		},
 	}
 	lock, skips := &fake.IndexRebuildLock{}, indexSkips{}
-	service := appcatalog.NewIndexer(store, index, clock, 2, lock, nil, time.Second)
+	service := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, store, index, clock, 2, lock, nil, time.Second)
 	service.SetSkipObserver(skips)
 	first, err := service.Rebuild(ctx)
 	if !errors.Is(err, unavailable) || first.Indexed != 1 || first.Skipped != 1 || index.Active() != "" {
 		t.Fatalf("прерванный обход: %+v, %v", first, err)
 	}
 
-	replica := appcatalog.NewIndexer(store, index, clock, 2, lock, nil, time.Second)
+	replica := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, store, index, clock, 2, lock, nil, time.Second)
 	replica.SetSkipObserver(skips)
 	resumed, err := replica.Rebuild(ctx)
 	if err != nil || resumed.Generation != first.Generation || resumed.Indexed != 3 || resumed.Skipped != 1 {

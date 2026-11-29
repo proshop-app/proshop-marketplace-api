@@ -56,6 +56,9 @@ func (i *Indexer) rebuild(ctx context.Context) (RebuildResult, error) {
 		result.Indexed, result.Skipped = progress.Indexed, progress.Skipped
 	}
 
+	if err := i.items.RebuildItems(ctx, generation); err != nil {
+		return result, err
+	}
 	if err := i.catchUp(ctx, progress, put, &result); err != nil {
 		return result, err
 	}

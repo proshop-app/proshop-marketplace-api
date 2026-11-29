@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 )
 
@@ -32,7 +33,7 @@ func TestCatalogExactHTTP(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			index := &fake.PromotionIndex{}
-			handler := catalogHandlers{queries: appcatalog.NewQueries(
+			handler := catalogHandlers{queries: catalogfixture.NewCatalogQueries(
 				fake.NewStore(),
 				index,
 				fake.NewPlatform(),

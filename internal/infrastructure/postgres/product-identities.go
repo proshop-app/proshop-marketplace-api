@@ -9,12 +9,11 @@ import (
 )
 
 const saveProductIdentities = `UPDATE catalog_products p SET
-    card = p.card || jsonb_build_object('modelKey', input.model_key,
-        'modelKeySource', input.source, 'variantKey', input.variant_key),
+    card = p.card || jsonb_build_object('variantKey', input.variant_key),
     version = input.version
     FROM jsonb_to_recordset($1::jsonb) AS input(
         tenant_id text, product_id text, origin bigint, version bigint,
-        model_key text, source text, variant_key text)
+        variant_key text)
     WHERE p.tenant_id = input.tenant_id AND p.product_id = input.product_id AND p.version = input.origin
     RETURNING p.tenant_id, p.product_id`
 
@@ -23,8 +22,6 @@ type productIdentity struct {
 	ProductID  ids.ProductID `json:"product_id"`
 	Origin     int64         `json:"origin"`
 	Version    int64         `json:"version"`
-	ModelKey   string        `json:"model_key"`
-	Source     string        `json:"source"`
 	VariantKey string        `json:"variant_key"`
 }
 
@@ -45,8 +42,6 @@ func (r *Products) SaveIdentities(ctx context.Context, products []*catalog.Produ
 			ProductID:  p.ProductID,
 			Origin:     product.OriginVersion(),
 			Version:    p.Version,
-			ModelKey:   p.Card.ModelKey,
-			Source:     p.Card.ModelKeySource,
 			VariantKey: p.Card.VariantKey,
 		})
 	}

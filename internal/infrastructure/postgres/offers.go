@@ -37,7 +37,8 @@ const (
 			CASE WHEN mv.tenant_id IS NULL THEN NULL ELSE
 				to_jsonb(mv) || jsonb_build_object('operator', jsonb_build_object(
 					'id', mv.operator_id, 'name', mv.operator_name))
-			END, COALESCE(sd.offer_revision, 0), COALESCE(NOT (sd.offer_enabled AND sd.offer_active), false)`
+			END, COALESCE(sd.offer_revision, 0),
+			COALESCE(NOT (sd.offer_enabled AND sd.offer_active), false), p.item_id::text`
 	offerJoins = `
 		FROM catalog_products p
 		LEFT JOIN offers o ON o.tenant_id = p.tenant_id AND o.product_id = p.product_id
@@ -67,6 +68,7 @@ type Offers struct {
 
 // offerRow — строка предложения: товар и всё, что к нему присоединено.
 type offerRow struct {
+	itemID                 *string
 	storeSummaryPending    bool
 	shopHidden             bool
 	shopVisibilityRevision int64
@@ -171,7 +173,14 @@ func (r *offerRow) targets() []any {
 	targets = append(targets, r.participant.targets()...)
 
 	targets = append(targets, r.tenant.targets()...)
-	return append(targets, &r.verdict, &r.shopVisibilityRevision, &r.shopHidden, &r.storeSummaryPending)
+	return append(
+		targets,
+		&r.verdict,
+		&r.shopVisibilityRevision,
+		&r.shopHidden,
+		&r.itemID,
+		&r.storeSummaryPending,
+	)
 }
 
 func (r *offerRow) state() (ports.OfferState, error) {
@@ -195,6 +204,7 @@ func (r *offerRow) state() (ports.OfferState, error) {
 		Tenant:                 r.tenant.tenant(),
 	}
 
+	state.ItemID = r.itemID
 	if len(r.verdict) > 0 {
 		var v moderation.VerdictState
 		if err := json.Unmarshal(r.verdict, &v); err != nil {
@@ -238,10 +248,9 @@ func (r *participantRow) participant() (*participant.Participant, error) {
 		Stage:          participant.Stage(*r.status),
 		Enabled:        *r.enabled,
 		AwaitingReview: *r.awaitingReview,
-
-		Version:   *r.version,
-		CreatedAt: *r.createdAt,
-		UpdatedAt: *r.updatedAt,
+		Version:        *r.version,
+		CreatedAt:      *r.createdAt,
+		UpdatedAt:      *r.updatedAt,
 	}
 
 	if err := json.Unmarshal(r.deliverySettings, &state.Delivery); err != nil {

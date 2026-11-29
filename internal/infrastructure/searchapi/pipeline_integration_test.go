@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
@@ -106,13 +108,13 @@ func newPipelineFixture(
 	moderationService := appmoderation.NewService(uow, now, &fake.IDs{}, appmoderation.Config{ProbationOffers: 50})
 	projector := appcatalog.NewProjector(uow, now, moderationService)
 	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
-	indexer := appcatalog.NewIndexer(uow, index, now, 100, lock, nil, 30*time.Second)
+	indexer := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, uow, index, now, 100, lock, nil, 30*time.Second)
 	identities := &fake.IDs{}
 	registry := appparticipant.NewRegistry(uow, now, identities)
 	participants := appparticipant.NewService(uow, now, identities)
 	platform := fake.NewPlatform()
 	settings := appparticipant.NewSettings(uow, platform, now, identities)
-	queries := appcatalog.NewQueries(uow, index, platform, nil, nil, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(uow, index, platform, nil, nil, fake.NewClock(time.Time{}))
 	statuses := moderationstatus.NewService(uow, now, &fake.Publisher{}, "offer", "participant")
 	dispatcher := messaging.NewDispatcher(
 		postgres.NewTaskQueue(postgres.Single(pool)),
@@ -212,7 +214,6 @@ func projectPipelineOffers(
 					Revision:  1,
 					At:        now.Now(),
 					Available: 3,
-
 					Card: catalog.Card{
 						Marketplace: &taxonomy.Card{
 							CategoryID: "c1",
@@ -298,9 +299,8 @@ func checkPipelineParticipant(ctx context.Context, t *testing.T, fixture pipelin
 	}
 
 	platform.SetSettings("t1", ports.ShopSettings{
-		Profile: participant.Profile{Name: "Первый магазин"},
-		Card:    participant.CardReadiness{Ready: true},
-
+		Profile:  participant.Profile{Name: "Первый магазин"},
+		Card:     participant.CardReadiness{Ready: true},
 		Delivery: w3PipelineIntegrationDelivery,
 	})
 
@@ -353,7 +353,6 @@ func checkPipelinePublicOffers(
 		t.Fatalf("потеряны проверенные данные предложения: %+v", card)
 	}
 	publicPage, err := queries.Search(ctx, ports.OfferQuery{
-
 		Sort:  ports.SortPriceAsc,
 		Limit: 1,
 		Attributes: map[string]ports.AttributeFilter{

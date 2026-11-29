@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/moderationstatus"
@@ -262,7 +264,7 @@ func TestUnchangedPublicationVersionRemainsValidForReaders(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	queries := appcatalog.NewQueries(store, index, nil, nil, nil, clock)
+	queries := catalogfixture.NewCatalogQueries(store, index, nil, nil, nil, clock)
 	diagnostic, err := queries.Publication(ctx, ids.OfferID{Tenant: "t1", Product: "p2"})
 	if err != nil || diagnostic.Version != 1 || !diagnostic.Published {
 		t.Fatal("диагностика посчитала старую версию невалидной", diagnostic, err)

@@ -10,7 +10,6 @@ import (
 func TestScheduledRunnersUseSharedLease(t *testing.T) {
 	runners := map[string]string{
 		"index-maintenance.go": "check",
-		"model-key-stats.go":   "RunOnce",
 		"moderation.go":        "Run",
 		"orders.go":            "Run",
 		"outbox-ready.go":      "RunOnce",

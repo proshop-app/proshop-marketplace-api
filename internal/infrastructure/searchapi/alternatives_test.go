@@ -32,7 +32,7 @@ func TestOfferCardsBatchContract(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&query); err != nil || !slices.Equal(query.Offers, want) {
 			t.Errorf("пакет: %#v, ошибка: %v", query, err)
 		}
-		_, _ = w.Write([]byte(`{"items":[{"tenantId":"other","productId":"p2","modelKey":"camera:brand:model",
+		_, _ = w.Write([]byte(`{"items":[{"tenantId":"other","productId":"p2","itemId":"42","sellersCount":2,
 			"visible":true,"price":12345}]}`))
 	}))
 	defer server.Close()
@@ -50,7 +50,7 @@ func TestOfferCardsBatchContract(t *testing.T) {
 	if err != nil || len(offers) != 1 {
 		t.Fatalf("пакет: %+v, ошибка: %v", offers, err)
 	}
-	if item := offers[0]; item.ID != "other~p2" || item.ModelKey != "camera:brand:model" || item.Price != 12345 {
+	if item := offers[0]; item.ID != "other~p2" || item.ItemID == nil || *item.ItemID != "42" || item.Price != 12345 {
 		t.Fatalf("документ: %+v", item)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	appcart "github.com/proshop-app/proshop-marketplace/internal/application/cart"
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/application/catalogitem"
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	appdelivery "github.com/proshop-app/proshop-marketplace/internal/application/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
@@ -23,7 +24,6 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/moderationstatus"
 	appoperator "github.com/proshop-app/proshop-marketplace/internal/application/operator"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
-	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
 	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/application/searchfeedback"
@@ -41,6 +41,7 @@ type Check struct {
 
 // Deps — сценарии и служебное, из которых собираются маршруты.
 type Deps struct {
+	Items                  *catalogitem.Operator
 	Cities                 *appbuyer.Cities
 	RequestTimeout         time.Duration
 	ReferenceImportTimeout time.Duration
@@ -50,7 +51,6 @@ type Deps struct {
 	ServerAPIToken         string
 	Moderation             *appmoderation.Service
 	Taxonomy               *apptaxonomy.Service
-	SellersCounts          ports.SellersCounts
 	Catalog                *appcatalog.Queries
 	Alternatives           *appcatalog.AlternativeQueries
 	SearchFeedback         *searchfeedback.Feedback
@@ -116,6 +116,7 @@ func routes(deps Deps) []route {
 	result = append(result, healthRoutes(deps)...)
 	result = append(result, taxonomyRoutes(deps, operator)...)
 	result = append(result, catalogRoutes(deps)...)
+	result = append(result, operatorItemRoutes(deps, operator)...)
 	result = append(result, cartRoutes(deps, signedIn)...)
 	result = append(result, checkoutRoutes(deps, checkouts, signedIn, operator)...)
 	result = append(result, paymentRoutes(checkouts, signedIn)...)

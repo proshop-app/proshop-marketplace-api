@@ -18,6 +18,11 @@ import (
 )
 
 type data struct {
+	itemLinks            map[ids.OfferID]catalog.ItemCandidates
+	itemKeys             map[string]catalog.ItemCandidate
+	itemCodes            map[string]catalog.ItemCandidate
+	itemRecords          map[int64]catalog.ItemCandidate
+	nextItem             int64
 	tenantPurges         map[ids.TenantID]ports.TenantPurgeCursor
 	indexRebuild         ports.IndexRebuildProgress
 	indexCapture         ports.JournalEpoch
@@ -70,6 +75,11 @@ type Store struct {
 
 func (d *data) clone() *data {
 	return &data{
+		itemLinks:    maps.Clone(d.itemLinks),
+		itemKeys:     maps.Clone(d.itemKeys),
+		itemCodes:    maps.Clone(d.itemCodes),
+		itemRecords:  maps.Clone(d.itemRecords),
+		nextItem:     d.nextItem,
 		tenantPurges: maps.Clone(d.tenantPurges),
 		indexRebuild: d.indexRebuild,
 		indexCapture: d.indexCapture,
@@ -118,6 +128,10 @@ func (d *data) clone() *data {
 // NewStore — пустое хранилище.
 func NewStore() *Store {
 	return &Store{data: &data{
+		itemLinks:            map[ids.OfferID]catalog.ItemCandidates{},
+		itemKeys:             map[string]catalog.ItemCandidate{},
+		itemCodes:            map[string]catalog.ItemCandidate{},
+		itemRecords:          map[int64]catalog.ItemCandidate{},
 		tenantPurges:         map[ids.TenantID]ports.TenantPurgeCursor{},
 		indexTenants:         map[ids.TenantID]ports.TenantIndexProgress{},
 		databaseNow:          time.Now,

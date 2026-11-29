@@ -13,7 +13,9 @@ const selectOfferStatuses = `SELECT p.tenant_id, p.product_id, p.revision, p.del
     p.card->'publication',
     CASE WHEN v.tenant_id IS NULL THEN NULL ELSE to_jsonb(v) || jsonb_build_object(
         'operator', jsonb_build_object('id', v.operator_id, 'name', v.operator_name)) END,
-    d.body, c.reasons
+    d.body, c.reasons, item.id::text, p.item_link_source,
+    CASE WHEN p.item_link_blocked THEN 'blocked' WHEN f.id IS NOT NULL THEN 'conflict'
+         WHEN item.id IS NOT NULL THEN 'linked' ELSE 'none' END
     FROM catalog_products p
     LEFT JOIN moderation_verdicts v ON v.tenant_id = p.tenant_id AND v.product_id = p.product_id
     LEFT JOIN LATERAL (
@@ -26,6 +28,10 @@ const selectOfferStatuses = `SELECT p.tenant_id, p.product_id, p.revision, p.del
         ORDER BY d.at DESC, d.id DESC LIMIT 1
     ) d ON true
     LEFT JOIN moderation_cases c ON c.id = d.case_id
+    LEFT JOIN catalog_item_conflicts f ON (f.tenant_id,f.product_id)=(p.tenant_id,p.product_id)
+        AND f.resolved_at IS NULL
+    LEFT JOIN catalog_items linked ON linked.id=p.item_id
+    LEFT JOIN catalog_items item ON item.id=COALESCE(linked.merged_into_id,linked.id)
     WHERE (p.tenant_id, p.product_id) IN (SELECT * FROM unnest($1::text[], $2::text[]))`
 
 // StatusBatch не читает профиль, сигналы или реестр, не участвующие в обратной связи.
@@ -53,6 +59,9 @@ func (r *Offers) StatusBatch(ctx context.Context, keys []ids.OfferID) ([]ports.O
 			&verdict,
 			&decision,
 			&reasons,
+			&status.ItemID,
+			&status.ItemLinkSource,
+			&status.ItemLinkState,
 		)
 		if err != nil {
 			return nil, err

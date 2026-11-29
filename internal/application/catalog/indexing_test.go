@@ -34,8 +34,24 @@ func (r *unavailableBrandResolver) ResolveDictionary(ctx context.Context, _, _ s
 	return "", false, ctx.Err()
 }
 
+func (r *unavailableBrandResolver) ResolveDictionaryBatch(
+	ctx context.Context, dictionary string, texts []string,
+) (map[string]string, error) {
+	_, _, err := r.ResolveDictionary(ctx, dictionary, texts[0])
+	return nil, err
+}
+
 func indexer(store *fake.Store, index *fake.Index, clock *fake.Clock) *appcatalog.Indexer {
-	return appcatalog.NewIndexer(store, index, clock, 2, &fake.IndexRebuildLock{}, nil, 30*time.Second)
+	return appcatalog.NewIndexer(
+		fake.EmptyItemCatalog{},
+		store,
+		index,
+		clock,
+		2,
+		&fake.IndexRebuildLock{},
+		nil,
+		30*time.Second,
+	)
 }
 
 func TestSyncOfferWritesParticipantOffers(t *testing.T) {
@@ -256,7 +272,7 @@ func TestMaintainLeavesMissingIndexToLockOwner(t *testing.T) {
 	seedSeller(store, "t1", participant.TenantActive, true)
 	seedProduct(store, "t1", "p1")
 	lock := &fake.IndexRebuildLock{}
-	replica := appcatalog.NewIndexer(store, index, clock, 2, lock, nil, 30*time.Second)
+	replica := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, store, index, clock, 2, lock, nil, 30*time.Second)
 
 	// Соседняя реплика держит блокировку сборки.
 	err := lock.WithLock(context.Background(), func(ctx context.Context) error {
@@ -364,12 +380,13 @@ func TestProjectionContinuesWhileBrandRegistryIsUnavailable(t *testing.T) {
 	}
 	resolver := &unavailableBrandResolver{started: make(chan struct{})}
 	indexer := appcatalog.NewIndexer(
+		fake.EmptyItemCatalog{},
 		store,
 		index,
 		clock,
 		1,
 		&fake.IndexRebuildLock{},
-		appcatalog.NewPointwiseModelKeys(resolver, nil, true),
+		appcatalog.NewVariantKeys(resolver, resolver),
 		30*time.Second,
 	)
 	ctx, cancel := context.WithCancel(context.Background())

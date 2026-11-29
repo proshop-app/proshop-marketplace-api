@@ -60,14 +60,16 @@ func reindex(ctx context.Context, cfg config.Config, logger *slog.Logger) error 
 	uow := postgres.NewUnitOfWork(pool)
 	references := appreference.NewService(uow, clock.System{}, random.IDs{}, nil, appreference.Config{})
 	resolver := referencecatalog.New(references)
-	models := appcatalog.NewModelKeys(resolver, resolver, nil, cfg.ModelKeys)
+	variants := appcatalog.NewVariantKeys(resolver, resolver)
+	items := appcatalog.NewItemProjection(postgres.NewItemProjection(postgres.Single(pool)), index)
 	indexer := appcatalog.NewIndexer(
+		items,
 		uow,
 		index,
 		clock.System{},
 		indexBatch,
 		postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool)),
-		models,
+		variants,
 		cfg.Settings.StoreCardRefreshDelay,
 	)
 

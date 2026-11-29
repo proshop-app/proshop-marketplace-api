@@ -6,7 +6,6 @@ import (
 	"time"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
-	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -73,7 +72,6 @@ type offerCorrectionJSON struct {
 
 type catalogHandlers struct {
 	alternativeQueries *appcatalog.AlternativeQueries
-	sellers            ports.SellersCounts
 	queries            *appcatalog.Queries
 	search             *searchHandlers
 }
@@ -81,7 +79,7 @@ type catalogHandlers struct {
 func toOfferJSON(card appcatalog.OfferCard, withDescription bool) offerJSON {
 	doc := card.Offer
 	out := offerJSON{
-		SellersCount: card.SellersCount,
+		SellersCount: card.Offer.SellersCount,
 		Rating:       doc.Rating,
 		CategoryID:   doc.CategoryID,
 		Attributes:   doc.Attributes,
@@ -147,15 +145,13 @@ func (h *catalogHandlers) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query.Observe = requested && query.Text != "" && h.search.feedback != nil
-	list, diagnostics, err := h.queries.SearchView(r.Context(), query, h.sellers, func() string {
-		return h.search.buyerKey(r)
-	})
+	if query.Observe {
+		query.BuyerKey = h.search.buyerKey(r)
+	}
+	list, err := h.queries.Search(r.Context(), query)
 	if err != nil {
 		writeError(w, r, err)
 
-		return
-	}
-	if !catalogSellersReady(r, diagnostics) {
 		return
 	}
 	rememberCatalogFacets(r.Context(), query, list.Facets)
@@ -211,13 +207,10 @@ func (h *catalogHandlers) card(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	card, diagnostics, err := h.queries.OfferView(r.Context(), offerID, h.sellers)
+	card, err := h.queries.Offer(r.Context(), offerID)
 	if err != nil {
 		writeError(w, r, err)
 
-		return
-	}
-	if !catalogSellersReady(r, diagnostics) {
 		return
 	}
 	body := toOfferJSON(card, true)

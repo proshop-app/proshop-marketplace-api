@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -103,7 +105,7 @@ func TestBundledProductType(t *testing.T) {
 func TestBundledProductTypeFacetScope(t *testing.T) {
 	store := fake.NewStore()
 	store.SeedTaxonomy(productTypeDefinition(t))
-	queries := appcatalog.NewQueries(store, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
+	queries := catalogfixture.NewCatalogQueries(store, fake.NewIndex(), nil, nil, nil, fake.NewClock(time.Time{}))
 	for _, id := range []string{"shoes.men-loafers"} {
 		query, err := queries.PrepareQuery(context.Background(), ports.OfferQuery{
 			CategoryID: id,
@@ -141,8 +143,8 @@ func TestBundledAdditionalProductTypeWithSparseValues(t *testing.T) {
 	if err := index.Put(ctx, docs); err != nil {
 		t.Fatal(err)
 	}
-	queries := appcatalog.NewQueries(store, index, fake.NewPlatform(), nil, nil, fake.NewClock(time.Time{}))
 	store.SeedTaxonomy(d)
+	queries := catalogfixture.NewCatalogQueries(store, index, fake.NewPlatform(), nil, nil, fake.NewClock(time.Time{}))
 	page, err := queries.Search(ctx, ports.OfferQuery{CategoryID: category})
 	if err != nil || page.Total != len(docs) {
 		t.Fatalf("выдача: total=%d, %v", page.Total, err)

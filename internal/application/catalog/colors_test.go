@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/offerview"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
@@ -24,7 +26,18 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-func TestColorRegistryPublicationDocumentAndSearch(t *testing.T) {
+type colorCatalog struct {
+	store                 *fake.Store
+	clock                 *fake.Clock
+	registry              *appreference.Service
+	meta                  map[string]taxonomy.ValueMeta
+	candidate, legacy     appreference.EntryResult
+	shades                []string
+	definition, published taxonomy.Definition
+	service               *apptaxonomy.Service
+}
+
+func newColorCatalog(t *testing.T) *colorCatalog {
 	ctx := context.Background()
 	store := fake.NewStore()
 	clock := fake.NewClock(time.Now())
@@ -35,14 +48,7 @@ func TestColorRegistryPublicationDocumentAndSearch(t *testing.T) {
 		AliasKinds: reference.AliasKinds,
 		Limits:     reference.DefaultLimits(),
 	})
-	field := taxonomy.Attribute{
-		Code:       "color",
-		Name:       "Цвет",
-		Type:       "enum",
-		Dictionary: "color",
-		Facet:      true,
-		ValuesMeta: map[string]taxonomy.ValueMeta{},
-	}
+	meta := map[string]taxonomy.ValueMeta{}
 	create := func(name string, status reference.Status, metadata string) appreference.EntryResult {
 		t.Helper()
 		result, err := registry.Create(ctx, appreference.CreateCommand{
@@ -58,7 +64,7 @@ func TestColorRegistryPublicationDocumentAndSearch(t *testing.T) {
 	}
 	for _, value := range colorpalette.Values() {
 		create(value, reference.StatusConfirmed, `{}`)
-		field.ValuesMeta[value] = taxonomy.ValueMeta{Hex: "#FFFFFF"}
+		meta[value] = taxonomy.ValueMeta{Hex: "#FFFFFF"}
 	}
 	shades := []string{"Хаки", "Оливковый", "Мятный", "Лайм", "Сине-зелёный"}
 	for _, shade := range shades {
@@ -94,6 +100,28 @@ func TestColorRegistryPublicationDocumentAndSearch(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	return &colorCatalog{
+		store:     store,
+		clock:     clock,
+		registry:  registry,
+		meta:      meta,
+		candidate: candidate,
+		legacy:    legacy,
+		shades:    shades,
+	}
+}
+
+func (f *colorCatalog) publish(t *testing.T) {
+	ctx := context.Background()
+	store, clock, candidate := f.store, f.clock, f.candidate
+	field := taxonomy.Attribute{
+		Code:       "color",
+		Name:       "Цвет",
+		Type:       "enum",
+		Dictionary: "color",
+		Facet:      true,
+		ValuesMeta: f.meta,
 	}
 	definition := taxonomy.Definition{
 		Version:    1,
@@ -139,42 +167,52 @@ func TestColorRegistryPublicationDocumentAndSearch(t *testing.T) {
 			t.Fatalf("незакрытый enum: %s %+v", value, result)
 		}
 	}
-	index := fake.NewIndex()
+	f.definition, f.published, f.service = definition, published, service
+}
+
+func (f *colorCatalog) put(t *testing.T, index *fake.Index, product ids.ProductID, shade string) {
+	ctx := context.Background()
+	store, clock := f.store, f.clock
 	projector := appcatalog.NewProjector(store, clock, nil)
-	put := func(product ids.ProductID, shade string) {
-		t.Helper()
-		seedProduct(store, "t1", product)
-		event := snapshot("t1", product, 2, clock.Now())
-		raw, _ := json.Marshal(shade)
-		event.Card.Marketplace = &taxonomy.Card{
-			CategoryID: "c1",
-			Published:  true,
-			Attributes: map[string]json.RawMessage{"color": raw},
-		}
-		if err := projector.ApplyProduct(ctx, productEvent(string(product), event)); err != nil {
-			t.Fatal(err)
-		}
-		if err := store.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-			state, err := tx.Offers().Offer(ctx, "t1", product)
-			if err != nil {
-				return err
-			}
-			doc, ok := offerview.Document(state)
-			if !ok || !doc.Listed || string(doc.Attributes["color"]) != string(raw) {
-				t.Fatalf("неверная проекция: %+v", doc)
-			}
-			if shade == "Оттенок" && len(doc.AttributeFacetValues["color"]) != 0 {
-				t.Fatal("непривязанный оттенок получил значения фасета")
-			}
-			return index.Put(ctx, []ports.OfferDocument{doc})
-		}); err != nil {
-			t.Fatal(err)
-		}
+	t.Helper()
+	seedProduct(store, "t1", product)
+	event := snapshot("t1", product, 2, clock.Now())
+	raw, _ := json.Marshal(shade)
+	event.Card.Marketplace = &taxonomy.Card{
+		CategoryID: "c1",
+		Published:  true,
+		Attributes: map[string]json.RawMessage{"color": raw},
 	}
-	for i, shade := range shades {
-		put(ids.ProductID(fmt.Sprintf("p%d", i)), shade)
+	if err := projector.ApplyProduct(ctx, productEvent(string(product), event)); err != nil {
+		t.Fatal(err)
 	}
-	queries := appcatalog.NewQueries(store, index, fake.NewPlatform(), nil, nil, clock)
+	if err := store.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		state, err := tx.Offers().Offer(ctx, "t1", product)
+		if err != nil {
+			return err
+		}
+		doc, ok := offerview.Document(state)
+		if !ok || !doc.Listed || string(doc.Attributes["color"]) != string(raw) {
+			t.Fatalf("неверная проекция: %+v", doc)
+		}
+		if shade == "Оттенок" && len(doc.AttributeFacetValues["color"]) != 0 {
+			t.Fatal("непривязанный оттенок получил значения фасета")
+		}
+		return index.Put(ctx, []ports.OfferDocument{doc})
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestColorRegistryPublicationDocumentAndSearch(t *testing.T) {
+	f := newColorCatalog(t)
+	f.publish(t)
+	ctx := context.Background()
+	index := fake.NewIndex()
+	for i, shade := range f.shades {
+		f.put(t, index, ids.ProductID(fmt.Sprintf("p%d", i)), shade)
+	}
+	queries := catalogfixture.NewCatalogQueries(f.store, index, fake.NewPlatform(), nil, nil, f.clock)
 	query := ports.OfferQuery{Attributes: map[string]ports.AttributeFilter{"color": {Values: []string{"Зелёный"}}}}
 	page, err := queries.Search(ctx, query)
 	if err != nil || page.Total != 5 {
@@ -186,7 +224,7 @@ func TestColorRegistryPublicationDocumentAndSearch(t *testing.T) {
 	if got := findFacet(t, page.Facets, "attr.color"); !reflect.DeepEqual(got.Values, want) || got.Count != 5 {
 		t.Fatalf("неверный фасет: %+v", got)
 	}
-	put("p5", "Оттенок")
+	f.put(t, index, "p5", "Оттенок")
 	page, err = queries.Search(ctx, ports.OfferQuery{})
 	if err != nil {
 		t.Fatal(err)
@@ -203,6 +241,16 @@ func TestColorRegistryPublicationDocumentAndSearch(t *testing.T) {
 	if err != nil || page.Total != 5 {
 		t.Fatalf("непривязанный оттенок попал в отбор: %+v %v", page, err)
 	}
+}
+
+func TestColorRegistryRevalidation(t *testing.T) {
+	f := newColorCatalog(t)
+	f.publish(t)
+	ctx := context.Background()
+	index := fake.NewIndex()
+	f.put(t, index, "p5", "Оттенок")
+	store, registry, legacy := f.store, f.registry, f.legacy
+	published, service, definition := f.published, f.service, f.definition
 	beforeTasks := len(store.OutboxRows())
 	updated, err := registry.Update(ctx, appreference.UpdateCommand{
 		Dictionary: "color",

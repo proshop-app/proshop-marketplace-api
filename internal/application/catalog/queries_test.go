@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -25,12 +27,28 @@ func indexed(t *testing.T) (*fake.Store, *appcatalog.Queries) {
 	seedProduct(store, "t1", "p2")
 	seedProduct(store, "t2", "p1")
 
-	indexer := appcatalog.NewIndexer(store, index, clock, 10, &fake.IndexRebuildLock{}, nil, 30*time.Second)
+	indexer := appcatalog.NewIndexer(
+		fake.EmptyItemCatalog{},
+		store,
+		index,
+		clock,
+		10,
+		&fake.IndexRebuildLock{},
+		nil,
+		30*time.Second,
+	)
 	if _, err := indexer.Rebuild(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
-	return store, appcatalog.NewQueries(store, index, fake.NewPlatform(), nil, nil, fake.NewClock(time.Time{}))
+	return store, catalogfixture.NewCatalogQueries(
+		store,
+		index,
+		fake.NewPlatform(),
+		nil,
+		nil,
+		fake.NewClock(time.Time{}),
+	)
 }
 
 func TestSearchDefaultsAndFilters(t *testing.T) {
@@ -129,7 +147,7 @@ func TestSearchTrackQuery(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			index := &fake.PromotionIndex{}
-			queries := appcatalog.NewQueries(
+			queries := catalogfixture.NewCatalogQueries(
 				fake.NewStore(),
 				index,
 				fake.NewPlatform(),

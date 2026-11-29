@@ -37,7 +37,6 @@ var ErrInvalidQuery = errs.New(errs.Invalid, "catalog.invalid_query", "неко�
 // OfferCard — проверенное предложение каталога.
 type OfferCard struct {
 	AttributeDetails map[string]AttributeDisplay
-	SellersCount     *int
 	Offer            ports.OfferDocument
 }
 
@@ -278,24 +277,21 @@ func (q *Queries) prepareQuery(ctx context.Context, query ports.OfferQuery) (por
 		return ports.OfferQuery{}, facetDisplay{}, err
 	}
 
-	var presentation facetDisplay
-	if err := q.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		d, err := tx.Taxonomy().Current(ctx)
-		if err != nil {
-			return err
-		}
-		view := q.displayFor(d)
-		panel, found := view.panels[normalized.CategoryID]
-		if !found {
-			return ErrInvalidQuery.WithMessage("неизвестная категория")
-		}
-		presentation, err = view.prepareFacetPanel(&normalized, panel)
-		if err != nil {
-			return err
-		}
-		return nil
-	}); err != nil {
+	if err := ctx.Err(); err != nil {
 		return ports.OfferQuery{}, facetDisplay{}, err
 	}
-	return normalized, presentation, nil
+	view := q.display.Load()
+	if view == nil {
+		return ports.OfferQuery{}, facetDisplay{}, errs.New(
+			errs.Unavailable,
+			"catalog.taxonomy_unavailable",
+			"Снимок таксономии ещё не загружен",
+		)
+	}
+	panel, found := view.panels[normalized.CategoryID]
+	if !found {
+		return ports.OfferQuery{}, facetDisplay{}, ErrInvalidQuery.WithMessage("неизвестная категория")
+	}
+	presentation, err := view.prepareFacetPanel(&normalized, panel)
+	return normalized, presentation, err
 }

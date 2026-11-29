@@ -10,13 +10,18 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-// Indexer переносит предложения из проекции в индекс. Источник истины —
-// проекция: индекс всегда можно собрать заново.
+// ItemRebuilder добавляет документы товаров в новое поколение.
+type ItemRebuilder interface {
+	RebuildItems(context.Context, string) error
+}
+
+// Indexer переносит предложения и товары площадки в поисковое поколение.
 type Indexer struct {
+	items             ItemRebuilder
 	maintenanceSignal func()
 	batchObserver     ports.OfferBatchObserver
 	skipObserver      ports.OfferIndexSkipObserver
-	models            *ModelKeys
+	variants          *VariantKeys
 	uow               ports.UnitOfWork
 	index             ports.OfferIndex
 	clock             ports.Clock
@@ -27,21 +32,23 @@ type Indexer struct {
 
 // NewIndexer — синхронизация индекса пачками по batch предложений.
 func NewIndexer(
+	items ItemRebuilder,
 	uow ports.UnitOfWork,
 	index ports.OfferIndex,
 	clock ports.Clock,
 	batch int,
 	lock ports.IndexRebuildLock,
-	models *ModelKeys,
+	variants *VariantKeys,
 	refreshDelay time.Duration,
 ) *Indexer {
 	return &Indexer{
+		items:        items,
 		uow:          uow,
 		index:        index,
 		clock:        clock,
 		batch:        batch,
 		lock:         lock,
-		models:       models,
+		variants:     variants,
 		refreshDelay: refreshDelay,
 	}
 }
