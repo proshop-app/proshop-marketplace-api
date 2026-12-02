@@ -43,7 +43,8 @@ const (
 		SET step = $2,
 			product_id = $3,
 			index_done = $4,
-			complete = $5
+			complete = $5,
+			updated_at = CASE WHEN $4 THEN clock_timestamp() ELSE updated_at END
 		WHERE tenant_id = $1`
 	finishTenantPurge = `
 		WITH participant AS (DELETE FROM participants WHERE tenant_id = $1)

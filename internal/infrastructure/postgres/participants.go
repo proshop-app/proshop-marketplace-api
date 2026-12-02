@@ -13,6 +13,10 @@ import (
 )
 
 const (
+	// participantWaiting соответствует Participant.InQueue и предикату индекса participants_queue.
+	participantWaiting = `stage = '` + string(participant.StageCandidate) + `'
+		AND awaiting_review AND delivery_valid AND card_ready`
+
 	participantColumns = `
 		tenant_id, slug, name, stage, enabled, awaiting_review,
 		settings_synced_at, version, created_at, updated_at,
@@ -24,14 +28,12 @@ const (
 		WHERE tenant_id = $1`
 
 	countParticipants = `SELECT count(*) FROM participants WHERE ($1 = '' OR trust = $1)
-		AND ($2 = '' OR stage = $2) AND (NOT $3 OR (stage = 'candidate' AND awaiting_review
-		AND delivery_valid AND card_ready))`
+		AND ($2 = '' OR stage = $2) AND (NOT $3 OR (` + participantWaiting + `))`
 
 	listParticipants = `
 		SELECT ` + participantColumns + `
 		FROM participants WHERE ($3 = '' OR trust = $3)
-		AND ($4 = '' OR stage = $4) AND (NOT $5 OR (stage = 'candidate' AND awaiting_review
-		AND delivery_valid AND card_ready))
+		AND ($4 = '' OR stage = $4) AND (NOT $5 OR (` + participantWaiting + `))
 		ORDER BY created_at, tenant_id
 		LIMIT $1 OFFSET $2`
 

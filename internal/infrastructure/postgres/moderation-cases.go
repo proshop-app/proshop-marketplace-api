@@ -13,8 +13,11 @@ import (
 )
 
 const (
+	// moderationWaiting соответствует состоянию moderation.Open и предикату индексов открытых дел.
+	moderationWaiting = `status = '` + string(moderation.Open) + `'`
+
 	moderationOpenStats = `SELECT tenant_id, count(*), min(opened_at)
- FROM moderation_cases WHERE status = 'open' GROUP BY tenant_id`
+ FROM moderation_cases WHERE ` + moderationWaiting + ` GROUP BY tenant_id`
 	caseColumns = `id, tenant_id, product_id, revision,
  source, status, reasons, note,
  opened_at, decided_at, version, card`
@@ -38,7 +41,8 @@ const (
  opened_at = $9,
  decided_at = $10,
  version = $11,
- card = $12
+ card = $12,
+ updated_at = clock_timestamp()
  WHERE id = $1 AND version = $13 AND status = $14`
 	countModerationCases = `SELECT count(*) FROM moderation_cases
  WHERE ($1 = '' OR status = $1) AND ($2 = '' OR tenant_id = $2) AND ($3 = '' OR source = $3)
@@ -52,11 +56,11 @@ const (
  CASE WHEN $5 = 'newest' THEN id END DESC,
  opened_at ASC, id ASC LIMIT $6 OFFSET $7`
 	openModerationCase = `SELECT ` + caseColumns + ` FROM moderation_cases
- WHERE tenant_id = $1 AND product_id = $2 AND status = 'open'`
+ WHERE tenant_id = $1 AND product_id = $2 AND ` + moderationWaiting
 	// selectOpenCaseBatch читает открытые дела списка ключей по индексу единственного открытого дела.
 	selectOpenCaseBatch = `SELECT ` + caseColumns + `
 		FROM moderation_cases
-		WHERE status = 'open' AND (tenant_id, product_id) IN (SELECT * FROM unnest($1::text[], $2::text[]))`
+		WHERE ` + moderationWaiting + ` AND (tenant_id, product_id) IN (SELECT * FROM unnest($1::text[], $2::text[]))`
 )
 
 // ModerationCases сохраняет дела условно по исходной версии и статусу.

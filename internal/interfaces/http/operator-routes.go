@@ -79,6 +79,8 @@ func operatorRoutes(gateway *operatorHandlers, operator routeGuard) []route {
 			"/api/v1/operator/outbox/failures/{taskId}/retry",
 			operator(gateway.requeueTask),
 		},
+		{backgroundRequest, http.MethodGet, "/api/v1/operator/updates", operator(gateway.snapshot)},
+		{backgroundRequest, http.MethodGet, "/api/v1/operator/updates/arrivals", operator(gateway.arrivals)},
 		{backgroundRequest, http.MethodGet, "/api/v1/operator/events", operator(gateway.listEvents)},
 		{backgroundRequest, http.MethodPost, "/api/v1/operator/events/{eventId}/retry", operator(gateway.retry)},
 		{backgroundRequest, http.MethodPost, "/api/v1/operator/events/{eventId}/resolve", operator(gateway.resolve)},
