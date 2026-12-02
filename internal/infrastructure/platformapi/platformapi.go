@@ -107,10 +107,11 @@ type settingsProfileJSON struct {
 }
 
 type settingsJSON struct {
-	Profile  *settingsProfileJSON          `json:"profile"`
-	Card     *participant.CardReadiness    `json:"card"`
-	Returns  *participant.Returns          `json:"returns"`
-	Delivery *participant.DeliverySettings `json:"delivery"`
+	AllowContentCopy *bool                         `json:"allowContentCopy"`
+	Profile          *settingsProfileJSON          `json:"profile"`
+	Card             *participant.CardReadiness    `json:"card"`
+	Returns          *participant.Returns          `json:"returns"`
+	Delivery         *participant.DeliverySettings `json:"delivery"`
 }
 
 // New — клиент API сервера со своим транспортом под одновременность вызовов.
@@ -176,7 +177,12 @@ func (c *Client) MarketplaceSettings(ctx context.Context, tenantID ids.TenantID)
 		return ports.ShopSettings{}, ports.ErrInvalidSettings
 	}
 	settings := ports.ShopSettings{
-		Profile: participant.Profile{Name: answer.Profile.Name, Logo: answer.Profile.Logo, Mark: answer.Profile.Mark},
+		AllowContentCopy: answer.AllowContentCopy,
+		Profile: participant.Profile{
+			Name: answer.Profile.Name,
+			Logo: answer.Profile.Logo,
+			Mark: answer.Profile.Mark,
+		},
 		Card:    *answer.Card,
 		Returns: answer.Returns,
 	}

@@ -129,6 +129,9 @@ func (s *Settings) SyncOne(ctx context.Context, tenantID ids.TenantID) (bool, er
 			return err
 		}
 		changed = changed || cardChanged
+		if settings.AllowContentCopy != nil {
+			changed = p.ApplyContentCopy(*settings.AllowContentCopy, now) || changed
+		}
 
 		if err := s.recordResyncedCardFields(ctx, tx, tenantID, cardBefore, p.State().StoreCard, now); err != nil {
 			return err
@@ -140,8 +143,10 @@ func (s *Settings) SyncOne(ctx context.Context, tenantID ids.TenantID) (bool, er
 		if err := tx.Participants().Update(ctx, p); err != nil {
 			return err
 		}
-		if err := tx.Outbox().Enqueue(ctx, ports.StoreCardTask(tenantID, now)); err != nil {
-			return err
+		if shopChanged || cardChanged {
+			if err := tx.Outbox().Enqueue(ctx, ports.StoreCardTask(tenantID, now)); err != nil {
+				return err
+			}
 		}
 		if !shopChanged && oldName == p.Name() {
 			return nil

@@ -277,3 +277,35 @@ func TestCardOnlySettingsDoNotReindex(t *testing.T) {
 		t.Fatal(store.OutboxRows())
 	}
 }
+
+func TestCopyPermissionSettingsDoNotReindexShopOffers(t *testing.T) {
+	store, clock, service := setup(t)
+	ctx := context.Background()
+	if _, err := service.Create(ctx, appparticipant.CreateCommand{TenantID: "t1", Name: "Магазин"}); err != nil {
+		t.Fatal(err)
+	}
+	platform := fake.NewPlatform()
+	syncer := appparticipant.NewSettings(store, platform, clock, &fake.IDs{})
+	snapshot := ports.ShopSettings{Profile: participant.Profile{Name: "Магазин"}}
+	platform.SetSettings("t1", snapshot)
+	if _, err := syncer.SyncOne(ctx, "t1"); err != nil {
+		t.Fatal(err)
+	}
+
+	before := len(store.OutboxRows())
+	for _, allowed := range []bool{true, false} {
+		snapshot.AllowContentCopy = &allowed
+		platform.SetSettings("t1", snapshot)
+		changed, err := syncer.SyncOne(ctx, "t1")
+		if err != nil || !changed {
+			t.Fatalf("разрешение %v: %v, %v", allowed, changed, err)
+		}
+		state, ok := store.Participant("t1")
+		if !ok || state.AllowContentCopy != allowed {
+			t.Fatalf("участник: %+v", state)
+		}
+	}
+	if len(store.OutboxRows()) != before {
+		t.Fatal("разрешение на копирование поставило обновление предложений")
+	}
+}

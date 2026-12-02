@@ -61,7 +61,7 @@ func reindex(ctx context.Context, cfg config.Config, logger *slog.Logger) error 
 	references := appreference.NewService(uow, clock.System{}, random.IDs{}, nil, appreference.Config{})
 	resolver := referencecatalog.New(references)
 	variants := appcatalog.NewVariantKeys(resolver, resolver)
-	items := appcatalog.NewItemProjection(postgres.NewItemProjection(postgres.Single(pool)), index)
+	items := appcatalog.NewItemProjection(postgres.NewItemProjection(postgres.Single(pool), cfg.Images), index)
 	indexer := appcatalog.NewIndexer(
 		items,
 		uow,

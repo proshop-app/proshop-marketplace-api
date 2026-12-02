@@ -53,10 +53,11 @@ type QuoteRequest struct {
 
 // ShopSettings — настройки магазина для маркетплейса.
 type ShopSettings struct {
-	Profile  participant.Profile
-	Card     participant.CardReadiness
-	Returns  *participant.Returns
-	Delivery participant.DeliverySettings
+	AllowContentCopy *bool
+	Profile          participant.Profile
+	Card             participant.CardReadiness
+	Returns          *participant.Returns
+	Delivery         participant.DeliverySettings
 }
 
 // PlatformAPI — доверенный канал продавца; публичная цена канала marketplace.

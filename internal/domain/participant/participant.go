@@ -24,17 +24,18 @@ type Origin struct {
 
 // State — плоский снимок агрегата для хранения.
 type State struct {
-	StoreCard      StoreCard
-	Trust          string
-	ApprovedOffers int
-	TenantID       ids.TenantID
-	Slug           string
-	Name           string
-	Stage          Stage
-	Enabled        bool
-	Delivery       DeliverySettings
-	AwaitingReview bool
-	LastDecision   *LastDecision
+	StoreCard        StoreCard
+	Trust            string
+	ApprovedOffers   int
+	TenantID         ids.TenantID
+	Slug             string
+	Name             string
+	Stage            Stage
+	Enabled          bool
+	Delivery         DeliverySettings
+	AwaitingReview   bool
+	AllowContentCopy bool
+	LastDecision     *LastDecision
 	// SettingsSyncedAt — когда настройки магазина последний раз прочитаны с сервера; ноль — ещё не читались.
 	SettingsSyncedAt time.Time
 	Version          int64

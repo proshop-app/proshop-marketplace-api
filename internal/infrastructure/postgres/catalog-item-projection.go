@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 )
 
 const itemContentWithCodes = `(i.content || jsonb_build_object('barcodes',ARRAY(
@@ -22,8 +23,9 @@ SELECT i.id::text,i.index_revision::text,` + itemContentWithCodes + `,i.state='m
         WHERE p.item_id=i.id AND ` + visibleOfferSQL + ` AND COALESCE(sd.offer_enabled AND sd.offer_active,true)
         AND NOT EXISTS(SELECT FROM marketplace_tenant_deletions x WHERE x.tenant_id=p.tenant_id)
         ORDER BY p.tenant_id)),
-    to_json(ARRAY(SELECT r.id::text FROM catalog_items r WHERE r.merged_into_id=i.id ORDER BY r.id))
-FROM records i ORDER BY i.id`
+    to_json(ARRAY(SELECT r.id::text FROM catalog_items r WHERE r.merged_into_id=i.id ORDER BY r.id)),
+    COALESCE(src.tenant_id,''),src.description,COALESCE(src.image,''),src.assets
+FROM records i ` + itemContentSourceJoin + ` ORDER BY i.id`
 const pendingItemDocuments = `WITH records AS MATERIALIZED (
     SELECT * FROM catalog_items WHERE index_pending ORDER BY id LIMIT $1)` + projectionColumns
 const pageItemDocuments = `WITH records AS MATERIALIZED (
@@ -32,11 +34,14 @@ const confirmItemDocuments = `UPDATE catalog_items i SET index_pending=false
     FROM unnest($1::bigint[],$2::bigint[]) v(id,rev) WHERE i.id=v.id AND i.index_revision=v.rev AND i.index_pending`
 
 // ItemProjection читает готовые к публикации ревизии товаров.
-type ItemProjection struct{ source *connectionSource }
+type ItemProjection struct {
+	source *connectionSource
+	origin catalog.ImageStorageOrigin
+}
 
 // NewItemProjection соединяет источник документов с их публикацией.
-func NewItemProjection(pool *ClassPool) *ItemProjection {
-	return &ItemProjection{newConnectionSource(pool)}
+func NewItemProjection(pool *ClassPool, origin catalog.ImageStorageOrigin) *ItemProjection {
+	return &ItemProjection{source: newConnectionSource(pool), origin: origin}
 }
 
 // PendingItems читает наиболее ранние номера с изменившейся проекцией.
@@ -58,24 +63,9 @@ func (r *ItemProjection) documents(ctx context.Context, query string, args ...an
 		}
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
-			var doc ports.ItemDocument
-			var content, tenants, merged []byte
-			if err := rows.Scan(&doc.ItemID, &doc.Revision, &content, &doc.Deleted, &tenants, &merged); err != nil {
+			doc, err := readItemDocument(rows, r.origin)
+			if err != nil {
 				return err
-			}
-			if !doc.Deleted {
-				if err := json.Unmarshal(tenants, &doc.TenantIDs); err != nil {
-					return err
-				}
-				if err := json.Unmarshal(merged, &doc.MergedIDs); err != nil {
-					return err
-				}
-				slices.Sort(doc.TenantIDs)
-				item := ports.IndexItem{ID: doc.ItemID, SellersCount: len(doc.TenantIDs)}
-				if err := json.Unmarshal(content, &item.ItemContent); err != nil {
-					return err
-				}
-				doc.Item = &item
 			}
 			result = append(result, doc)
 		}
@@ -100,4 +90,53 @@ func (r *ItemProjection) ConfirmItems(ctx context.Context, docs []ports.ItemDocu
 		_, err := execSQL(ctx, db, confirmItemDocuments, ids, revs)
 		return err
 	})
+}
+
+func readItemDocument(row rowScanner, origin catalog.ImageStorageOrigin) (ports.ItemDocument, error) {
+	var doc ports.ItemDocument
+	var content, tenants, merged, assets []byte
+	var source, image string
+	var description *string
+	err := row.Scan(
+		&doc.ItemID,
+		&doc.Revision,
+		&content,
+		&doc.Deleted,
+		&tenants,
+		&merged,
+		&source,
+		&description,
+		&image,
+		&assets,
+	)
+	if err != nil || doc.Deleted {
+		return doc, err
+	}
+	if err := json.Unmarshal(tenants, &doc.TenantIDs); err != nil {
+		return doc, err
+	}
+	if err := json.Unmarshal(merged, &doc.MergedIDs); err != nil {
+		return doc, err
+	}
+	slices.Sort(doc.TenantIDs)
+	item := ports.IndexItem{ID: doc.ItemID, SellersCount: len(doc.TenantIDs)}
+	if err := json.Unmarshal(content, &item.ItemContent); err != nil {
+		return doc, err
+	}
+	item.Description = description
+	item.Images = []string{}
+	if source != "" {
+		gallery, err := itemSourceGallery(origin, image, assets)
+		if err != nil {
+			return doc, err
+		}
+		item.AllowContentCopy = true
+		item.ContentSourceTenantID = source
+		item.Images = gallery.Images
+		if gallery.ImageURL != nil {
+			item.ImageURL = gallery.ImageURL
+		}
+	}
+	doc.Item = &item
+	return doc, nil
 }

@@ -9,8 +9,10 @@ import (
 // IndexItem дополняет содержимое записи номером и числом магазинов.
 type IndexItem struct {
 	catalog.ItemContent
-	ID           string `json:"itemId"`
-	SellersCount int    `json:"sellersCount"`
+	ID                    string `json:"itemId"`
+	SellersCount          int    `json:"sellersCount"`
+	AllowContentCopy      bool   `json:"allowContentCopy"`
+	ContentSourceTenantID string `json:"contentSourceTenantId,omitempty"`
 }
 
 // ItemDocument описывает ревизию записи поискового поколения.
@@ -30,6 +32,7 @@ type ItemIndex interface {
 
 // ItemProjectionStore читает состав магазинов и отмечает доставленные ревизии.
 type ItemProjectionStore interface {
+	RefreshItemPermissions(context.Context, int) error
 	PendingItems(context.Context, int) ([]ItemDocument, error)
 	ItemPage(context.Context, int64, int) ([]ItemDocument, error)
 	ConfirmItems(context.Context, []ItemDocument) error

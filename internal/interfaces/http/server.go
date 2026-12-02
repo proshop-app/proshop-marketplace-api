@@ -42,6 +42,7 @@ type Check struct {
 // Deps — сценарии и служебное, из которых собираются маршруты.
 type Deps struct {
 	Items                  *catalogitem.Operator
+	ItemContentCopy        *catalogitem.ContentCopy
 	Cities                 *appbuyer.Cities
 	RequestTimeout         time.Duration
 	ReferenceImportTimeout time.Duration

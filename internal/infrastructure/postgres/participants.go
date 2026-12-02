@@ -20,7 +20,7 @@ const (
 	participantColumns = `
 		tenant_id, slug, name, stage, enabled, awaiting_review,
 		settings_synced_at, version, created_at, updated_at,
-		delivery_settings, trust, approved_offers, last_decision, store_card`
+		delivery_settings, trust, approved_offers, last_decision, store_card, allow_content_copy`
 
 	selectParticipant = `
 		SELECT ` + participantColumns + `
@@ -43,9 +43,10 @@ const (
 		INSERT INTO participants (
 			tenant_id, slug, name, stage, enabled, awaiting_review,
 			settings_synced_at, version, created_at, updated_at,
-			delivery_settings, trust, approved_offers, delivery_valid, last_decision, store_card, card_ready
+			delivery_settings, trust, approved_offers, delivery_valid,
+			last_decision, store_card, card_ready, allow_content_copy
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		ON CONFLICT DO NOTHING`
 
 	// selectInsertConflict говорит, чья строка помешала вставке: тот же магазин или
@@ -73,7 +74,8 @@ const (
 			delivery_valid = $15,
 			last_decision = $16,
 			store_card = $17,
-			card_ready = $18
+			card_ready = $18,
+			allow_content_copy = $19
 		WHERE tenant_id = $1 AND stage = $2 AND version = $3`
 )
 
@@ -193,6 +195,7 @@ func (r *Participants) Add(ctx context.Context, p *participant.Participant) erro
 		encodeLastDecision(s.LastDecision),
 		card,
 		p.CardReady(),
+		s.AllowContentCopy,
 	)
 
 	switch {
@@ -242,6 +245,7 @@ func (r *Participants) Update(ctx context.Context, p *participant.Participant) e
 		encodeLastDecision(s.LastDecision),
 		card,
 		p.CardReady(),
+		s.AllowContentCopy,
 	)
 
 	switch {
@@ -285,6 +289,7 @@ func scanParticipant(row rowScanner) (*participant.Participant, error) {
 		&state.ApprovedOffers,
 		&decision,
 		&card,
+		&state.AllowContentCopy,
 	)
 	if err != nil {
 		return nil, err
