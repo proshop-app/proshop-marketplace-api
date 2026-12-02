@@ -24,6 +24,7 @@ const (
 )
 
 type operatorHandlers struct {
+	updates        *appoperator.Updates
 	dispatcher     *messaging.Dispatcher
 	auth           *appoperator.Auth
 	events         *messaging.Events

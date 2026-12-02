@@ -65,6 +65,7 @@ type services struct {
 	promotion         *apppromotion.Service
 	moderationMetrics *jobs.ModerationMetrics
 	moderation        *appmoderation.Service
+	operatorUpdates   *appoperator.Updates
 	operatorAuth      *appoperator.Auth
 	events            *messaging.Events
 	taxonomy          *apptaxonomy.Service

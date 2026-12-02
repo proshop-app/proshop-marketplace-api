@@ -24,7 +24,7 @@ const (
 	bulkAllowedReasons     = ` AND cardinality(moderation_reason_keys(reasons)) > 0`
 	bulkReasonsFilter      = ` AND moderation_reason_keys(reasons) <@ $%d::text[]`
 	bulkCursorPage         = ` AND id > $%d::uuid ORDER BY id LIMIT $%d`
-	bulkOpenWhere          = ` FROM moderation_cases WHERE status = 'open'`
+	bulkOpenWhere          = ` FROM moderation_cases WHERE ` + moderationWaiting
 	bulkProbationPredicate = ` AND moderation_reason_keys(reasons) = ARRAY['moderation.probation']::text[]`
 	bulkCount              = `SELECT count(*), count(DISTINCT tenant_id),
         count(*) - (SELECT count(*) %s)`

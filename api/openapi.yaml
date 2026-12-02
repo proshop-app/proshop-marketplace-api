@@ -1717,6 +1717,73 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /api/v1/operator/updates:
+    get:
+      tags:
+      - operator
+      operationId: operatorUpdates
+      summary: Версии списков и размеры очередей оператора
+      security: *id0012
+      responses:
+        '200':
+          description: Сводка очередей
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperatorUpdates'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /api/v1/operator/updates/arrivals:
+    get:
+      tags:
+      - operator
+      operationId: operatorArrivals
+      summary: Поступления в открытом списке между двумя снимками
+      security: *id0012
+      parameters:
+      - name: section
+        in: query
+        required: true
+        schema:
+          type: string
+          enum: [participants, moderation]
+      - name: after
+        in: query
+        required: true
+        description: observedAt просмотренного снимка, граница исключена.
+        schema:
+          type: string
+      - name: through
+        in: query
+        required: true
+        description: observedAt текущего снимка, граница включена.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Число поступлений
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [added]
+                properties:
+                  added:
+                    type: integer
+                    format: int64
+                    minimum: 0
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /api/v1/operator/events:
     get:
       tags:
@@ -8372,6 +8439,29 @@ components:
             message: *id0014
         case:
           $ref: '#/components/schemas/ModerationCase'
+    OperatorUpdates:
+      type: object
+      required: [participants, moderation, observedAt]
+      properties:
+        participants:
+          $ref: '#/components/schemas/OperatorUpdateSection'
+        moderation:
+          $ref: '#/components/schemas/OperatorUpdateSection'
+        observedAt:
+          type: string
+          description: Время чтения снимка, микросекунды Unix в десятичной записи.
+    OperatorUpdateSection:
+      type: object
+      required: [version, waiting]
+      properties:
+        version:
+          type: string
+          description: Версия списка по времени последнего изменения, десятичная строка.
+        waiting:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Сколько записей сейчас ждут решения.
     Operator:
       type: object
       required:

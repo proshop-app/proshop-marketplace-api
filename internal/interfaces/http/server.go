@@ -65,6 +65,7 @@ type Deps struct {
 	OperatorToken          string
 	// ReferenceReadToken — токен читателя реестра: снимок, resolve и чтение записей без прав оператора.
 	ReferenceReadToken string
+	OperatorUpdates    *appoperator.Updates
 	OperatorAuth       *appoperator.Auth
 	Dispatcher         *messaging.Dispatcher
 	Events             *messaging.Events
@@ -92,6 +93,7 @@ func routes(deps Deps) []route {
 	machine := func(next http.HandlerFunc) http.HandlerFunc { return serverAPI(deps.ServerAPIToken, next) }
 	gateway := &operatorHandlers{
 		auth:           deps.OperatorAuth,
+		updates:        deps.OperatorUpdates,
 		events:         deps.Events,
 		dispatcher:     deps.Dispatcher,
 		origin:         deps.OperatorOrigin,

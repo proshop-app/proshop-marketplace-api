@@ -207,6 +207,7 @@ func (s *server) httpServer() *http.Server {
 		// потребители реестра читают своим токеном, мутации — только у оператора
 		ReferenceReadToken: cfg.Reference.ReadToken,
 		OperatorAuth:       s.app.operatorAuth,
+		OperatorUpdates:    s.app.operatorUpdates,
 		Events:             s.app.events,
 		Dispatcher:         s.app.dispatcher,
 		OperatorOrigin:     cfg.Operator.Origin,

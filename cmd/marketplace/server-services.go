@@ -59,6 +59,8 @@ func (s *server) services(ctx context.Context) (services, error) {
 	}
 
 	var app services
+	updates := postgres.NewOperatorUpdates(s.store.pools.Class(ports.DatabaseBackground))
+	app.operatorUpdates = appoperator.NewUpdates(updates, deps.clock)
 	if err := s.buildCatalogServices(deps, &app); err != nil {
 		return services{}, err
 	}

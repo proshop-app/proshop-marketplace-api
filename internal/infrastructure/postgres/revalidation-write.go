@@ -65,7 +65,8 @@ const (
             opened_at = EXCLUDED.opened_at,
             decided_at = EXCLUDED.decided_at,
             version = EXCLUDED.version,
-            card = EXCLUDED.card
+            card = EXCLUDED.card,
+            updated_at = clock_timestamp()
         WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS e(id uuid, origin bigint, origin_status text)
             WHERE e.id = c.id AND e.origin > 0 AND c.version = e.origin AND c.status = e.origin_status)`
 	insertRevalidationTasks = `INSERT INTO outbox (kind, tenant_id, dedup_key, payload, next_at, created_at)
