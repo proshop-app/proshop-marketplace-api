@@ -4,12 +4,9 @@ package postgres_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 
-	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -101,20 +98,7 @@ func TestRemoveStoreShowcaseMigration(t *testing.T) {
 	}
 	for i, item := range cases {
 		tenantID := ids.TenantID(fmt.Sprintf("t%d", i+1))
-		seedTenant(t, uow, tenantID, string(tenantID), participant.TenantActive)
-		if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-			tenant, err := tx.Registry().Get(ctx, tenantID)
-			if err != nil {
-				return err
-			}
-			p, err := participant.New(tenant, "Магазин", at(0))
-			if err != nil {
-				return err
-			}
-			return tx.Participants().Add(ctx, p)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		seedMigrationParticipant(t, pool, uow, tenantID)
 
 		if _, err := pool.Exec(ctx, showcaseMigrationSeed, string(tenantID), item.before); err != nil {
 			t.Fatal(err)
@@ -128,14 +112,7 @@ func TestRemoveStoreShowcaseMigration(t *testing.T) {
 	if _, err := pool.Exec(ctx, showcaseMigrationSeedTasks); err != nil {
 		t.Fatal(err)
 	}
-	var stale *participant.Participant
-	if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		var err error
-		stale, err = tx.Participants().Get(ctx, "t1")
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	stale := readMigrationParticipantCard(t, pool, "t1")
 
 	for pass := range 2 {
 		if err := migrateUpTo(ctx, pool, 44); err != nil {
@@ -169,18 +146,10 @@ func TestRemoveStoreShowcaseMigration(t *testing.T) {
 			t.Fatal(count, err)
 		}
 		if pass == 0 {
-			if _, err := stale.HideCard(participant.CardLogo, "Другая причина", at(1)); err != nil {
-				t.Fatal(err)
-			}
-			err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-				return tx.Participants().Update(ctx, stale)
-			})
-			if !errors.Is(err, participant.ErrConflict) {
-				t.Fatalf("старый снимок перезаписал миграцию: %v", err)
-			}
 			if err := postgres.MigrateDownTo(ctx, pool, 43); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
+	checkMigrationRejectsStaleCard(t, pool, stale)
 }

@@ -7,7 +7,9 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 )
 
-// ItemProjection читает готовые к публикации ревизии товаров.
+const itemProjectionBatch = 100
+
+// ItemProjection публикует ревизии из фоновой очереди.
 type ItemProjection struct {
 	store ports.ItemProjectionStore
 	index ports.ItemIndex
@@ -20,7 +22,10 @@ func NewItemProjection(store ports.ItemProjectionStore, index ports.ItemIndex) *
 
 // Publish фиксирует только успешно доставленные ревизии. Новое изменение останется в очереди.
 func (p *ItemProjection) Publish(ctx context.Context) (int, error) {
-	docs, err := p.store.PendingItems(ctx, 100)
+	if err := p.store.RefreshItemPermissions(ctx, itemProjectionBatch); err != nil {
+		return 0, err
+	}
+	docs, err := p.store.PendingItems(ctx, itemProjectionBatch)
 	if err != nil || len(docs) == 0 {
 		return 0, err
 	}

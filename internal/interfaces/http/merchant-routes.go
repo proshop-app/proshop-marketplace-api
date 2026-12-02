@@ -7,6 +7,12 @@ func participantRoutes(deps Deps, machine, operator routeGuard) []route {
 	statuses := &statusHandlers{service: deps.Statuses}
 
 	return []route{
+		{
+			writeRequest,
+			http.MethodPost,
+			"/api/v1/internal/tenants/{tenantId}/catalog-items/{itemId}/authorize-images",
+			machine(itemContentCopyHandler(deps.ItemContentCopy)),
+		},
 		{readRequest, http.MethodGet, "/api/v1/shops", participants.shops},
 		{readRequest, http.MethodGet, shopDirectoryPath, participants.shopDirectory},
 		{readRequest, http.MethodGet, "/api/v1/shops/{slug}", publicBuyer(deps.Auth, participants.shop)},

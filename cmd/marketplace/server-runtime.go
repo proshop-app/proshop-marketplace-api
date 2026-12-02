@@ -11,6 +11,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/catalogitem"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
 	infrakafka "github.com/proshop-app/proshop-marketplace/internal/infrastructure/kafka"
@@ -181,6 +182,9 @@ func (s *server) httpServer() *http.Server {
 			Probe:    func(ctx context.Context) error { return infrakafka.Ping(ctx, cfg.Kafka.Brokers) },
 		},
 	}
+	itemContentCopy := catalogitem.NewContentCopy(
+		postgres.NewItemContentSource(s.store.pools.Class(ports.DatabaseWrite), cfg.Images),
+	)
 	handler := transport.NewHandler(transport.Deps{
 		RequestTimeout:         cfg.HTTP.RequestTimeout,
 		ReferenceImportTimeout: cfg.HTTP.ReferenceImportTimeout,
@@ -192,6 +196,7 @@ func (s *server) httpServer() *http.Server {
 		Moderation:             s.app.moderation,
 		Taxonomy:               s.app.taxonomy,
 		Items:                  s.app.itemOperator,
+		ItemContentCopy:        itemContentCopy,
 		Catalog:                s.app.queries,
 		Alternatives:           s.app.alternatives,
 		SearchFeedback:         s.app.searchFeedback,

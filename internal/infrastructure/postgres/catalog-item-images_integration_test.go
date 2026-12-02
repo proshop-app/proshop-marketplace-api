@@ -24,6 +24,8 @@ func TestCatalogItemCreatorImages(t *testing.T) {
 	creator.Snapshot.Card.Image = "shop-b/products/front|2.webp"
 	creator.Snapshot.Card.Assets = []string{"shop-b/products/back.webp", creator.Snapshot.Card.Image}
 	f.apply(t, creator)
+	testItemExec(t, f.pool, seedItemVerdict, "shop-b", "p1", at(1))
+	testItemExec(t, f.pool, setItemCopyPermission, "shop-b", true)
 	other := itemTestEvent("shop-a", "p1", "Acme", "K12", 0, 1)
 	other.Snapshot.Card.Image = "shop-a/products/other.webp"
 	f.apply(t, other)
@@ -32,7 +34,7 @@ func TestCatalogItemCreatorImages(t *testing.T) {
 	if a.item != b.item || a.source != "exact_match" || b.source != "created" {
 		t.Fatal(a, b)
 	}
-	projection := postgres.NewItemProjection(postgres.Single(f.pool))
+	projection := postgres.NewItemProjection(postgres.Single(f.pool), itemTestImageOrigin)
 	docs, err := projection.PendingItems(ctx, 10)
 	if err != nil || len(docs) != 1 || docs[0].Item == nil {
 		t.Fatal(docs, err)
@@ -48,6 +50,8 @@ func TestCatalogItemCreatorImages(t *testing.T) {
 	second := itemTestEvent("shop-c", "p2", "Acme", "K13", 0, 1)
 	second.Snapshot.Card.Assets = []string{"shop-c/products/side.webp"}
 	f.apply(t, second)
+	testItemExec(t, f.pool, seedItemVerdict, "shop-c", "p2", at(1))
+	testItemExec(t, f.pool, setItemCopyPermission, "shop-c", true)
 	testItemExec(t, f.pool, clearTestItemImages, f.link(t, "shop-c", "p2").item)
 	testItemExec(t, f.pool, clearTestItemImages, b.item)
 	store := postgres.NewItemImages(f.pool)

@@ -440,6 +440,45 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api/v1/internal/tenants/{tenantId}/catalog-items/{itemId}/authorize-images:
+    post:
+      tags: [internal]
+      operationId: authorizeCatalogItemImageCopy
+      summary: Проверить разрешение на импорт фотографий по номеру товара
+      description: Площадка сверяет все адреса с актуальной галереей разрешившего магазина.
+      security: [{ serverApiToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - name: itemId
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/CatalogItemId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [images]
+              properties:
+                images:
+                  type: array
+                  minItems: 1
+                  items: { type: string, format: uri, maxLength: 2048 }
+      responses:
+        "200":
+          description: Результат проверки всех адресов
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [allowed]
+                properties:
+                  allowed: { type: boolean }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/internal/tenants/{tenantId}/settings/sync:
     post:
       tags: [internal]

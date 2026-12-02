@@ -251,12 +251,12 @@ func TestStoreSummaryDrainsLateSourceInPages(t *testing.T) {
 func TestStoreSummaryMigrationQueuesExistingCatalog(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
-	if err := postgres.MigrateDownTo(ctx, pool, 79); err != nil {
-		t.Fatal(err)
-	}
 	uow := postgres.NewUnitOfWork(pool)
 	clock := fake.NewClock(at(12))
 	seedSummarySeller(t, uow, clock)
+	if err := postgres.MigrateDownTo(ctx, pool, 79); err != nil {
+		t.Fatal(err)
+	}
 	product, err := catalog.NewProduct(summarySnapshot("p1", "c1", "", 100, 4, 10), clock.Now())
 	if err != nil {
 		t.Fatal(err)

@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -64,20 +62,7 @@ func TestRemoveStoreCardSettingsMigration(t *testing.T) {
 	}
 	for i, item := range cases {
 		tenant := ids.TenantID(fmt.Sprintf("t%d", i+1))
-		seedTenant(t, uow, tenant, string(tenant), participant.TenantActive)
-		if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-			state, err := tx.Registry().Get(ctx, tenant)
-			if err != nil {
-				return err
-			}
-			member, err := participant.New(state, "Магазин", at(0))
-			if err != nil {
-				return err
-			}
-			return tx.Participants().Add(ctx, member)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		seedMigrationParticipant(t, pool, uow, tenant)
 		if _, err := pool.Exec(ctx, retiredCardSeed, string(tenant), item.missing); err != nil {
 			t.Fatal(err)
 		}

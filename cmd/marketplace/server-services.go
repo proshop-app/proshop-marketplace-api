@@ -135,7 +135,7 @@ func (s *server) buildCatalogServices(deps serviceDependencies, app *services) e
 	operatorItems := postgres.NewOperatorItems(s.store.pools.Class(ports.DatabaseBackground))
 	app.itemOperator = catalogitem.NewOperator(operatorItems, operatorItems, s.logger)
 	app.itemProjection = appcatalog.NewItemProjection(
-		postgres.NewItemProjection(s.store.pools.Class(ports.DatabaseBackground)),
+		postgres.NewItemProjection(s.store.pools.Class(ports.DatabaseBackground), cfg.Images),
 		s.store.index,
 	)
 	indexer := appcatalog.NewIndexer(
