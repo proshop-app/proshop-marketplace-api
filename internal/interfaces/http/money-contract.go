@@ -75,6 +75,9 @@ func publicMoneyRoute(method, path string) bool {
 		}
 		return true
 	}
+	if path == "/api/v1/catalog/items/{itemId}/sellers" {
+		return true
+	}
 	for _, prefix := range []string{
 		"/api/v1/catalog/offers",
 		"/api/v1/catalog/variants",

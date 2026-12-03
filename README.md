@@ -150,7 +150,7 @@ goose встроен в `cmd/migrate` и закреплён в `go.mod`. `GOTOOL
 | `GET /metrics` | открыт | метрики Prometheus |
 | `GET /api/v1/catalog/offers` | открыт | `ids` (повторяемый, 1–20 offerId): карточки в порядке первого вхождения, без фильтров выдачи; контекст доставки допустим. Обычная выдача: `q`, `tenant`, `category`, `tag`, `priceMin`, `priceMax`, `inStock`, `sort` (`relevance`, `price_asc`, `price_desc`, `newest`), `limit` ≤ 100, `offset` |
 | `GET /api/v1/catalog/offers/{offerId}` | открыт | карточка; `offerId` = `<tenantId>~<productId>` |
-| `GET /api/v1/catalog/offers/{offerId}/alternatives` | открыт | [варианты той же модели в других магазинах](docs/product-identity.md) |
+| `GET /api/v1/catalog/items/{itemId}/sellers` | открыт | [страница магазинов, где продаётся товар](docs/product-identity.md) |
 | `POST/GET/DELETE /api/v1/operator/session` | оператор платформы | вход по паролю, текущая сессия, выход |
 | `PUT /api/v1/operator/participants/{tenantId}/delivery` | оператор | регионы ISO и перевозчики, CAS по version |
 | `GET /api/v1/operator/events` | оператор | пагинация и фильтры запаркованных сообщений |

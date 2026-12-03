@@ -10,15 +10,14 @@ func catalogRoutes(deps Deps) []route {
 		trustedProxies: deps.TrustedProxies,
 	}
 	catalog := &catalogHandlers{
-		queries:            deps.Catalog,
-		alternativeQueries: deps.Alternatives,
-		search:             search,
+		queries: deps.Catalog,
+		search:  search,
 	}
 
 	return []route{
 		{readRequest, http.MethodGet, "/api/v1/recommendations", publicBuyer(deps.Auth, catalog.recommendations)},
 		{readRequest, http.MethodGet, "/api/v1/catalog/offers/{offerId}/reviews", catalog.reviews},
-		{readRequest, http.MethodGet, "/api/v1/catalog/offers/{offerId}/alternatives", catalog.alternatives},
+		{readRequest, http.MethodGet, "/api/v1/catalog/items/{itemId}/sellers", catalog.itemSellers},
 		{readRequest, http.MethodGet, "/api/v1/catalog/offers", catalog.list},
 		{writeRequest, http.MethodPost, "/api/v1/search/feedback", search.record},
 		{readRequest, http.MethodGet, "/api/v1/catalog/offers/{offerId}", catalog.card},

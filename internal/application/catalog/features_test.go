@@ -429,13 +429,13 @@ func TestRecommendationReadsCurrentItemCount(t *testing.T) {
 		states[i].ItemID = &number
 	}
 	index := fake.NewIndex()
-	index.ItemSellers = map[string]int{number: 2}
+	index.SellersCounts = map[string]int{number: 2}
 	features := &fake.CatalogFeatures{States: states}
 	clock := fake.NewClock(time.Time{})
 	q := catalogfixture.NewCatalogQueries(store, index, fake.NewPlatform(), features, features, clock)
 	request := app.RecommendationRequest{Context: app.RecommendationContextHome, Limit: 5}
 	for _, expected := range []int{2, 3} {
-		index.ItemSellers[number] = expected
+		index.SellersCounts[number] = expected
 		page, err := q.Recommend(context.Background(), request)
 		if err != nil || len(page.Items) == 0 {
 			t.Fatal(page, err)

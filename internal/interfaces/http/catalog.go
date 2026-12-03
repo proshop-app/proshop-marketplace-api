@@ -74,9 +74,8 @@ type offerPresentation interface {
 }
 
 type catalogHandlers struct {
-	alternativeQueries *appcatalog.AlternativeQueries
-	queries            *appcatalog.Queries
-	search             *searchHandlers
+	queries *appcatalog.Queries
+	search  *searchHandlers
 }
 
 func toOfferJSON(doc ports.OfferDocument, view offerPresentation) offerJSON {

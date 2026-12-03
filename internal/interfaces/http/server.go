@@ -53,7 +53,6 @@ type Deps struct {
 	Moderation             *appmoderation.Service
 	Taxonomy               *apptaxonomy.Service
 	Catalog                *appcatalog.Queries
-	Alternatives           *appcatalog.AlternativeQueries
 	SearchFeedback         *searchfeedback.Feedback
 	SearchBuyerKeys        *searchfeedback.BuyerKeys
 	Participants           *appparticipant.Service

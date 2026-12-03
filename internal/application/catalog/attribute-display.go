@@ -126,7 +126,7 @@ func (v *taxonomyDisplay) valueMeta(field taxonomy.Attribute, dictionaries []str
 	return field.ValuesMeta[value]
 }
 
-func (v *taxonomyDisplay) variantAxes(offer ports.OfferDocument) []VariantValue {
+func (v *taxonomyDisplay) variantAttributes(offer ports.OfferDocument) []VariantValue {
 	if offer.Variants == nil {
 		return []VariantValue{}
 	}
@@ -151,6 +151,7 @@ func (v *taxonomyDisplay) presentVariantOption(option *VariantOption, offers []p
 	}
 	option.Name = field.BuyerName()
 	if !field.DictionarySelection {
+		orderVariantEnum(option.Values, field.Values)
 		return
 	}
 	var dictionaries []string
@@ -176,6 +177,22 @@ func (v *taxonomyDisplay) presentVariantOption(option *VariantOption, offers []p
 			return value.Meta.Order
 		},
 	)
+}
+
+func orderVariantEnum(values []VariantValue, options []string) {
+	if len(options) == 0 {
+		return
+	}
+	positions := make(map[string]int, len(values))
+	for _, value := range values {
+		positions[value.Value] = len(options)
+	}
+	for i, value := range options {
+		positions[value] = i
+	}
+	slices.SortStableFunc(values, func(a, b VariantValue) int {
+		return cmp.Compare(positions[a.Value], positions[b.Value])
+	})
 }
 
 func sortAttributeValues[T any](

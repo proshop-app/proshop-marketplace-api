@@ -7,6 +7,8 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
+const maxOfferCards = 1000
+
 type offerCardsQuery struct {
 	Offers []offerIdentity `json:"offers"`
 }
@@ -20,7 +22,7 @@ func (x *Index) GetMany(ctx context.Context, offerIDs []ids.OfferID) ([]ports.Of
 	if len(offerIDs) == 0 {
 		return nil, nil
 	}
-	if len(offerIDs) > ports.MaxAlternativeShops*ports.MaxOffersPerAlternativeShop {
+	if len(offerIDs) > maxOfferCards {
 		return nil, ErrInvalid.WithMessage("слишком много предложений в пакете")
 	}
 	request := offerCardsQuery{Offers: make([]offerIdentity, 0, len(offerIDs))}

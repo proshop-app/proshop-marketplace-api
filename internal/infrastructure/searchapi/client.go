@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	contractVersion         = 15
+	contractVersion         = 16
 	generationSchemaVersion = 14
 	apiPath                 = "/api/v1/internal/marketplace"
 	batchLimit              = 200
