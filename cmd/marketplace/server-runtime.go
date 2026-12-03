@@ -198,7 +198,6 @@ func (s *server) httpServer() *http.Server {
 		Items:                  s.app.itemOperator,
 		ItemContentCopy:        itemContentCopy,
 		Catalog:                s.app.queries,
-		Alternatives:           s.app.alternatives,
 		SearchFeedback:         s.app.searchFeedback,
 		SearchBuyerKeys:        s.app.searchBuyerKeys,
 		Participants:           s.app.participants,

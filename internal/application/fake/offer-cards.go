@@ -7,16 +7,6 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-// AlternativeOffers подменяет отбор предложений по номеру товара в тестах приложения.
-type AlternativeOffers func(context.Context, ids.OfferID) (ports.AlternativeSelection, error)
-
-// SelectAlternatives передаёт отбор тестовому обработчику.
-func (selectOffers AlternativeOffers) SelectAlternatives(
-	ctx context.Context, id ids.OfferID,
-) (ports.AlternativeSelection, error) {
-	return selectOffers(ctx, id)
-}
-
 // GetMany читает выбранные карточки из одного поколения.
 func (x *Index) GetMany(ctx context.Context, offerIDs []ids.OfferID) ([]ports.OfferDocument, error) {
 	if x.BeforeGetMany != nil {

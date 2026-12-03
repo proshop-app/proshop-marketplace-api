@@ -19,7 +19,7 @@ import (
 
 func TestSeparateVariantRequestAndCardReference(t *testing.T) {
 	store, index := fake.NewStore(), fake.NewIndex()
-	// Порядок схемы намеренно отличается: ручка вариантов им больше не пользуется.
+	// Значения идут в порядке справочника, даже когда позиции продавца отличаются.
 	store.SeedTaxonomy(taxonomy.Definition{
 		Attributes: []taxonomy.Attribute{
 			{
@@ -77,11 +77,12 @@ func TestSeparateVariantRequestAndCardReference(t *testing.T) {
 	}
 	body := response.Body.String()
 	for _, expected := range []string{
-		`"values":[{"code":"size","value":"M","meta":{"secondaryLabel":"48"}},{"code":"size","value":"S"}]`,
+		`"values":[{"code":"size","value":"S"},{"code":"size","value":"M","meta":{"secondaryLabel":"48"}}]`,
 		`"price":120`,
 		`"basePrice":123.45`,
 		`"attrs":[{"code":"size","value":"M","meta":{"secondaryLabel":"48"}}]`,
 		`"id":"seller~s"`,
+		`"inStock":false`,
 	} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("нет %s: %s", expected, body)

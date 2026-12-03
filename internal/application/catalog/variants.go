@@ -115,7 +115,7 @@ func variantItems(offers []ports.OfferDocument, view *taxonomyDisplay) []Variant
 	for _, offer := range offers {
 		items = append(items, VariantItem{
 			ID:        offer.ID,
-			Attrs:     view.variantAxes(offer),
+			Attrs:     view.variantAttributes(offer),
 			Position:  offer.Variants.Position,
 			Price:     offer.Price,
 			BasePrice: offer.BasePrice,

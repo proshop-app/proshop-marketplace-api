@@ -13,14 +13,15 @@ import (
 
 // Index — индекс предложений в памяти с поколениями и версиями документов.
 type Index struct {
-	ItemSellers   map[string]int
-	BeforeGetMany func(context.Context, []ids.OfferID) error
-	BeforeGet     func(context.Context, string) error
-	Facets        []ports.Facet
-	mu            sync.Mutex
-	generations   map[string]map[string]ports.OfferDocument
-	active        string
-	counter       int
+	SellersCounts   map[string]int
+	ReadItemSellers func(context.Context, ports.ItemSellersQuery) (ports.ItemSellersPage, error)
+	BeforeGetMany   func(context.Context, []ids.OfferID) error
+	BeforeGet       func(context.Context, string) error
+	Facets          []ports.Facet
+	mu              sync.Mutex
+	generations     map[string]map[string]ports.OfferDocument
+	active          string
+	counter         int
 	// FailPut, если задан, возвращается из записи документов.
 	FailPut error
 	// PutBatches и RejectPut позволяют проверить групповые отправки и изоляцию отказа.
@@ -295,7 +296,7 @@ func (x *Index) ItemCounts(_ context.Context, ids []string) (map[string]int, err
 	defer x.mu.Unlock()
 	counts := make(map[string]int, len(ids))
 	for _, id := range ids {
-		if n, ok := x.ItemSellers[id]; ok {
+		if n, ok := x.SellersCounts[id]; ok {
 			counts[id] = n
 		}
 	}

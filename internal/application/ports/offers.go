@@ -206,6 +206,7 @@ type OfferIndex interface {
 	OfferReader
 	GetMany(context.Context, []ids.OfferID) ([]OfferDocument, error)
 	ItemCounts(context.Context, []string) (map[string]int, error)
+	ItemSellers(context.Context, ItemSellersQuery) (ItemSellersPage, error)
 	SetShopVisibility(context.Context, ShopOfferVisibility) error
 	Group(context.Context, string, string) (OfferGroup, error)
 	// NeedsRebuild сообщает о незавершённой сборке или росте каталога.
