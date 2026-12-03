@@ -4,6 +4,7 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -255,4 +256,34 @@ func TestCheckoutBuyerActionSQL(t *testing.T) {
 	}
 	counter.log(t, "pay-confirm-one-shop")
 
+	platform.Fail("t2", context.DeadlineExceeded)
+	counter.reset()
+	if _, err := service.CancelPaidOrder(ctx, buyerA, c.ID(), "t2"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("отказ магазина должен оставить задачу", err)
+	}
+	counter.log(t, "cancel-paid-unconfirmed")
+	paid, err := service.Get(ctx, buyerA, c.ID())
+	if err != nil || paid.Groups[1].EffectiveStatus() != checkout.GroupPaid {
+		t.Fatal("отмена без подтверждения не меняет оплаченный заказ", paid, err)
+	}
+
+	platform.Fail("t2", nil)
+	clock.Advance(time.Minute)
+	queue := postgres.NewTaskQueue(postgres.Single(traced))
+	executor := appcheckout.NewExecutor(queue, clock, service, nil, 3)
+	claimed, _, err := executor.Refill(ctx, appcheckout.TaskCancelOrder)
+	if err != nil || claimed == 0 {
+		t.Fatal("ожидалась задача оплаченного заказа", claimed, err)
+	}
+	for range claimed {
+		result := <-executor.Results()
+		if result.Err != nil {
+			t.Fatal(result)
+		}
+	}
+	executor.Wait()
+	cancelled, err := service.Get(ctx, buyerA, c.ID())
+	if err != nil || cancelled.Groups[1].EffectiveStatus() != checkout.GroupReturned {
+		t.Fatal("повтор должен записать подтверждение магазина", cancelled, err)
+	}
 }

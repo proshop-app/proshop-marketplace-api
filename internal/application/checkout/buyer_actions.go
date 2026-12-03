@@ -26,7 +26,15 @@ func (s *Service) CancelPaidOrder(
 	tenant ids.TenantID,
 ) (checkout.State, error) {
 	command := func(ctx context.Context, orderID string) (checkout.SellerOrder, error) {
-		return s.platform.CancelPaidOrder(ctx, tenant, orderID)
+		request := orderTask{
+			BuyerID:     buyerID,
+			CheckoutID:  id,
+			PaidOrderID: orderID,
+		}
+		if err := s.enqueuePaidCancellation(ctx, request, tenant); err != nil {
+			return checkout.SellerOrder{}, err
+		}
+		return s.cancelPaidAtShop(ctx, tenant, orderID)
 	}
 	return s.buyerAction(ctx, buyerID, id, tenant, checkout.Group.CancellationByBuyer, command)
 }
@@ -60,17 +68,11 @@ func (s *Service) buyerAction(
 	if err != nil {
 		return checkout.State{}, err
 	}
-	var group *checkout.Group
-	for _, g := range c.Groups() {
-		if g.TenantID == tenant {
-			group = &g
-			break
-		}
+	group, err := buyerActionGroup(c, tenant)
+	if err != nil {
+		return checkout.State{}, err
 	}
-	if group == nil {
-		return checkout.State{}, checkout.ErrNotFound
-	}
-	needed, err := decide(*group)
+	needed, err := decide(group)
 	if err != nil {
 		return checkout.State{}, err
 	}
@@ -86,6 +88,28 @@ func (s *Service) buyerAction(
 	if err != nil {
 		return checkout.State{}, actionFailure(err, id, tenant)
 	}
+	state, err := s.saveBuyerOrder(ctx, buyerID, id, tenant, order)
+	if err != nil {
+		return state, err
+	}
+	return s.paymentView(ctx, checkout.Restore(state))
+}
+
+func buyerActionGroup(c *checkout.Checkout, tenant ids.TenantID) (checkout.Group, error) {
+	for _, group := range c.Groups() {
+		if group.TenantID == tenant {
+			return group, nil
+		}
+	}
+	return checkout.Group{}, checkout.ErrNotFound
+}
+
+func (s *Service) saveBuyerOrder(
+	ctx context.Context,
+	buyerID, id ids.UUID,
+	tenant ids.TenantID,
+	order checkout.SellerOrder,
+) (checkout.State, error) {
 	// Действие у магазина уже состоялось: обрыв запроса покупателя не отменяет его запись.
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), completionTimeout)
 	defer cancel()
@@ -93,11 +117,7 @@ func (s *Service) buyerAction(
 		_, applyErr := c.ApplyOrderState(tenant, order, now)
 		return applyErr
 	}
-	state, err := s.retrySelection(saveCtx, buyerID, id, nil, apply)
-	if err != nil {
-		return state, err
-	}
-	return s.paymentView(ctx, checkout.Restore(state))
+	return s.retrySelection(saveCtx, buyerID, id, nil, apply)
 }
 
 // SetActionLimiter подключает лимит команд покупателя; общий на все реплики — в Redis.

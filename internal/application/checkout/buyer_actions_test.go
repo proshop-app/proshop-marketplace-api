@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
@@ -134,6 +135,58 @@ func TestBuyerCancellationKeepsStateWhenShopIsDown(t *testing.T) {
 	}
 	if groupStatuses(t, e, state.ID)[0] != checkout.GroupPaid {
 		t.Fatal("без ответа магазина отмена не обещается")
+	}
+
+	ctx := context.Background()
+	executor := appcheckout.NewExecutor(e.store, e.clock, e.service, nil, 3)
+	e.clock.Advance(time.Minute)
+	claimed, _, err := executor.Refill(ctx, appcheckout.TaskCancelOrder)
+	if err != nil || claimed != 1 {
+		t.Fatal("отмена должна попасть в outbox", claimed, err)
+	}
+	result := <-executor.Results()
+	executor.Wait()
+	if !errors.Is(result.Err, down) || result.FailureReason != "" {
+		t.Fatal("временный отказ должен отложить задачу", result)
+	}
+
+	e.platform.Fail(first.TenantID, nil)
+	e.clock.Advance(time.Second)
+	claimed, _, err = executor.Refill(ctx, appcheckout.TaskCancelOrder)
+	if err != nil || claimed != 1 {
+		t.Fatal("задача должна созреть после backoff", claimed, err)
+	}
+	result = <-executor.Results()
+	executor.Wait()
+	if result.Err != nil || groupStatuses(t, e, state.ID)[0] != checkout.GroupReturned {
+		t.Fatal("повтор должен применить отмену магазина", result)
+	}
+}
+
+func TestPaidCancellationTaskParksShopRefusal(t *testing.T) {
+	e := setup(t)
+	state := paidPurchase(t, e)
+	tenant := state.Groups[0].TenantID
+	ctx := context.Background()
+	e.platform.Fail(tenant, checkout.ErrOrderNotCancellable)
+	_, err := e.service.CancelPaidOrder(ctx, buyerID, state.ID, tenant)
+	if !errors.Is(err, checkout.ErrOrderNotCancellable) {
+		t.Fatal(err)
+	}
+
+	executor := appcheckout.NewExecutor(e.store, e.clock, e.service, nil, 3)
+	e.clock.Advance(time.Minute)
+	claimed, _, err := executor.Refill(ctx, appcheckout.TaskCancelOrder)
+	if err != nil || claimed != 1 {
+		t.Fatal(claimed, err)
+	}
+	result := <-executor.Results()
+	executor.Wait()
+	if result.FailureReason != checkout.ErrOrderNotCancellable.Key() {
+		t.Fatal("отказ магазина завершает задачу без повтора", result)
+	}
+	if groupStatuses(t, e, state.ID)[0] != checkout.GroupPaid {
+		t.Fatal("отклонённая отмена не меняет статус оплаченного заказа")
 	}
 }
 

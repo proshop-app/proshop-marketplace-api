@@ -25,8 +25,9 @@ type creationPendingUntil struct{ at time.Time }
 var errCreationPending = errs.New(errs.Unavailable, "checkout.creation_pending", "создание ещё не завершено")
 
 type orderTask struct {
-	BuyerID    ids.UUID
-	CheckoutID ids.UUID
+	BuyerID     ids.UUID
+	CheckoutID  ids.UUID
+	PaidOrderID string `json:",omitempty"`
 }
 
 func (e *creationPendingUntil) Error() string { return errCreationPending.Error() }
@@ -51,22 +52,32 @@ func enqueueOrderTask(
 }
 
 func newOrderTask(kind string, state checkout.State, group checkout.Group, now time.Time) (ports.NewTask, error) {
-	payload, err := json.Marshal(orderTask{BuyerID: state.BuyerID, CheckoutID: state.ID})
-	if err != nil {
-		return ports.NewTask{}, err
-	}
 	available := now
 	if kind == TaskExpireCreation {
 		available = group.CreationDeadline
 	}
-	return ports.NewTask{
-		Kind:        kind,
-		TenantID:    group.TenantID,
-		DedupKey:    kind + ":" + group.ExternalCheckoutID,
-		Payload:     payload,
-		At:          now,
-		AvailableAt: available,
-	}, nil
+	return withOrderTaskPayload(
+		ports.NewTask{
+			Kind:        kind,
+			TenantID:    group.TenantID,
+			DedupKey:    kind + ":" + group.ExternalCheckoutID,
+			At:          now,
+			AvailableAt: available,
+		},
+		orderTask{
+			BuyerID:    state.BuyerID,
+			CheckoutID: state.ID,
+		},
+	)
+}
+
+func withOrderTaskPayload(task ports.NewTask, request orderTask) (ports.NewTask, error) {
+	payload, err := json.Marshal(request)
+	if err != nil {
+		return ports.NewTask{}, err
+	}
+	task.Payload = payload
+	return task, nil
 }
 
 // HandleOrderTask — единственный путь создания; после дедлайна POST магазина запрещён.
@@ -77,6 +88,9 @@ func (s *Service) HandleOrderTask(ctx context.Context, task ports.Task) error {
 	}
 	switch task.Kind {
 	case TaskCancelOrder:
+		if payload.PaidOrderID != "" {
+			return s.retryPaidCancellation(ctx, payload, task.TenantID)
+		}
 		return s.cancelGroup(ctx, payload.BuyerID, payload.CheckoutID, task.TenantID)
 	case TaskPollOrder:
 		return s.pollGroup(ctx, payload.BuyerID, payload.CheckoutID, task.TenantID)
