@@ -219,9 +219,10 @@ func projectPipelineOffers(
 							CategoryID: "c1",
 							Published:  true,
 							Attributes: map[string]json.RawMessage{
-								"a1": json.RawMessage(`"001"`),
-								"a2": json.RawMessage(`1.75`),
-								"a3": json.RawMessage(`false`),
+								"a1":         json.RawMessage(`"001"`),
+								"a2":         json.RawMessage(`1.75`),
+								"a3":         json.RawMessage(`false`),
+								"color_name": json.RawMessage(`"Старое название"`),
 							},
 						},
 						Assets:  assets,
@@ -332,6 +333,10 @@ func checkPipelinePublicOffers(
 	doc, found, err := index.Get(ctx, "t1~p1")
 	if err != nil || !found || !slices.Equal(doc.Assets, assets) {
 		t.Fatalf("Get изменил галерею: %+v, найдено %v, ошибка %v", doc, found, err)
+	}
+
+	if _, found := doc.Attributes["color_name"]; found {
+		t.Fatal("устаревший атрибут в поисковой проекции")
 	}
 
 	card, err := queries.Offer(

@@ -95,6 +95,7 @@ func reviewCardFromState(state ports.OfferState, definition taxonomy.Definition)
 func snapshotReviewCard(state ports.OfferState) moderation.ReviewCard {
 	p := state.Product.State()
 	card := p.Card
+	card.Publication.Attributes = card.Publication.CurrentAttributes()
 	offer := catalog.ComposeOffer(state.Product, state.Signals, catalog.Seller{}, state.Verdict)
 	result := moderation.ReviewCard{
 		Name:         card.Name,

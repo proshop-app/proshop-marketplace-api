@@ -26,8 +26,8 @@ func TestCheckDoesNotNeedDatabase(t *testing.T) {
 	}
 }
 
-func TestArtifactRelease20Export(t *testing.T) {
-	const want = "8827702142fa3ef25d3c71517b537d94651c38255519344f159382b92600a720"
+func TestArtifactRelease21Export(t *testing.T) {
+	const want = "cdde878c29f1392ce8bd107128bdafaee0d734c0810f2558a174b66aa4b6ff8f"
 	var output, diagnostics bytes.Buffer
 	if code := run([]string{"check", "--export"}, &output, &diagnostics); code != 0 {
 		t.Fatalf("code=%d: %s", code, diagnostics.String())

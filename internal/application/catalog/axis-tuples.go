@@ -11,7 +11,6 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/colorpalette"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/variantref"
@@ -69,7 +68,7 @@ func (m *VariantKeys) axisContent(
 	product := state.Product.State()
 	publication := product.Card.Publication
 	parts := make([]variantref.Coordinate, 0, len(spec.axes))
-	labels := make([][2]string, 0, len(spec.axes))
+	labels := make([]string, 0, len(spec.axes))
 	for i, axis := range spec.axes {
 		part, label := m.coordinate(ctx, axis, spec.fields[i], publication)
 		if part.Value == "" {
@@ -84,11 +83,11 @@ func (m *VariantKeys) axisContent(
 		return nil
 	}
 	input := ports.VariantContent{
-		AxisTuple:     string(tuple),
-		AxisScope:     spec.scope,
-		AxisLabels:    string(labelJSON),
-		SourceVersion: product.Version,
-		Barcodes:      itemBarcodes(product.Card),
+		AxisTuple:       string(tuple),
+		AxisScope:       spec.scope,
+		AxisValueLabels: string(labelJSON),
+		SourceVersion:   product.Version,
+		Barcodes:        itemBarcodes(product.Card),
 	}
 	if state.Participant.State().AllowContentCopy {
 		input.AllowContentCopy = true
@@ -99,7 +98,7 @@ func (m *VariantKeys) axisContent(
 
 func (m *VariantKeys) coordinate(
 	ctx context.Context, axis variantref.Axis, field taxonomy.Attribute, pub taxonomy.Publication,
-) (variantref.Coordinate, [2]string) {
+) (variantref.Coordinate, string) {
 	part := variantref.Coordinate{
 		Code: axis.Code,
 		Kind: axis.Type,
@@ -107,29 +106,16 @@ func (m *VariantKeys) coordinate(
 	raw := pub.Attributes[axis.Code]
 	if axis.Type == "number" {
 		part.Value = catalog.IdentityNumber(string(raw))
-		return part, [2]string{part.Value, ""}
+		return part, part.Value
 	}
 	var name string
 	if json.Unmarshal(raw, &name) != nil || strings.TrimSpace(name) == "" {
-		return part, [2]string{}
-	}
-	var shade string
-	if axis.Code == colorpalette.Dictionary {
-		shade, _ = taxonomy.ReadColorName(pub.Attributes[taxonomy.ColorName])
-		var valid bool
-		name, shade, valid = taxonomy.VariantColor(name, shade, colorpalette.Values(), field.FacetValuesByValue[name])
-		if !valid {
-			return part, [2]string{}
-		}
-		part.Kind = "color"
-		part.Shade = normalizedAxisText(shade)
+		return part, ""
 	}
 	switch {
 	case axis.Dictionary != "":
 		part.Value = m.resolve(ctx, axis.Dictionary, name)
-		if axis.Code != colorpalette.Dictionary {
-			part.Kind = "dictionary"
-		}
+		part.Kind = "dictionary"
 	case axis.Type == "enum":
 		if slices.Contains(field.Values, name) {
 			part.Value = name
@@ -137,7 +123,7 @@ func (m *VariantKeys) coordinate(
 	default:
 		part.Value = normalizedAxisText(name)
 	}
-	return part, [2]string{name, shade}
+	return part, name
 }
 
 func normalizedAxisText(name string) string {

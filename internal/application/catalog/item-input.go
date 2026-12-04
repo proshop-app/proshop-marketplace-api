@@ -16,7 +16,7 @@ func itemInput(
 	state catalog.ProductState, previous taxonomy.ItemSelection, storage catalog.ImageStorageOrigin,
 ) catalog.ItemInput {
 	card := state.Card
-	fields := card.Publication.Attributes
+	fields := card.Publication.CurrentAttributes()
 	content := catalog.ItemContent{
 		Name:        card.Name,
 		Description: optionalText(card.Description),
@@ -27,7 +27,7 @@ func itemInput(
 	}
 	for key, raw := range fields {
 		switch key {
-		case "gtin", "brand", "model", "part_number", taxonomy.ColorName:
+		case "gtin", "brand", "model", "part_number":
 			continue
 		}
 		if card.Variants != nil && slices.ContainsFunc(card.Variants.Axes, func(axis catalog.VariantAxis) bool {

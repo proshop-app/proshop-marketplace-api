@@ -256,24 +256,23 @@ func TestIdentityWarningsSourceRoundTrip(t *testing.T) {
 	}
 }
 
-func TestRelease20RequiresBrandWithoutReplacingTree(t *testing.T) {
+func TestRelease21RequiresBrandWithoutReplacingTree(t *testing.T) {
 	bundle := testArtifact(t)
 	release, coverage, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if release.Version != 20 || bundle.CategoryMigration != nil || bundle.MigrationSource != nil ||
+	if release.Version != 21 || bundle.CategoryMigration != nil || bundle.MigrationSource != nil ||
 		release.ReplaceCategories || coverage.Categories != 3974 || coverage.Leaves != 3555 {
-		t.Fatalf("параметры поставки 20: %+v", coverage)
+		t.Fatalf("параметры поставки 21: %+v", coverage)
 	}
 	var walk func([]taxonomy.Category)
 	walk = func(nodes []taxonomy.Category) {
 		for _, node := range nodes {
 			if len(node.Children) == 0 {
 				schema := release.Schemas[node.Schema]
-				hasColorAxis := schema.Identity != nil && slices.Contains(schema.Identity.Axes, "color")
-				if hasColorAxis != slices.Contains(schema.Optional, "color_name") {
-					t.Errorf("неверная доступность color_name у %s", node.ID)
+				if slices.Contains(schema.Attributes, "color_name") {
+					t.Errorf("удалённый атрибут остался в схеме %s", node.ID)
 				}
 				if !slices.Contains(schema.Attributes, "brand") || slices.Contains(schema.Optional, "brand") {
 					t.Errorf("brand необязателен у %s", node.ID)

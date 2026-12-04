@@ -1,14 +1,39 @@
 package taxonomy
 
+import "slices"
+
+const retiredColorAttribute = "color_name"
+
 // CheckEvolution сохраняет адреса ссылок и типы существующих динамических полей.
 // Глобальные коды сохраняются даже вне схем, чтобы их нельзя было переиспользовать.
 func (d Definition) CheckEvolution(old Definition) error {
 	return d.checkEvolution(old, false)
 }
 
+// CheckReleaseEvolution учитывает удаление атрибута в поставке 21.
+func (d Definition) CheckReleaseEvolution(old Definition, release Release) error {
+	if release.Version >= 21 {
+		if _, found := d.Fields()[retiredColorAttribute]; found {
+			return ErrConflict.WithMessage("код выведен из таксономии: " + retiredColorAttribute)
+		}
+		old.Attributes = slices.DeleteFunc(slices.Clone(old.Attributes), func(field Attribute) bool {
+			return field.Code == retiredColorAttribute
+		})
+	}
+	if release.ReplaceCategories {
+		return d.CheckCategoryReplacementEvolution(old)
+	}
+	return d.CheckEvolution(old)
+}
+
 // CheckRollbackEvolution восстанавливает сохранённый снимок последней поставки.
 // Удаление строковой подсказки разрешено только этому пути; смена словаря запрещена.
 func (d Definition) CheckRollbackEvolution(old Definition) error {
+	if _, restored := d.Fields()[retiredColorAttribute]; restored {
+		if _, current := old.Fields()[retiredColorAttribute]; !current {
+			return ErrConflict.WithMessage("код выведен из таксономии: " + retiredColorAttribute)
+		}
+	}
 	return d.checkEvolution(old, true)
 }
 

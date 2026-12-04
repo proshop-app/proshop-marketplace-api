@@ -43,12 +43,17 @@ type releaseRepository struct {
 	store *releaseStore
 }
 
-func TestArtifactRelease20PublishedContract(t *testing.T) {
+func TestArtifactRelease21PublishedContract(t *testing.T) {
 	release, _, err := taxonomydata.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
 	before := previousTaxonomySnapshot(release)
+	before.Attributes = append(slices.Clone(before.Attributes), taxonomy.Attribute{
+		Code: "color_name",
+		Name: "Название цвета",
+		Type: "string",
+	})
 	store, service := applyTaxonomyRelease(t, release, before)
 	published := captureTaxonomyContract(t, store, service)
 	var attributes struct {
@@ -59,9 +64,8 @@ func TestArtifactRelease20PublishedContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	fields := taxonomy.Definition{Attributes: attributes.Attributes}.Fields()
-	shade := fields[taxonomy.ColorName]
-	if shade.Type != "string" || shade.Facet || shade.Multiple || shade.Variant || shade.Dictionary != "" {
-		t.Fatalf("неверное определение названия оттенка: %+v", shade)
+	if _, found := fields["color_name"]; found {
+		t.Fatal("удалённый атрибут остался в справочнике")
 	}
 	size := fields["size_clothing_label"]
 	if size.Name != "Размер одежды по маркировке" || size.DisplayName != "Размер" ||
@@ -120,7 +124,7 @@ func assertArtifactFacets(t *testing.T, body string, definition taxonomy.Definit
 			facets++
 		}
 	}
-	if len(fields) != 0 || len(response.Attributes) != 2010 || facets != 809 {
+	if len(fields) != 0 || len(response.Attributes) != 2009 || facets != 809 {
 		t.Fatalf("определений %d, потеряно %d, фасетов %d", len(response.Attributes), len(fields), facets)
 	}
 }
@@ -147,8 +151,8 @@ func assertArtifactCategorySchema(t *testing.T, service *apptaxonomy.Service) {
 			t.Fatal("цвет необязателен для смартфонов")
 		}
 	}
-	_, colorNamePresent := fields[taxonomy.ColorName]
-	if colorNamePresent || !fields["color"] || !fields["esim_support"] || fields["country"] || fields["model"] {
+	_, retired := fields["color_name"]
+	if retired || !fields["color"] || !fields["esim_support"] || fields["country"] || fields["model"] {
 		t.Fatalf("неверный признак фильтруемости листа: %v", fields)
 	}
 }
@@ -184,8 +188,8 @@ func applyTaxonomyRelease(
 	seedTaxonomyBindingHeaders(store.Store, release.DictionaryBindings)
 	if err := store.Do(context.Background(), func(ctx context.Context, tx ports.Tx) error {
 		previous := taxonomy.Release{
-			Version:  16,
-			Checksum: "5e64e97f5c1bc99b2eb65e07ffdd97b1eda706076d1f3f43d8ab659b169cd323",
+			Version:  20,
+			Checksum: "938e328fde2cdf487fd7c40ab2899b1b3882dd9b007aa4ac997419339f4a86ed",
 		}
 		return tx.Taxonomy().RecordRelease(ctx, previous, before.Version, taxonomy.Definition{})
 	}); err != nil {

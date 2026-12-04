@@ -68,7 +68,7 @@ type OfferStates interface {
 type VariantContent struct {
 	AxisTuple        string   `json:"axisTuple"`
 	AxisScope        string   `json:"axisScope"`
-	AxisLabels       string   `json:"axisLabels"`
+	AxisValueLabels  string   `json:"axisValueLabels"`
 	SourceVersion    int64    `json:"sourceVersion"`
 	AllowContentCopy bool     `json:"allowContentCopy,omitempty"`
 	Images           []string `json:"images,omitempty"`

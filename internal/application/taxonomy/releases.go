@@ -104,14 +104,13 @@ func prepareRelease(
 			return taxonomy.Definition{}, err
 		}
 	}
-	checkEvolution := next.CheckEvolution
-	if release.ReplaceCategories && !rollback {
-		checkEvolution = next.CheckCategoryReplacementEvolution
-	}
+	var err error
 	if rollback {
-		checkEvolution = next.CheckRollbackEvolution
+		err = next.CheckRollbackEvolution(current)
+	} else {
+		err = next.CheckReleaseEvolution(current, release)
 	}
-	if err := checkEvolution(current); err != nil {
+	if err != nil {
 		return taxonomy.Definition{}, err
 	}
 	return next, nil
