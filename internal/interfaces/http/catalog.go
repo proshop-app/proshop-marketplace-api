@@ -26,6 +26,7 @@ type categoryJSON struct {
 // offerJSON — предложение в ответе. Суммы — числовые рубли.
 type offerJSON struct {
 	SellersCount      *int                        `json:"sellersCount,omitempty"`
+	ItemID            *string                     `json:"itemId,omitempty"`
 	Assets            *[]string                   `json:"assets,omitempty"`
 	Rating            *catalog.Rating             `json:"rating"`
 	Variants          *variantGroupJSON           `json:"variants,omitempty"`
@@ -114,6 +115,7 @@ func toOfferJSON(doc ports.OfferDocument, view offerPresentation) offerJSON {
 func offerDetailJSON(doc ports.OfferDocument, view offerPresentation) offerJSON {
 	out := toOfferJSON(doc, view)
 	assets := append([]string{}, doc.Assets...)
+	out.ItemID = doc.ItemID
 	out.Assets = &assets
 	out.Description = doc.Description
 	if doc.Variants != nil {

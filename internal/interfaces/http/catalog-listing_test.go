@@ -48,7 +48,8 @@ func TestCatalogListingContractThroughSearchClient(t *testing.T) {
 			]}`)
 			return
 		}
-		_, _ = fmt.Fprint(w, `{"items":[{"id":"shop~p2400","tenantId":"shop","productId":"p2400"}],
+		_, _ = fmt.Fprint(w, `{"items":[{"id":"shop~p2400","tenantId":"shop","productId":"p2400",
+			"itemId":"42","sellersCount":2}],
 			"total":10000,"totalRelation":"gte","limited":true,"facets":[]}`)
 	}))
 	t.Cleanup(engine.Close)
@@ -75,9 +76,14 @@ func TestCatalogListingContractThroughSearchClient(t *testing.T) {
 		return response
 	}
 
-	last := readLimitedListing(t, request("offset=2399&limit=20"))
+	lastResponse := request("offset=2399&limit=20")
+	last := readLimitedListing(t, lastResponse)
 	if len(last.Items) != 1 || last.Offset+len(last.Items) != appcatalog.MaxWindow || last.Limit != 1 {
 		t.Fatalf("последняя порция: %+v", last)
+	}
+	if count := last.Items[0].SellersCount; count == nil || *count != 2 ||
+		strings.Contains(lastResponse.Body.String(), `"itemId"`) {
+		t.Fatal(lastResponse.Body.String())
 	}
 	assertListingRequest(t, requests, searchListingRequest{Offset: 2399, Limit: 1})
 	stop := request("offset=2400")
