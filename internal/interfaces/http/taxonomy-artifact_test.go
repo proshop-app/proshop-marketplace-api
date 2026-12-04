@@ -43,7 +43,7 @@ type releaseRepository struct {
 	store *releaseStore
 }
 
-func TestArtifactRelease21PublishedContract(t *testing.T) {
+func TestArtifactRelease22PublishedContract(t *testing.T) {
 	release, _, err := taxonomydata.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +54,7 @@ func TestArtifactRelease21PublishedContract(t *testing.T) {
 		Name: "Название цвета",
 		Type: "string",
 	})
+	release.ConfirmCategoryReplacement = true
 	store, service := applyTaxonomyRelease(t, release, before)
 	published := captureTaxonomyContract(t, store, service)
 	var attributes struct {
@@ -85,8 +86,8 @@ func TestArtifactRelease21PublishedContract(t *testing.T) {
 		Categories []taxonomy.Category
 	}
 	if err := json.Unmarshal([]byte(published["categories"].body), &tree); err != nil ||
-		!reflect.DeepEqual(tree.Categories, before.Categories) {
-		t.Fatal("поставка со схемами изменила дерево", err)
+		!reflect.DeepEqual(tree.Categories, release.Categories) {
+		t.Fatal("опубликованное дерево расходится с поставкой 22", err)
 	}
 	for part, response := range published {
 		if response.etag != `"taxonomy-10"` || response.version != "10" {
@@ -160,6 +161,15 @@ func assertArtifactCategorySchema(t *testing.T, service *apptaxonomy.Service) {
 func previousTaxonomySnapshot(release taxonomy.Release) taxonomy.Definition {
 	before := release.Definition()
 	before.Version = 9
+	before.Categories = slices.Clone(before.Categories)
+	for i, node := range before.Categories {
+		if node.ID == "hobby" {
+			children := slices.Clone(node.Children)
+			before.Categories[i].Children = slices.DeleteFunc(children, func(child taxonomy.Category) bool {
+				return child.ID == "hobby.family-souvenirs-gifts"
+			})
+		}
+	}
 	before.Attributes = slices.Clone(before.Attributes)
 	for i := range before.Attributes {
 		before.Attributes[i].DictionarySelection = false
@@ -188,8 +198,8 @@ func applyTaxonomyRelease(
 	seedTaxonomyBindingHeaders(store.Store, release.DictionaryBindings)
 	if err := store.Do(context.Background(), func(ctx context.Context, tx ports.Tx) error {
 		previous := taxonomy.Release{
-			Version:  20,
-			Checksum: "938e328fde2cdf487fd7c40ab2899b1b3882dd9b007aa4ac997419339f4a86ed",
+			Version:  21,
+			Checksum: "3073b5a2e8fcce0a944fbc069923cdff9baeec396cbc6e21595495915848fbea",
 		}
 		return tx.Taxonomy().RecordRelease(ctx, previous, before.Version, taxonomy.Definition{})
 	}); err != nil {

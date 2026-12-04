@@ -26,40 +26,59 @@ func validateCategoryMigration(migration categoryMigration, previous, next []tax
 		return fmt.Errorf("%w: неверные версии миграции категорий", ErrInvalidBundle)
 	}
 	sources := map[string]bool{}
-	collectMigrationLeaves(previous, sources)
-	leaves := map[string]bool{}
-	collectMigrationLeaves(next, leaves)
-	for _, mapping := range migration.Mappings {
-		if !sources[mapping.From] || mapping.Reason == "" {
-			return fmt.Errorf("%w: неверный исходный лист миграции %s", ErrInvalidBundle, mapping.From)
-		}
-		delete(sources, mapping.From)
-		valid := mapping.Action == "unchanged" && len(mapping.To) == 1 && mapping.To[0] == mapping.From ||
-			(mapping.Action == "merge" || mapping.Action == "renamed") && len(mapping.To) == 1 ||
-			mapping.Action == "split" && len(mapping.To) > 1 || mapping.Action == "deleted" && len(mapping.To) == 0
-		if !valid {
-			return fmt.Errorf("%w: неверный вид переноса %s", ErrInvalidBundle, mapping.From)
-		}
-		targets := map[string]bool{}
-		for _, id := range mapping.To {
-			if !leaves[id] || targets[id] {
-				return fmt.Errorf("%w: неверный адресат переноса %s", ErrInvalidBundle, id)
-			}
-			targets[id] = true
+	collectMigrationNodes(previous, sources)
+	targets := map[string]bool{}
+	collectMigrationNodes(next, targets)
+	remainingLeaves := 0
+	for _, leaf := range sources {
+		if leaf {
+			remainingLeaves++
 		}
 	}
-	if len(sources) != 0 {
-		return fmt.Errorf("%w: не покрыты %d исходных листьев миграции", ErrInvalidBundle, len(sources))
+	for _, mapping := range migration.Mappings {
+		leaf, exists := sources[mapping.From]
+		if !exists || mapping.Reason == "" {
+			return fmt.Errorf("%w: неверная исходная категория миграции %s", ErrInvalidBundle, mapping.From)
+		}
+		delete(sources, mapping.From)
+		if !leaf {
+			if _, retained := targets[mapping.From]; retained || mapping.Action != "deleted" || len(mapping.To) != 0 {
+				return fmt.Errorf("%w: неверное удаление группы %s", ErrInvalidBundle, mapping.From)
+			}
+			continue
+		}
+		remainingLeaves--
+		if err := validateLeafMapping(mapping, targets); err != nil {
+			return err
+		}
+	}
+	if remainingLeaves != 0 {
+		return fmt.Errorf("%w: не покрыты %d исходных листьев миграции", ErrInvalidBundle, remainingLeaves)
 	}
 
 	return nil
 }
 
-func collectMigrationLeaves(categories []taxonomy.Category, leaves map[string]bool) {
-	for _, category := range categories {
-		if len(category.Children) == 0 {
-			leaves[category.ID] = true
+func validateLeafMapping(mapping categoryMapping, targets map[string]bool) error {
+	valid := mapping.Action == "unchanged" && len(mapping.To) == 1 && mapping.To[0] == mapping.From ||
+		(mapping.Action == "merge" || mapping.Action == "renamed") && len(mapping.To) == 1 ||
+		mapping.Action == "split" && len(mapping.To) > 1 || mapping.Action == "deleted" && len(mapping.To) == 0
+	if !valid {
+		return fmt.Errorf("%w: неверный вид переноса %s", ErrInvalidBundle, mapping.From)
+	}
+	seen := map[string]bool{}
+	for _, id := range mapping.To {
+		if !targets[id] || seen[id] {
+			return fmt.Errorf("%w: неверный адресат переноса %s", ErrInvalidBundle, id)
 		}
-		collectMigrationLeaves(category.Children, leaves)
+		seen[id] = true
+	}
+	return nil
+}
+
+func collectMigrationNodes(categories []taxonomy.Category, nodes map[string]bool) {
+	for _, category := range categories {
+		nodes[category.ID] = len(category.Children) == 0
+		collectMigrationNodes(category.Children, nodes)
 	}
 }
