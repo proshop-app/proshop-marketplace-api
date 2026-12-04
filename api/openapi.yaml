@@ -444,7 +444,7 @@ paths:
     post:
       tags: [internal]
       operationId: authorizeCatalogItemImageCopy
-      summary: Проверить разрешение на импорт фотографий по номеру товара
+      summary: Проверить разрешение на импорт галереи или контента вариантов
       description: Площадка сверяет все адреса с актуальной галереей разрешившего магазина.
       security: [{ serverApiToken: [] }]
       parameters:
@@ -458,17 +458,41 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [images]
-              properties:
-                images:
-                  type: array
-                  minItems: 1
-                  items: { type: string, format: uri, maxLength: 2048 }
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [images]
+                  properties:
+                    images:
+                      type: array
+                      minItems: 1
+                      items: { type: string, format: uri, maxLength: 2048 }
+                - type: object
+                  additionalProperties: false
+                  required: [rows]
+                  properties:
+                    rows:
+                      type: array
+                      minItems: 1
+                      maxItems: 200
+                      items:
+                        type: object
+                        additionalProperties: false
+                        required: [rowKey, sourceRef]
+                        anyOf:
+                          - required: [images]
+                          - required: [description]
+                        properties:
+                          rowKey: { type: string, minLength: 1, maxLength: 128 }
+                          sourceRef: { type: string, minLength: 1, maxLength: 6400 }
+                          images:
+                            type: array
+                            minItems: 1
+                            items: { type: string, format: uri, maxLength: 2048 }
+                          description: { type: string }
       responses:
         "200":
-          description: Результат проверки всех адресов
+          description: Разрешение на всю пачку и ошибки отдельных строк
           content:
             application/json:
               schema:
@@ -476,6 +500,15 @@ paths:
                 required: [allowed]
                 properties:
                   allowed: { type: boolean }
+                  errors:
+                    type: array
+                    description: Присутствует для пакетного тела rows.
+                    items:
+                      type: object
+                      required: [rowKey, code]
+                      properties:
+                        rowKey: { type: string }
+                        code: { const: catalog.variant_content_denied }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
@@ -9175,6 +9208,12 @@ components:
       properties:
         code: { type: string }
         value: { type: string }
+        choiceKey:
+          type: string
+          description: Ключ пары базового цвета и нормализованного оттенка.
+        colorName:
+          type: string
+          description: Свободная подпись цвета; у прежнего SKU может быть пустой.
         meta: { $ref: "#/components/schemas/TaxonomyValueMeta" }
     Offer:
       description: При паре deliveryCarrier и deliveryRegion возвращает deliveryAvailable; вне зон товар виден, доставка

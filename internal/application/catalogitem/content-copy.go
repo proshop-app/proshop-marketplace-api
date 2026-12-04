@@ -6,6 +6,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/pkg/variantref"
 )
 
 // ContentSource читает доступные для копирования фотографии.
@@ -15,7 +16,9 @@ type ContentSource interface {
 
 // ContentCopy проверяет запрос импорта галереи перед записью в магазине.
 type ContentCopy struct {
-	source ContentSource
+	variants VariantContentSource
+	refs     variantref.Codec
+	source   ContentSource
 }
 
 // NewContentCopy подключает проверяемый источник.

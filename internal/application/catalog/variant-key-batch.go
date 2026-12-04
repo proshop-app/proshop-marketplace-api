@@ -8,10 +8,16 @@ import (
 	"strings"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/colorpalette"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 )
 
 type modelBatchValues map[string]map[string]string
+
+type modelBatchSchema struct {
+	category taxonomy.CategorySchema
+	tuple    tupleSchema
+}
 
 func (m *VariantKeys) forBatch(
 	ctx context.Context,
@@ -42,14 +48,38 @@ func (m *VariantKeys) forBatch(
 
 func modelBatchRequests(states []ports.OfferState, definition taxonomy.Definition) map[string]map[string]bool {
 	requested := map[string]map[string]bool{}
+	schemas := map[string]modelBatchSchema{}
 	for _, state := range states {
 		if state.Product == nil {
 			continue
 		}
 		publication := state.Product.State().Card.Publication
-		schema, _, _ := definition.Category(publication.CategoryID)
+		entry, found := schemas[publication.CategoryID]
+		if !found {
+			category, _, _ := definition.Category(publication.CategoryID)
+			entry = modelBatchSchema{
+				category: category,
+				tuple:    axisSchema(definition, category),
+			}
+			schemas[publication.CategoryID] = entry
+		}
+		schema := entry.category
 		if schema.Identity == nil {
 			continue
+		}
+		for index, axis := range entry.tuple.axes {
+			if axis.Dictionary == "" || axis.Type == "number" {
+				continue
+			}
+			var text string
+			if json.Unmarshal(publication.Attributes[axis.Code], &text) != nil {
+				continue
+			}
+			if axis.Code == colorpalette.Dictionary {
+				field := entry.tuple.fields[index]
+				text, _, _ = taxonomy.VariantColor(text, "", colorpalette.Values(), field.FacetValuesByValue[text])
+			}
+			addModelRequest(requested, axis.Dictionary, text)
 		}
 		codes := append([]string{}, schema.Identity.Model...)
 		codes = append(codes, schema.Identity.Axes...)
@@ -65,10 +95,7 @@ func modelBatchRequests(states []ports.OfferState, definition taxonomy.Definitio
 			if json.Unmarshal(publication.Attributes[field.Code], &text) != nil || strings.TrimSpace(text) == "" {
 				continue
 			}
-			if requested[field.Dictionary] == nil {
-				requested[field.Dictionary] = map[string]bool{}
-			}
-			requested[field.Dictionary][text] = true
+			addModelRequest(requested, field.Dictionary, text)
 		}
 	}
 	return requested
@@ -91,4 +118,14 @@ func (m *VariantKeys) resolvePage(
 func (v modelBatchValues) ResolveDictionary(_ context.Context, dictionary, text string) (string, bool, error) {
 	id := v[dictionary][text]
 	return id, id != "", nil
+}
+
+func addModelRequest(requested map[string]map[string]bool, dictionary, text string) {
+	if text == "" {
+		return
+	}
+	if requested[dictionary] == nil {
+		requested[dictionary] = map[string]bool{}
+	}
+	requested[dictionary][text] = true
 }

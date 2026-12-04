@@ -150,6 +150,7 @@ func (s *server) buildCatalogServices(deps serviceDependencies, app *services) e
 		variants,
 		cfg.Settings.StoreCardRefreshDelay,
 	)
+	indexer.SetImageOrigin(cfg.Images)
 	app.settings = settings
 	app.candidates = candidates
 	app.writer = writer

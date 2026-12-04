@@ -27,7 +27,7 @@ func itemInput(
 	}
 	for key, raw := range fields {
 		switch key {
-		case "gtin", "brand", "model", "part_number":
+		case "gtin", "brand", "model", "part_number", taxonomy.ColorName:
 			continue
 		}
 		if card.Variants != nil && slices.ContainsFunc(card.Variants.Axes, func(axis catalog.VariantAxis) bool {
@@ -40,25 +40,9 @@ func itemInput(
 			content.Attributes[key] = value
 		}
 	}
-	evidence := fields
-	if card.Marketplace != nil {
-		evidence = card.Marketplace.Attributes
-	}
 	content.Model = itemText(fields, "model")
 	content.ManufacturerArticle = itemText(fields, "part_number")
-	var codes []string
-	if json.Unmarshal(evidence["gtin"], &codes) != nil {
-		if code := itemText(evidence, "gtin"); code != nil {
-			codes = []string{*code}
-		}
-	}
-	for _, v := range codes {
-		if code := catalog.ItemBarcode(v); code != "" {
-			content.Barcodes = append(content.Barcodes, code)
-		}
-	}
-	slices.Sort(content.Barcodes)
-	content.Barcodes = slices.Compact(content.Barcodes)
+	content.Barcodes = itemBarcodes(card)
 	input := catalog.ItemInput{
 		Content:           content,
 		Offer:             ids.OfferID{Tenant: state.TenantID, Product: state.ProductID},
@@ -68,7 +52,7 @@ func itemInput(
 	if card.Marketplace != nil {
 		input.Selection = card.Marketplace.ItemID
 	}
-	if brand := itemText(evidence, "brand"); brand != nil {
+	if brand := itemText(itemEvidence(card), "brand"); brand != nil {
 		input.Content.Brand = &catalog.ItemBrand{Name: *brand}
 		input.BrandKey = catalog.ItemTextKey(*brand)
 	}
@@ -88,4 +72,30 @@ func optionalText(value string) *string {
 		return nil
 	}
 	return &value
+}
+
+func itemBarcodes(card catalog.Card) []string {
+	barcodes := []string{}
+	evidence := itemEvidence(card)
+	var codes []string
+	if json.Unmarshal(evidence["gtin"], &codes) != nil {
+		if code := itemText(evidence, "gtin"); code != nil {
+			codes = []string{*code}
+		}
+	}
+	for _, v := range codes {
+		if code := catalog.ItemBarcode(v); code != "" {
+			barcodes = append(barcodes, code)
+		}
+	}
+	slices.Sort(barcodes)
+	barcodes = slices.Compact(barcodes)
+	return barcodes
+}
+
+func itemEvidence(card catalog.Card) map[string]json.RawMessage {
+	if card.Marketplace != nil {
+		return card.Marketplace.Attributes
+	}
+	return card.Publication.Attributes
 }

@@ -29,6 +29,7 @@ func toDocument(doc ports.OfferDocument) (offerDocument, error) {
 		}
 	}
 	out := offerDocument{
+		VariantContent:    doc.VariantContent,
 		SalesTier:         doc.SalesTier,
 		Rating:            doc.Rating,
 		CategoryID:        doc.CategoryID,

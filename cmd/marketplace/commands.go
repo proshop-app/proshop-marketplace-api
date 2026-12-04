@@ -72,6 +72,7 @@ func reindex(ctx context.Context, cfg config.Config, logger *slog.Logger) error 
 		variants,
 		cfg.Settings.StoreCardRefreshDelay,
 	)
+	indexer.SetImageOrigin(cfg.Images)
 
 	result, err := indexer.Rebuild(ctx)
 	if err != nil {

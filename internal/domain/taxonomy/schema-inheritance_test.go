@@ -63,7 +63,7 @@ func TestIdentityInheritanceAndOverride(t *testing.T) {
 	definition := taxonomy.Definition{
 		Attributes: []taxonomy.Attribute{
 			{Code: "a1", Type: "string"},
-			{Code: "a2", Type: "number"},
+			{Code: "a2", Type: "number", Variant: true},
 			{Code: "a3", Type: "string"},
 		},
 		Schemas: map[string]taxonomy.Schema{
@@ -116,7 +116,7 @@ func TestInheritedIdentityValidatesEffectiveSchema(t *testing.T) {
 				definition := taxonomy.Definition{
 					Attributes: []taxonomy.Attribute{
 						{Code: "a1", Type: "string"},
-						{Code: "a2", Type: "number"},
+						{Code: "a2", Type: "number", Variant: true},
 					},
 					Schemas: map[string]taxonomy.Schema{
 						"base": {

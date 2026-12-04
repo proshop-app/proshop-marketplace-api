@@ -83,6 +83,11 @@ func checkCategory(version int64, category CategorySchema, path []string, found 
 			continue
 		}
 		issue := a.check(raw)
+		if a.Code == ColorName {
+			if _, valid := ReadColorName(raw); !valid {
+				issue = "taxonomy.color_name"
+			}
+		}
 		if issue == "taxonomy.dictionary_value" {
 			p.Issues = append(p.Issues, Issue{
 				Code:      "taxonomy.dictionary_value",

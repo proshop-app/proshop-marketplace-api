@@ -24,6 +24,7 @@ type tileDocument struct {
 }
 
 type offerDocument struct {
+	VariantContent    *ports.VariantContent        `json:"variantContent,omitempty"`
 	Tile              *tileDocument                `json:"tile,omitempty"`
 	SalesTier         uint8                        `json:"salesTier"`
 	TileKey           string                       `json:"tileKey,omitempty"`

@@ -30,9 +30,11 @@ type VariantOption struct {
 
 // VariantValue несёт каноническое значение оси и данные витрины.
 type VariantValue struct {
-	Code  string              `json:"code"`
-	Value string              `json:"value"`
-	Meta  *taxonomy.ValueMeta `json:"meta,omitempty"`
+	ChoiceKey string              `json:"choiceKey,omitempty"`
+	ColorName *string             `json:"colorName,omitempty"`
+	Code      string              `json:"code"`
+	Value     string              `json:"value"`
+	Meta      *taxonomy.ValueMeta `json:"meta,omitempty"`
 }
 
 // VariantItem — предложение со значениями всех осей и выбранной ценой.
@@ -155,7 +157,11 @@ func variantValues(items []VariantItem) map[string][]VariantValue {
 	seen := make(map[[2]string]bool)
 	for _, item := range items {
 		for _, attr := range item.Attrs {
-			key := [2]string{attr.Code, attr.Value}
+			choice := attr.ChoiceKey
+			if choice == "" {
+				choice = attr.Value
+			}
+			key := [2]string{attr.Code, choice}
 			if !seen[key] {
 				values[attr.Code] = append(values[attr.Code], attr)
 				seen[key] = true

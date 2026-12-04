@@ -5,7 +5,7 @@
 Площадка закрепляет номер, SHA-256 файла и Git-коммит источника в
 [`release.lock.json`](../internal/infrastructure/taxonomydata/release.lock.json).
 Договор JSON v1 описан в [uno-reference-data](https://github.com/proshop-app/uno-reference-data/blob/ca15867a9e64b3a965f7c65d0d639c9de0c9e742/README.md#договор-артефакта-с-загрузчиком-площадки).
-Текущий артефакт — `releases/taxonomy-v19.json`. Значения закрытых словарей,
+Текущий артефакт — `releases/taxonomy-v20.json`. Значения закрытых словарей,
 палитра и подтверждённые пулы выбора собираются из реестра при публикации. Рабочий снимок хранится в PostgreSQL.
 
 ## Сборка и проверка
@@ -13,7 +13,7 @@
 ```bash
 make taxonomy-artifact UNO_REFERENCE_DATA_DIR=/path/to/uno-reference-data
 # Или из уже сохранённого файла:
-make taxonomy-artifact TAXONOMY_BUNDLE=/path/to/taxonomy-v19.json
+make taxonomy-artifact TAXONOMY_BUNDLE=/path/to/taxonomy-v20.json
 go run ./cmd/taxonomy check
 go run ./cmd/taxonomy check --export
 ```
@@ -35,18 +35,34 @@ go run ./cmd/taxonomy check --export
 
 `go:embed` включает файл в загрузчик. Загрузчик повторно сверяет SHA-256,
 проверяет формат, номер, ссылки и разворачивает схемы до подключения к БД.
-Поставка 19 закреплена с SHA-256
-`81d9bb7a38c21f787ad95fccb54bb4b9b6698e51766ed5af2548c9c283735ced`.
+Поставка 20 закреплена с SHA-256
+`938e328fde2cdf487fd7c40ab2899b1b3882dd9b007aa4ac997419339f4a86ed`.
 При подготовке публикации загрузчик рассчитывает панели листьев, приоритеты
 веток и объединение ключей для индекса. Публикация сохраняет их в снимке.
 HTTP-запросы используют готовые списки.
 [Поля ответов и примеры](server-contract.md#карточка-маркетплейса).
 Площадка собирает отдельный образ загрузчика через
-`make taxonomy-image TAXONOMY_IMAGE=proshop-marketplace-taxonomy:uno-19`.
+`make taxonomy-image TAXONOMY_IMAGE=proshop-marketplace-taxonomy:uno-20`.
 Docker запускает проверку собранного бинарника на этапе сборки. В рабочем
 окружении загрузчику нужен только PostgreSQL для команд, меняющих снимок.
 `check --review --direction accessories` выводит матрицу листьев выбранного
 направления. `check --export` выводит развёрнутый JSON до разрешения словарей.
+
+## Выкат поставки 20
+
+Поставка добавляет `color_name` только в схемы 484 листьев с осью `color`. В таксономии
+поле опциональное, чтобы читать прежние SKU. При записи новой или изменяемой
+цветовой строки сервер магазина требует базу из `facetOptions` и название
+оттенка длиной 1–80 символов после trim. Фасет использует базовую палитру.
+
+Порядок полей `identity.axes` сохранён. Проверка схем допускает в осях только
+скалярные `string`, `enum`, `number` с `variant: true`. Новых словарей и
+переназначения категорий нет.
+
+Локальные рабочие деревья используют SHA-256 артефакта. Перед запуском CI
+для поставки 20 заполнить `release.lock.json.ref` коммитом публикации Uno.
+После `taxonomy apply` дождаться перепроверки и выполнить пересборку
+[поискового поколения 15](shared-search.md#известные-сочетания).
 
 ## Выкат поставки 19 поверх 17 или 18
 
