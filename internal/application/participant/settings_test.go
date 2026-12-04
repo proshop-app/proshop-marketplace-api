@@ -278,7 +278,7 @@ func TestCardOnlySettingsDoNotReindex(t *testing.T) {
 	}
 }
 
-func TestCopyPermissionSettingsDoNotReindexShopOffers(t *testing.T) {
+func TestCopyPermissionSettingsReindexShopOffers(t *testing.T) {
 	store, clock, service := setup(t)
 	ctx := context.Background()
 	if _, err := service.Create(ctx, appparticipant.CreateCommand{TenantID: "t1", Name: "Магазин"}); err != nil {
@@ -292,6 +292,20 @@ func TestCopyPermissionSettingsDoNotReindexShopOffers(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	claimed, err := store.Claim(ctx, ports.ClaimRequest{
+		Now:        clock.Now(),
+		LeaseUntil: clock.Now(),
+		Limit:      10,
+		PerTenant:  10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range claimed.Tasks {
+		if err := store.Complete(ctx, task.ID, task.Attempts, clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	before := len(store.OutboxRows())
 	for _, allowed := range []bool{true, false} {
 		snapshot.AllowContentCopy = &allowed
@@ -305,7 +319,8 @@ func TestCopyPermissionSettingsDoNotReindexShopOffers(t *testing.T) {
 			t.Fatalf("участник: %+v", state)
 		}
 	}
-	if len(store.OutboxRows()) != before {
-		t.Fatal("разрешение на копирование поставило обновление предложений")
+	rows := store.OutboxRows()
+	if len(rows) != before+1 || rows[before].Kind != ports.TaskSyncTenant || rows[before].TenantID != "t1" {
+		t.Fatalf("ожидается одна задача обновления предложений источника: %+v", rows)
 	}
 }

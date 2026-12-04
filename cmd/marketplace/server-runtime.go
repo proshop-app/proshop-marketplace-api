@@ -182,9 +182,9 @@ func (s *server) httpServer() *http.Server {
 			Probe:    func(ctx context.Context) error { return infrakafka.Ping(ctx, cfg.Kafka.Brokers) },
 		},
 	}
-	itemContentCopy := catalogitem.NewContentCopy(
-		postgres.NewItemContentSource(s.store.pools.Class(ports.DatabaseWrite), cfg.Images),
-	)
+	source := postgres.NewItemContentSource(s.store.pools.Class(ports.DatabaseWrite), cfg.Images)
+	itemContentCopy := catalogitem.NewContentCopy(source)
+	itemContentCopy.SetVariantSources(source, cfg.Search.Token)
 	handler := transport.NewHandler(transport.Deps{
 		RequestTimeout:         cfg.HTTP.RequestTimeout,
 		ReferenceImportTimeout: cfg.HTTP.ReferenceImportTimeout,

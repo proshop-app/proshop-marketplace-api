@@ -64,8 +64,20 @@ type OfferStates interface {
 	ParticipantOffers(ctx context.Context, after OfferKey, limit int) ([]OfferState, error)
 }
 
+// VariantContent — служебные данные исходного SKU, только для формы продавца.
+type VariantContent struct {
+	AxisTuple        string   `json:"axisTuple"`
+	AxisScope        string   `json:"axisScope"`
+	AxisLabels       string   `json:"axisLabels"`
+	SourceVersion    int64    `json:"sourceVersion"`
+	AllowContentCopy bool     `json:"allowContentCopy,omitempty"`
+	Images           []string `json:"images,omitempty"`
+	Barcodes         []string `json:"barcodes,omitempty"`
+}
+
 // OfferDocument — предложение в индексе поиска. Суммы — в копейках.
 type OfferDocument struct {
+	VariantContent       *VariantContent
 	ItemID               *string
 	SellersCount         *int
 	Tile                 *TileDocument

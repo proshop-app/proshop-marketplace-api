@@ -13,7 +13,7 @@ func identityRelease() Release {
 		Categories: []Category{{ID: "c1", Name: "Категория", Slug: "category", Schema: "s1"}},
 		Attributes: []Attribute{
 			{Code: "model", Name: "Модель", Type: "string"},
-			{Code: "axis", Name: "Ось", Type: "number"},
+			{Code: "axis", Name: "Ось", Type: "number", Variant: true},
 			{Code: "exact", Name: "Код", Type: "string"},
 		},
 		Schemas: map[string]Schema{

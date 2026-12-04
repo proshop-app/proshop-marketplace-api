@@ -43,7 +43,7 @@ type releaseRepository struct {
 	store *releaseStore
 }
 
-func TestArtifactRelease19PublishedContract(t *testing.T) {
+func TestArtifactRelease20PublishedContract(t *testing.T) {
 	release, _, err := taxonomydata.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,12 @@ func TestArtifactRelease19PublishedContract(t *testing.T) {
 	if err := json.Unmarshal([]byte(published["attributes"].body), &attributes); err != nil {
 		t.Fatal(err)
 	}
-	size := taxonomy.Definition{Attributes: attributes.Attributes}.Fields()["size_clothing_label"]
+	fields := taxonomy.Definition{Attributes: attributes.Attributes}.Fields()
+	shade := fields[taxonomy.ColorName]
+	if shade.Type != "string" || shade.Facet || shade.Multiple || shade.Variant || shade.Dictionary != "" {
+		t.Fatalf("неверное определение названия оттенка: %+v", shade)
+	}
+	size := fields["size_clothing_label"]
 	if size.Name != "Размер одежды по маркировке" || size.DisplayName != "Размер" ||
 		size.Hint == "" || !size.DictionarySelection {
 		t.Fatalf("каталог атрибутов: %+v", size)
@@ -115,7 +120,7 @@ func assertArtifactFacets(t *testing.T, body string, definition taxonomy.Definit
 			facets++
 		}
 	}
-	if len(fields) != 0 || len(response.Attributes) != 2009 || facets != 809 {
+	if len(fields) != 0 || len(response.Attributes) != 2010 || facets != 809 {
 		t.Fatalf("определений %d, потеряно %d, фасетов %d", len(response.Attributes), len(fields), facets)
 	}
 }
@@ -142,7 +147,8 @@ func assertArtifactCategorySchema(t *testing.T, service *apptaxonomy.Service) {
 			t.Fatal("цвет необязателен для смартфонов")
 		}
 	}
-	if !fields["color"] || !fields["esim_support"] || fields["country"] || fields["model"] {
+	_, colorNamePresent := fields[taxonomy.ColorName]
+	if colorNamePresent || !fields["color"] || !fields["esim_support"] || fields["country"] || fields["model"] {
 		t.Fatalf("неверный признак фильтруемости листа: %v", fields)
 	}
 }

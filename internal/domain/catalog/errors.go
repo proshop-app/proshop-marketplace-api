@@ -3,6 +3,12 @@ package catalog
 import "github.com/proshop-app/proshop-marketplace/pkg/errs"
 
 var (
+	// ErrVariantSourceUnavailable означает отказ сервиса пакетной авторизации.
+	ErrVariantSourceUnavailable = errs.New(
+		errs.Unavailable,
+		"catalog.variant_content_copy",
+		"источник варианта недоступен",
+	)
 	// ErrInvalidSnapshot — снимок товара или тега не проходит проверку.
 	ErrInvalidSnapshot = errs.New(errs.Invalid, "catalog.invalid_snapshot", "некорректный снимок каталога")
 	// ErrInvalidSignal — сигнал остатка или цены не проходит проверку.

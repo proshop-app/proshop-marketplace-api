@@ -12,7 +12,7 @@ import (
 
 // Версионное сохранение не позволяет пересборке затереть более новое событие.
 // Конфликтующий снимок не индексируется: актуальное событие догонит его через outbox.
-func (i *Indexer) refreshVariantKeys(ctx context.Context, states []ports.OfferState) ([]ports.OfferState, error) {
+func (i *Indexer) indexTaxonomy(ctx context.Context) (taxonomy.Definition, error) {
 	var definition taxonomy.Definition
 	if i.variants != nil {
 		err := i.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
@@ -21,10 +21,15 @@ func (i *Indexer) refreshVariantKeys(ctx context.Context, states []ports.OfferSt
 			return err
 		})
 		if err != nil {
-			return nil, err
+			return definition, err
 		}
 	}
-	models := i.variants.forBatch(ctx, states, definition)
+	return definition, nil
+}
+
+func (i *Indexer) refreshVariantKeys(
+	ctx context.Context, states []ports.OfferState, definition taxonomy.Definition, models *VariantKeys,
+) ([]ports.OfferState, error) {
 	changed := map[ids.OfferID]bool{}
 	products := []*catalog.Product{}
 	for _, state := range states {

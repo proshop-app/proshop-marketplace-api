@@ -24,9 +24,14 @@ func (s Schema) validateIdentity(schema string, fields map[string]Attribute) err
 			if index < 2 && (s.IdentityWarnings == nil || !*s.IdentityWarnings) && slices.Contains(s.Optional, code) {
 				return ErrInvalid.WithMessage(prefix + "identity требует обязательный атрибут")
 			}
-			kind := fields[code].Type
-			if index == 1 && kind != "enum" && kind != "string" && kind != "number" {
-				return ErrInvalid.WithMessage(prefix + "ось identity должна быть скалярной")
+			field := fields[code]
+			if index == 1 {
+				if field.Multiple || field.Type != "enum" && field.Type != "string" && field.Type != "number" {
+					return ErrInvalid.WithMessage(prefix + "ось identity должна быть скалярной")
+				}
+				if !field.Variant {
+					return ErrInvalid.WithMessage(prefix + "ось identity требует variant: true")
+				}
 			}
 		}
 	}

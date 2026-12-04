@@ -56,16 +56,23 @@ func changedTileMembers(tiles []ports.TileState) []ports.OfferState {
 }
 
 func (i *Indexer) indexDocuments(ctx context.Context, tiles []ports.TileState) ([]ports.OfferDocument, error) {
+	definition, err := i.indexTaxonomy(ctx)
+	if err != nil {
+		return nil, err
+	}
+	changed := changedTileMembers(tiles)
+	states := tileVariantStates(tiles)
+	models := i.variants.forBatch(ctx, append(slices.Clone(changed), states...), definition)
+	content := i.tileAxisContent(ctx, definition, states, models)
 	// Ревизия плитки соответствует прочитанному снимку. Сохранение ключа
 	// варианта ставит следующую задачу с новой ревизией.
 	cards := make([]ports.OfferDocument, len(tiles))
 	for n, tile := range tiles {
 		if tile.Version > 0 {
-			cards[n] = tileDocument(tile)
+			cards[n] = tileDocument(tile, content)
 		}
 	}
-	changed := changedTileMembers(tiles)
-	ready, err := i.refreshVariantKeys(ctx, changed)
+	ready, err := i.refreshVariantKeys(ctx, changed, definition, models)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +101,7 @@ func tileMemberID(state ports.OfferState) ids.OfferID {
 	return ids.OfferID{Tenant: product.TenantID, Product: product.ProductID}
 }
 
-func tileDocument(tile ports.TileState) ports.OfferDocument {
+func tileDocument(tile ports.TileState, content map[ids.OfferID]*ports.VariantContent) ports.OfferDocument {
 	members := make([]ports.OfferDocument, 0, len(tile.Members))
 	updatedAt := tile.UpdatedAt
 	for _, member := range tile.Members {
@@ -103,6 +110,7 @@ func tileDocument(tile ports.TileState) ports.OfferDocument {
 				updatedAt = doc.UpdatedAt
 			}
 			if doc.Visible {
+				doc.VariantContent = content[tileMemberID(member.State)]
 				members = append(members, doc)
 			}
 		}

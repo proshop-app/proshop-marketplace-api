@@ -4,10 +4,11 @@ import (
 	"net/http"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/catalogitem"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
-const itemImagesRequestBytes = 28 << 10
+const itemImagesRequestBytes = 8 << 20
 
 var errItemContentCopyUnavailable = errs.New(
 	errs.Unavailable,
@@ -16,7 +17,8 @@ var errItemContentCopyUnavailable = errs.New(
 )
 
 type itemImagesRequest struct {
-	Images []string `json:"images"`
+	Rows   []catalogitem.VariantCopyRequest `json:"rows,omitempty"`
+	Images []string                         `json:"images"`
 }
 
 type itemImagesAuthorization struct {
@@ -32,6 +34,24 @@ func itemContentCopyHandler(service *catalogitem.ContentCopy) http.HandlerFunc {
 		var request itemImagesRequest
 		if err := decodeLimited(w, r, &request, itemImagesRequestBytes); err != nil {
 			writeError(w, r, err)
+			return
+		}
+		if request.Rows != nil {
+			if request.Images != nil {
+				writeError(w, r, catalog.ErrItemInvalid)
+				return
+			}
+			result, err := service.AllowsVariants(
+				r.Context(),
+				r.PathValue("tenantId"),
+				r.PathValue("itemId"),
+				request.Rows,
+			)
+			if err != nil {
+				writeError(w, r, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, result)
 			return
 		}
 		allowed, err := service.AllowsImages(r.Context(), r.PathValue("itemId"), request.Images)
