@@ -37,7 +37,6 @@ type Coordinate struct {
 	Code  string `json:"code"`
 	Kind  string `json:"kind"`
 	Value string `json:"value"`
-	Shade string `json:"shade,omitempty"`
 }
 
 // Source связывает ссылку с версией и кортежем конкретного SKU.
@@ -158,10 +157,4 @@ func DecodeID(id string) (string, string, bool) {
 	tenant, tenantErr := base64.RawURLEncoding.DecodeString(tenantKey)
 	product, productErr := base64.RawURLEncoding.DecodeString(productKey)
 	return string(tenant), string(product), tenantErr == nil && productErr == nil
-}
-
-// ColorChoiceKey кодирует пару базового цвета и нормализованного оттенка.
-func ColorChoiceKey(base, normalizedShade string) string {
-	digest := sha256.Sum256([]byte(base + "\x00" + normalizedShade))
-	return base64.RawURLEncoding.EncodeToString(digest[:])
 }

@@ -2,6 +2,7 @@ package taxonomy
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 	"sort"
 	"strings"
@@ -38,6 +39,16 @@ type Publication struct {
 	Published            bool                       `json:"published"`
 }
 
+// CurrentAttributes отдаёт характеристики из проекции, исключая выведенный из оборота код.
+func (p Publication) CurrentAttributes() map[string]json.RawMessage {
+	if _, found := p.Attributes[retiredColorAttribute]; !found {
+		return p.Attributes
+	}
+	attributes := maps.Clone(p.Attributes)
+	delete(attributes, retiredColorAttribute)
+	return attributes
+}
+
 // Check проверяет все поля, собирая ошибки в детерминированном порядке.
 func (d Definition) Check(card *Card) Publication {
 	var category CategorySchema
@@ -71,6 +82,9 @@ func checkCategory(version int64, category CategorySchema, path []string, found 
 	p.CategoryName = category.FullName()
 	fields := make(map[string]bool, len(category.Attributes))
 	for _, a := range category.Attributes {
+		if a.Code == retiredColorAttribute {
+			continue
+		}
 		fields[a.Code] = true
 		raw, exists := card.Attributes[a.Code]
 		if identityEmpty(raw) && category.Identity.contains(a.Code) && !a.Required && !a.DictionarySelection {
@@ -83,11 +97,6 @@ func checkCategory(version int64, category CategorySchema, path []string, found 
 			continue
 		}
 		issue := a.check(raw)
-		if a.Code == ColorName {
-			if _, valid := ReadColorName(raw); !valid {
-				issue = "taxonomy.color_name"
-			}
-		}
 		if issue == "taxonomy.dictionary_value" {
 			p.Issues = append(p.Issues, Issue{
 				Code:      "taxonomy.dictionary_value",
@@ -109,7 +118,7 @@ func checkCategory(version int64, category CategorySchema, path []string, found 
 		}
 	}
 	for code := range card.Attributes {
-		if !fields[code] {
+		if !fields[code] && code != retiredColorAttribute {
 			p.Issues = append(p.Issues, Issue{Code: "taxonomy.attribute_unknown", Attribute: code})
 		}
 	}

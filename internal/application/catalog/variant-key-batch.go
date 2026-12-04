@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/colorpalette"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 )
 
@@ -67,17 +66,13 @@ func modelBatchRequests(states []ports.OfferState, definition taxonomy.Definitio
 		if schema.Identity == nil {
 			continue
 		}
-		for index, axis := range entry.tuple.axes {
+		for _, axis := range entry.tuple.axes {
 			if axis.Dictionary == "" || axis.Type == "number" {
 				continue
 			}
 			var text string
 			if json.Unmarshal(publication.Attributes[axis.Code], &text) != nil {
 				continue
-			}
-			if axis.Code == colorpalette.Dictionary {
-				field := entry.tuple.fields[index]
-				text, _, _ = taxonomy.VariantColor(text, "", colorpalette.Values(), field.FacetValuesByValue[text])
 			}
 			addModelRequest(requested, axis.Dictionary, text)
 		}

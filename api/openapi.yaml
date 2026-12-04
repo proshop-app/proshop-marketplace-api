@@ -9208,12 +9208,6 @@ components:
       properties:
         code: { type: string }
         value: { type: string }
-        choiceKey:
-          type: string
-          description: Ключ пары базового цвета и нормализованного оттенка.
-        colorName:
-          type: string
-          description: Свободная подпись цвета; у прежнего SKU может быть пустой.
         meta: { $ref: "#/components/schemas/TaxonomyValueMeta" }
     Offer:
       description: При паре deliveryCarrier и deliveryRegion возвращает deliveryAvailable; вне зон товар виден, доставка

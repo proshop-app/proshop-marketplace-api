@@ -12,9 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/colorpalette"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
-	"github.com/proshop-app/proshop-marketplace/pkg/variantref"
 )
 
 // OfferAttribute — характеристика предложения в порядке схемы категории.
@@ -135,9 +133,6 @@ func (v *taxonomyDisplay) variantAttributes(offer ports.OfferDocument) []Variant
 	axes := make([]VariantValue, 0, len(offer.Variants.Axes))
 	for _, axis := range offer.Variants.Axes {
 		value := VariantValue{Code: axis.Code, Value: axis.Value}
-		if axis.Code == colorpalette.Dictionary {
-			v.presentVariantColor(offer, &value)
-		}
 		if v != nil {
 			value.Meta = v.categoryValueMeta(offer.CategoryID, v.fields[axis.Code], value.Value).DisplayMeta()
 		}
@@ -259,18 +254,4 @@ func numberRange(value string) (float64, float64, bool) {
 		last, err = strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(parts[1]), ",", "."), 64)
 	}
 	return first, last, err == nil && !math.IsInf(first, 0) && !math.IsInf(last, 0) && first <= last
-}
-
-func (v *taxonomyDisplay) presentVariantColor(offer ports.OfferDocument, value *VariantValue) {
-	name, _ := taxonomy.ReadColorName(offer.Attributes[taxonomy.ColorName])
-	var bases []string
-	if v != nil {
-		bases = v.fields[colorpalette.Dictionary].FacetValuesByValue[value.Value]
-	}
-	base, name, valid := taxonomy.VariantColor(value.Value, name, colorpalette.Values(), bases)
-	if valid {
-		value.Value = base
-	}
-	value.ChoiceKey = variantref.ColorChoiceKey(value.Value, normalizedAxisText(name))
-	value.ColorName = &name
 }

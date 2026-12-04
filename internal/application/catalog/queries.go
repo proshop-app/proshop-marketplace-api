@@ -227,6 +227,7 @@ func (q *Queries) Publication(ctx context.Context, id ids.OfferID) (PublicationV
 			return err
 		}
 		publication.Publication = product.State().Card.Publication
+		publication.Attributes = publication.CurrentAttributes()
 		publication.Moderation.Reasons = []moderation.Reason{moderation.NotEvaluated()}
 		verdict, err := tx.ModerationVerdicts().Get(ctx, id.Tenant, id.Product)
 		if err != nil && !errors.Is(err, moderation.ErrNotFound) {
