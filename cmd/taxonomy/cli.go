@@ -69,7 +69,7 @@ func run(args []string, output, diagnostics io.Writer) int {
 	release.ExpectedVersion = options.remove.ExpectedVersion
 	release.ConfirmCategoryReplacement = options.confirm
 	if options.name == "apply" && release.ReplaceCategories && !options.confirm {
-		return failure(diagnostics, "нужен --confirm-category-replacement: товары требуют переназначения", 2)
+		return failure(diagnostics, "для замены дерева нужен --confirm-category-replacement", 2)
 	}
 	if options.name != "apply" && options.confirm {
 		return failure(diagnostics, "подтверждение допустимо только для apply", 2)

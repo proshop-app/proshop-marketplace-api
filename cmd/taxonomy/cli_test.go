@@ -26,8 +26,8 @@ func TestCheckDoesNotNeedDatabase(t *testing.T) {
 	}
 }
 
-func TestArtifactRelease21Export(t *testing.T) {
-	const want = "cdde878c29f1392ce8bd107128bdafaee0d734c0810f2558a174b66aa4b6ff8f"
+func TestArtifactRelease22Export(t *testing.T) {
+	const want = "c0d3d98b6b4759b7b32015f761ca78151c8c874031554a97505abd31e5dcbb64"
 	var output, diagnostics bytes.Buffer
 	if code := run([]string{"check", "--export"}, &output, &diagnostics); code != 0 {
 		t.Fatalf("code=%d: %s", code, diagnostics.String())
@@ -76,10 +76,15 @@ func TestRemoveHintRequiresNarrowExplicitCASAndHistoricalProof(t *testing.T) {
 	}
 }
 
-func TestApplyPinnedReleaseNeedsNoCategoryReplacementConfirmation(t *testing.T) {
+func TestApplyPinnedReleaseRequiresCategoryReplacementConfirmation(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
 	var output, diagnostics bytes.Buffer
 	if code := run([]string{"apply"}, &output, &diagnostics); code != 2 ||
+		!strings.Contains(diagnostics.String(), "--confirm-category-replacement") {
+		t.Fatal(code, diagnostics.String())
+	}
+	diagnostics.Reset()
+	if code := run([]string{"apply", "--confirm-category-replacement"}, &output, &diagnostics); code != 2 ||
 		!strings.Contains(diagnostics.String(), "DATABASE_URL") {
 		t.Fatal(code, diagnostics.String())
 	}

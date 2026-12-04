@@ -5,7 +5,7 @@
 Площадка закрепляет номер, SHA-256 файла и Git-коммит источника в
 [`release.lock.json`](../internal/infrastructure/taxonomydata/release.lock.json).
 Договор JSON v1 описан в [uno-reference-data](https://github.com/proshop-app/uno-reference-data/blob/ca15867a9e64b3a965f7c65d0d639c9de0c9e742/README.md#договор-артефакта-с-загрузчиком-площадки).
-Текущий артефакт — `releases/taxonomy-v21.json`. Значения закрытых словарей,
+Текущий артефакт — `releases/taxonomy-v22.json`. Значения закрытых словарей,
 палитра и подтверждённые пулы выбора собираются из реестра при публикации. Рабочий снимок хранится в PostgreSQL.
 
 ## Сборка и проверка
@@ -13,7 +13,7 @@
 ```bash
 make taxonomy-artifact UNO_REFERENCE_DATA_DIR=/path/to/uno-reference-data
 # Или из уже сохранённого файла:
-make taxonomy-artifact TAXONOMY_BUNDLE=/path/to/taxonomy-v21.json
+make taxonomy-artifact TAXONOMY_BUNDLE=/path/to/taxonomy-v22.json
 go run ./cmd/taxonomy check
 go run ./cmd/taxonomy check --export
 ```
@@ -35,18 +35,34 @@ go run ./cmd/taxonomy check --export
 
 `go:embed` включает файл в загрузчик. Загрузчик повторно сверяет SHA-256,
 проверяет формат, номер, ссылки и разворачивает схемы до подключения к БД.
-Поставка 21 закреплена с SHA-256
-`3073b5a2e8fcce0a944fbc069923cdff9baeec396cbc6e21595495915848fbea`.
+Поставка 22 закреплена с SHA-256
+`1c42ec7f67a414418beafc00ca04cda5a4a4b891f935819ec07fe3ab543ca030`.
 При подготовке публикации загрузчик рассчитывает панели листьев, приоритеты
 веток и объединение ключей для индекса. Публикация сохраняет их в снимке.
 HTTP-запросы используют готовые списки.
 [Поля ответов и примеры](server-contract.md#карточка-маркетплейса).
 Площадка собирает отдельный образ загрузчика через
-`make taxonomy-image TAXONOMY_IMAGE=proshop-marketplace-taxonomy:uno-21`.
+`make taxonomy-image TAXONOMY_IMAGE=proshop-marketplace-taxonomy:uno-22`.
 Docker запускает проверку собранного бинарника на этапе сборки. В рабочем
 окружении загрузчику нужен только PostgreSQL для команд, меняющих снимок.
 `check --review --direction accessories` выводит матрицу листьев выбранного
 направления. `check --export` выводит развёрнутый JSON до разрешения словарей.
+
+## Выкат поставки 22 поверх 21
+
+Выпуск содержит 4 011 узлов, 3 583 листа и 2 340 опубликованных схем.
+Идентификаторы, адреса и схемы всех прежних листьев сохранены. Таблица
+миграции содержит все 3 555 исходных листьев; прежняя промежуточная группа
+«Праздники и сувениры» записана как удалённая.
+
+1. После публикации коммита Uno заполнить `release.lock.json.ref`, собрать
+   образ загрузчика и проверить совпадение SHA-256.
+2. Сверить выпуск, версию головы и возможные правки оператора. Применить
+   `taxonomy apply --confirm-category-replacement --expected-version N`,
+   где `N` — согласованная версия головы.
+3. Дождаться фоновой перепроверки и доставки outbox. Он обновит пути
+   категорий у затронутых предложений. Для выпуска подходят действующее
+   поколение поиска 16 и те же 809 фасетных ключей.
 
 ## Выкат поставки 21
 

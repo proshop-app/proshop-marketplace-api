@@ -90,6 +90,12 @@ func TestArtifactRejectsWrongPin(t *testing.T) {
 
 func TestArtifactRejectsInvalidJSON(t *testing.T) {
 	release := testArtifact(t).Manifest.Release
+	schemaOffset := bytes.LastIndex(artifactBytes, []byte(`"facetOverrides":`))
+	if schemaOffset < 0 {
+		t.Fatal("не найдены исходные настройки фильтров")
+	}
+	legacySchema := append(bytes.Clone(artifactBytes[:schemaOffset]), []byte(`"hiddenFacets":[],`)...)
+	legacySchema = append(legacySchema, artifactBytes[schemaOffset:]...)
 	for name, test := range map[string]struct {
 		body []byte
 		want string
@@ -116,12 +122,7 @@ func TestArtifactRejectsInvalidJSON(t *testing.T) {
 			want: "недопустимый facetPinned",
 		},
 		"старое выключение": {
-			body: bytes.Replace(
-				artifactBytes,
-				[]byte(`"facetOverrides":`),
-				[]byte(`"hiddenFacets":[],"facetOverrides":`),
-				1,
-			),
+			body: legacySchema,
 			want: "недопустимый hiddenFacets",
 		},
 		"вычисляемое поле": {
@@ -183,7 +184,6 @@ func TestArtifactRejectsInvalidDefinitions(t *testing.T) {
 func TestArtifactWithoutHistoricalChecksumUsesJSONDigest(t *testing.T) {
 	bundle := testArtifact(t)
 	bundle.Manifest.Checksum = ""
-	bundle.Manifest.Release++
 	body, err := json.Marshal(bundle)
 	if err != nil {
 		t.Fatal(err)
@@ -256,15 +256,33 @@ func TestIdentityWarningsSourceRoundTrip(t *testing.T) {
 	}
 }
 
-func TestRelease21RequiresBrandWithoutReplacingTree(t *testing.T) {
+func TestRelease22MigratesTreeAndRequiresBrand(t *testing.T) {
 	bundle := testArtifact(t)
 	release, coverage, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if release.Version != 21 || bundle.CategoryMigration != nil || bundle.MigrationSource != nil ||
-		release.ReplaceCategories || coverage.Categories != 3974 || coverage.Leaves != 3555 {
-		t.Fatalf("параметры поставки 21: %+v", coverage)
+	if release.Version != 22 || bundle.CategoryMigration == nil || bundle.MigrationSource == nil ||
+		!release.ReplaceCategories || coverage.Categories != 4011 || coverage.Leaves != 3583 ||
+		coverage.Schemas != 2340 {
+		t.Fatalf("параметры поставки 22: %+v", coverage)
+	}
+	migration := bundle.CategoryMigration
+	if migration.FromRelease != 21 || len(migration.Mappings) != 3556 {
+		t.Fatalf("параметры миграции: исходный выпуск %d, строк %d", migration.FromRelease, len(migration.Mappings))
+	}
+	for _, mapping := range migration.Mappings {
+		if mapping.Action == "deleted" && mapping.From == "hobby.family-celebration" {
+			continue
+		}
+		if mapping.Action != "unchanged" {
+			t.Errorf("изменено назначение существующей карточки: %+v", mapping)
+		}
+	}
+	if !slices.ContainsFunc(migration.Mappings, func(mapping categoryMapping) bool {
+		return mapping.From == "hobby.family-celebration" && mapping.Action == "deleted"
+	}) {
+		t.Error("в миграции пропущена удалённая группа")
 	}
 	var walk func([]taxonomy.Category)
 	walk = func(nodes []taxonomy.Category) {
@@ -294,11 +312,18 @@ func TestArtifactRejectsIncompleteCategoryMigration(t *testing.T) {
 		func(m *categoryMigration) { m.ToRelease++ },
 		func(m *categoryMigration) { m.Mappings = m.Mappings[1:] },
 		func(m *categoryMigration) { m.Mappings[0].To[0] = "missing" },
+		func(m *categoryMigration) {
+			m.Mappings[2].Action = "renamed"
+			m.Mappings[2].To = []string{"c1"}
+		},
+		func(m *categoryMigration) { m.Mappings[2].From = "missing" },
 	} {
 		bundle := artifact{
 			MigrationSource: &migrationSource{
-				Version:            1,
-				artifactDefinition: artifactDefinition{Categories: release.Categories},
+				Version: 1,
+				artifactDefinition: artifactDefinition{
+					Categories: []taxonomy.Category{{ID: "g1", Children: release.Categories}},
+				},
 			},
 			CategoryMigration: &categoryMigration{
 				FromRelease: 1,
@@ -306,6 +331,7 @@ func TestArtifactRejectsIncompleteCategoryMigration(t *testing.T) {
 				Mappings: []categoryMapping{
 					{From: "c1", To: []string{"c1"}, Action: "unchanged", Reason: "точное совпадение"},
 					{From: "c2", To: []string{"c2"}, Action: "unchanged", Reason: "точное совпадение"},
+					{From: "g1", To: []string{}, Action: "deleted", Reason: "группа удалена"},
 				},
 			},
 		}
