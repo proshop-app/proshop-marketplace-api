@@ -42,6 +42,43 @@ func TestTileSnapshotsTrackMovesAndMemberVersions(t *testing.T) {
 	checkTilePages(ctx, t, uow)
 }
 
+func TestTileSnapshotsTrackContentCopyPermission(t *testing.T) {
+	pool := testPool(t)
+	uow := postgres.NewUnitOfWork(pool)
+	seedTenant(t, uow, "t1", "shop-one", participant.TenantActive)
+	ctx := context.Background()
+	save, read := tileSnapshotFixture(ctx, t, uow)
+	save("p1", 1, "color-a")
+
+	var previousVersion int64
+	for _, allowed := range []bool{true, false} {
+		err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+			seller, err := tx.Participants().Get(ctx, "t1")
+			if err != nil {
+				return err
+			}
+			seller.ApplyContentCopy(allowed, at(0))
+			return tx.Participants().Update(ctx, seller)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		tiles := read()
+		if len(tiles) != 1 || len(tiles[0].Members) != 1 {
+			t.Fatalf("ожидалась одна плитка с одним предложением: %+v", tiles)
+		}
+		tile := tiles[0]
+		if got := tile.Members[0].State.Participant.State().AllowContentCopy; got != allowed {
+			t.Fatalf("разрешение в снимке плитки: %t, ожидалось %t", got, allowed)
+		}
+		if tile.Version <= previousVersion {
+			t.Fatalf("версия плитки не выросла после изменения разрешения: %d → %d", previousVersion, tile.Version)
+		}
+		previousVersion = tile.Version
+	}
+}
+
 func tileSnapshotFixture(
 	ctx context.Context, t *testing.T, uow ports.UnitOfWork,
 ) (func(ids.ProductID, int64, string), func() []ports.TileState) {

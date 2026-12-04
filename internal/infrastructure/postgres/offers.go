@@ -32,7 +32,7 @@ const (
 	offerDetailsColumns = `, ` + signalsColumns + `,
 			pa.tenant_id, pa.slug, pa.name, pa.stage, pa.enabled,
 			pa.awaiting_review, pa.settings_synced_at, pa.version, pa.created_at, pa.updated_at,
-			pa.delivery_settings, pa.trust, pa.approved_offers,
+			pa.delivery_settings, pa.trust, pa.approved_offers, pa.allow_content_copy,
 			t.tenant_id, t.slug, t.status, t.cell, t.plan, t.hosts, t.event_at, t.version, t.updated_at,
 			CASE WHEN mv.tenant_id IS NULL THEN NULL ELSE
 				to_jsonb(mv) || jsonb_build_object('operator', jsonb_build_object(
@@ -83,6 +83,7 @@ type offerRow struct {
 type participantRow struct {
 	trust                        *string
 	approvedOffers               *int
+	allowContentCopy             *bool
 	tenantID, slug, name, status *string
 	enabled                      *bool
 	deliverySettings             []byte
@@ -230,6 +231,7 @@ func (r *participantRow) targets() []any {
 		&r.deliverySettings,
 		&r.trust,
 		&r.approvedOffers,
+		&r.allowContentCopy,
 	}
 }
 
@@ -240,17 +242,18 @@ func (r *participantRow) participant() (*participant.Participant, error) {
 	}
 
 	state := participant.State{
-		Trust:          *r.trust,
-		ApprovedOffers: *r.approvedOffers,
-		TenantID:       ids.TenantID(*r.tenantID),
-		Slug:           *r.slug,
-		Name:           *r.name,
-		Stage:          participant.Stage(*r.status),
-		Enabled:        *r.enabled,
-		AwaitingReview: *r.awaitingReview,
-		Version:        *r.version,
-		CreatedAt:      *r.createdAt,
-		UpdatedAt:      *r.updatedAt,
+		Trust:            *r.trust,
+		ApprovedOffers:   *r.approvedOffers,
+		AllowContentCopy: *r.allowContentCopy,
+		TenantID:         ids.TenantID(*r.tenantID),
+		Slug:             *r.slug,
+		Name:             *r.name,
+		Stage:            participant.Stage(*r.status),
+		Enabled:          *r.enabled,
+		AwaitingReview:   *r.awaitingReview,
+		Version:          *r.version,
+		CreatedAt:        *r.createdAt,
+		UpdatedAt:        *r.updatedAt,
 	}
 
 	if err := json.Unmarshal(r.deliverySettings, &state.Delivery); err != nil {
