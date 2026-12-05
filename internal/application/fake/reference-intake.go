@@ -40,15 +40,3 @@ func (r references) SaveCandidateReceipts(
 func (r references) InsertCandidates(ctx context.Context, entries []*reference.Entry) error {
 	return r.Save(ctx, entries, nil)
 }
-
-func (r references) ConfirmedKeys(ctx context.Context, dictionary string, keys []string) (map[string]bool, error) {
-	owners, err := r.KeyOwners(ctx, dictionary, keys)
-	if err != nil {
-		return nil, err
-	}
-	result := make(map[string]bool, len(owners))
-	for key, id := range owners {
-		result[key] = r.d.reference.entries[id].Status == reference.StatusConfirmed
-	}
-	return result, nil
-}

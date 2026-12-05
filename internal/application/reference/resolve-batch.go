@@ -7,7 +7,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-// ResolveBatch возвращает точные совпадения с подтверждёнными записями и кандидатами.
+// ResolveBatch возвращает только точные разрешимые совпадения: кандидаты не нужны ключам модели.
 func (s *Service) ResolveBatch(ctx context.Context, code string, texts []string) (map[string]ids.UUID, error) {
 	result := map[string]ids.UUID{}
 	err := s.read(ctx, code, func(ctx context.Context, repo reference.Repository, dict *reference.Dictionary) error {

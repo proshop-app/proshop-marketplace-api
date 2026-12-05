@@ -105,8 +105,6 @@ type Repository interface {
 	EntryByAlias(ctx context.Context, dictionary string, alias ids.UUID) (*Entry, error)
 	// KeyOwners — записи, которым принадлежат ключи; свободных ключей в ответе нет.
 	KeyOwners(ctx context.Context, dictionary string, keys []string) (map[string]ids.UUID, error)
-	// ConfirmedKeys — активные варианты подтверждённых записей из запрошенного набора.
-	ConfirmedKeys(ctx context.Context, dictionary string, keys []string) (map[string]bool, error)
 	// Candidates — записи по префиксу ключа и триграммам, кроме отклонённых и выведенных.
 	Candidates(ctx context.Context, dictionary, key string, limit int) ([]Candidate, error)
 	CountStatus(ctx context.Context, dictionary string, status Status) (int64, error)

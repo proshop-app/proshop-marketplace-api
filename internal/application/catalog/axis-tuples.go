@@ -11,7 +11,6 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/variantref"
@@ -64,20 +63,13 @@ func axisSchema(definition taxonomy.Definition, schema taxonomy.CategorySchema) 
 }
 
 func (m *VariantKeys) axisContent(
-	ctx context.Context,
-	spec tupleSchema,
-	state ports.OfferState,
-	origin catalog.ImageStorageOrigin,
-	confirmedBrands map[string]bool,
+	ctx context.Context, spec tupleSchema, state ports.OfferState, origin catalog.ImageStorageOrigin,
 ) *ports.VariantContent {
 	product := state.Product.State()
 	publication := product.Card.Publication
 	parts := make([]variantref.Coordinate, 0, len(spec.axes))
 	labels := make([]string, 0, len(spec.axes))
 	for i, axis := range spec.axes {
-		if axis.Code == reference.BrandDictionary && !confirmedBrands[brandKey(publication.Attributes)] {
-			return nil
-		}
 		part, label := m.coordinate(ctx, axis, spec.fields[i], publication)
 		if part.Value == "" {
 			return nil
@@ -151,11 +143,7 @@ func tileVariantStates(tiles []ports.TileState) []ports.OfferState {
 }
 
 func (i *Indexer) tileAxisContent(
-	ctx context.Context,
-	definition taxonomy.Definition,
-	states []ports.OfferState,
-	models *VariantKeys,
-	confirmedBrands map[string]bool,
+	ctx context.Context, definition taxonomy.Definition, states []ports.OfferState, models *VariantKeys,
 ) map[ids.OfferID]*ports.VariantContent {
 	result := make(map[ids.OfferID]*ports.VariantContent)
 	specs := map[string]tupleSchema{}
@@ -168,7 +156,7 @@ func (i *Indexer) tileAxisContent(
 			specs[category] = spec
 		}
 		if spec.scope != "" {
-			result[tileMemberID(state)] = models.axisContent(ctx, spec, state, i.images, confirmedBrands)
+			result[tileMemberID(state)] = models.axisContent(ctx, spec, state, i.images)
 		}
 	}
 	return result

@@ -118,13 +118,12 @@ func itemTestTaxonomy() taxonomy.Definition {
 		Attributes: []taxonomy.Attribute{
 			{Code: "brand", Name: "Бренд", Type: "string", Dictionary: "brand"},
 			{Code: "model", Name: "Модель", Type: "string"},
-			{Code: "gtin", Name: "Штрихкод", Type: "string", Format: "gtin"},
 		},
 		Categories: []taxonomy.Category{{ID: "drill", Name: "Дрели", Slug: "drill", Schema: "drill"}},
 		Schemas: map[string]taxonomy.Schema{
 			"drill": {
-				Attributes: []string{"brand", "model", "gtin"},
-				Optional:   []string{"brand", "model", "gtin"},
+				Attributes: []string{"brand", "model"},
+				Optional:   []string{"brand", "model"},
 			},
 		},
 	}

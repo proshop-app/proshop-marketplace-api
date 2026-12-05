@@ -191,6 +191,13 @@ func (s *CandidateIntake) resolveRequests(
 	return m.repo.SaveCandidateReceipts(ctx, tenant, receipts)
 }
 
+func (m *session) recordCandidates(
+	ctx context.Context, draft *reference.Draft, primary ids.UUID, meta reference.Meta,
+) error {
+	_, err := m.recordChange(ctx, draft, reference.ChangeCreated, primary, meta, 0, true)
+	return err
+}
+
 func candidateRequestIDs(items []CandidateRequest) ([]string, error) {
 	if len(items) < 1 || len(items) > candidateIntakeLimit {
 		return nil, reference.ErrInvalid.WithMessage("в пачке должно быть от 1 до 200 заявок")

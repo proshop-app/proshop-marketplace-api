@@ -41,7 +41,8 @@ func (s *Service) createCandidates(
 			}
 			created = count
 			meta := reference.Meta{Source: reference.SourceCatalog}
-			return m.recordCandidates(ctx, draft, primary, meta)
+			_, err = m.record(ctx, draft, reference.ChangeCreated, primary, meta, 0)
+			return err
 		})
 		return err
 	})
@@ -137,11 +138,4 @@ func (s *Service) newCandidate(
 		Metadata:         metadata,
 	}
 	return reference.NewEntry(m.dict, input, m.now)
-}
-
-func (m *session) recordCandidates(
-	ctx context.Context, draft *reference.Draft, primary ids.UUID, meta reference.Meta,
-) error {
-	_, err := m.recordChange(ctx, draft, reference.ChangeCreated, primary, meta, 0, true)
-	return err
 }

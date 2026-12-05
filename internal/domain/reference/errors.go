@@ -32,11 +32,11 @@ var (
 		"reference.canonical_alias",
 		"вариант канонического имени нельзя удалить: сначала переименуйте запись",
 	)
-	// ErrMergeTarget — цель объединения должна быть подтверждена.
+	// ErrMergeTarget — недопустимый источник или цель объединения.
 	ErrMergeTarget = errs.New(
 		errs.Invalid,
 		"reference.merge_target",
-		"кандидата или подтверждённую запись можно объединить в другую подтверждённую",
+		"объединяются только подтверждённые записи, и не сами в себя",
 	)
 	// ErrDictionaryNotFound — словаря нет.
 	ErrDictionaryNotFound = errs.New(errs.NotFound, "reference.dictionary_not_found", "словарь не найден")

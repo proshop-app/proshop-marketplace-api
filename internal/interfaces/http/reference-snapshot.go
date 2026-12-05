@@ -79,11 +79,6 @@ func (h *referenceHandlers) snapshot(w http.ResponseWriter, r *http.Request) {
 		Removed:       snapshot.Removed,
 	}
 	for _, entry := range snapshot.EntryViews {
-		// Написания объединённого бренда теперь принадлежат выжившей записи.
-		if snapshot.Dictionary == reference.BrandDictionary && entry.Status == reference.StatusMerged {
-			body.Removed = append(body.Removed, entry.ID)
-			continue
-		}
 		item := snapshotEntryJSON{
 			ID:         entry.ID,
 			Canonical:  entry.CanonicalName,

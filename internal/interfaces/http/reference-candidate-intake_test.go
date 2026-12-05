@@ -259,11 +259,14 @@ func assertBrandDecisions(t *testing.T, reply referenceReply, merged, rejected, 
 	}
 	byID := map[string]map[string]any{}
 	owners := map[string][]string{}
-	// То же сопоставление по key и aliases, которое использует proshop-server.
+	// Ключ объединённой записи остаётся в истории, владельца написания показывает aliases.
 	for _, raw := range reply.body["entries"].([]any) {
 		entry := raw.(map[string]any)
 		id := entry["id"].(string)
 		byID[id] = entry
+		if entry["status"] == "merged" {
+			continue
+		}
 		key := entry["key"].(string)
 		owners[key] = append(owners[key], id)
 		for _, rawAlias := range entry["aliases"].([]any) {
@@ -274,7 +277,8 @@ func assertBrandDecisions(t *testing.T, reply referenceReply, merged, rejected, 
 		}
 	}
 	removed := reply.body["removed"].([]any)
-	if len(removed) != 1 || removed[0] != merged || byID[merged] != nil ||
+	if len(removed) != 0 || byID[merged]["status"] != "merged" ||
+		byID[merged]["key"] != "вектор" || byID[merged]["mergedInto"] != target ||
 		byID[rejected]["status"] != "rejected" || byID[confirmed]["status"] != "confirmed" ||
 		len(owners["вектор"]) != 1 || owners["вектор"][0] != target {
 		t.Fatal(byID, owners, removed)

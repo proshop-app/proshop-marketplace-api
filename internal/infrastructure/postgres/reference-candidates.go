@@ -10,12 +10,6 @@ import (
 )
 
 const (
-	selectConfirmedReferenceKeys = `
-		SELECT a.key FROM reference.aliases a
-		JOIN reference.entries e ON e.id = a.entry_id
-		WHERE a.dictionary_code = $1 AND a.key = ANY($2::text[])
-			AND a.status = 'active' AND e.status = 'confirmed'`
-
 	candidateCounts = `SELECT requested.code, count(e.id) FROM unnest($1::text[]) requested(code)
         LEFT JOIN reference.entries e ON e.dictionary_code = requested.code AND e.status = 'candidate'
         GROUP BY requested.code`
@@ -99,22 +93,4 @@ func (r *References) CandidateCounts(ctx context.Context, codes []string) (map[s
 // likePrefix — шаблон LIKE «начинается с ключа»: спецсимволы ключа экранируются.
 func likePrefix(key string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(key) + "%"
-}
-
-// ConfirmedKeys отбирает действующие написания подтверждённых записей.
-func (r *References) ConfirmedKeys(ctx context.Context, dictionary string, keys []string) (map[string]bool, error) {
-	rows, err := rawSQL(ctx, r.db, selectConfirmedReferenceKeys, dictionary, keys).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	result := make(map[string]bool, len(keys))
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			return nil, err
-		}
-		result[key] = true
-	}
-	return result, rows.Err()
 }
