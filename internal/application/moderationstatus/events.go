@@ -86,7 +86,9 @@ func Status(publication taxonomy.Publication, verdict *moderation.Verdict) (stri
 	reasons := make([]Reason, 0, len(publication.Issues)+1)
 	for _, issue := range publication.Issues {
 		message := "Карточка не прошла проверку структуры"
-		if issue.Attribute != "" {
+		if issue.Code == "taxonomy.unpublished" {
+			message = "Публикация на площадке выключена"
+		} else if issue.Attribute != "" {
 			message += ": " + issue.Attribute
 		}
 		reasons = append(reasons, Reason{Source: "taxonomy", Key: issue.Code, Message: message})

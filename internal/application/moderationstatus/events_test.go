@@ -53,3 +53,18 @@ func TestStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusWhenPublicationIsDisabled(t *testing.T) {
+	publication := taxonomy.Publication{
+		Issues: []taxonomy.Issue{{Code: "taxonomy.unpublished"}},
+	}
+	status, reasons := moderationstatus.Status(publication, nil)
+	want := []moderationstatus.Reason{{
+		Source:  "taxonomy",
+		Key:     "taxonomy.unpublished",
+		Message: "Публикация на площадке выключена",
+	}}
+	if status != "hidden" || !reflect.DeepEqual(reasons, want) {
+		t.Fatalf("выключенная публикация: %s, %+v", status, reasons)
+	}
+}
