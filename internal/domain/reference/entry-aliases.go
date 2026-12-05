@@ -158,7 +158,10 @@ func (e *Entry) MergeInto(dict *Dictionary, target *Entry, _ time.Time) (bool, e
 	if e.state.Status == StatusMerged && e.state.MergedInto == target.ID() {
 		return false, nil
 	}
-	if e.ID() == target.ID() || e.state.Status != StatusConfirmed || target.state.Status != StatusConfirmed {
+	shopCandidate := dict.Code() == BrandDictionary && e.state.Source == SourceShopImport &&
+		e.state.Status == StatusCandidate
+	if e.ID() == target.ID() || target.state.Status != StatusConfirmed ||
+		(e.state.Status != StatusConfirmed && !shopCandidate) {
 		return false, ErrMergeTarget
 	}
 	if len(e.state.Aliases)+len(target.state.Aliases) > dict.Limits().MaxAliases {

@@ -111,16 +111,7 @@ func (s *Service) buildCandidateDraft(
 		if err != nil {
 			return nil, "", 0, err
 		}
-		input := reference.NewEntryInput{
-			ID:               s.ids.NewUUID(),
-			CanonicalAliasID: s.ids.NewUUID(),
-			Name:             item.Value,
-			Status:           reference.StatusCandidate,
-			Source:           reference.SourceCatalog,
-			Occurrences:      item.Documents,
-			Metadata:         metadata,
-		}
-		entry, err := reference.NewEntry(m.dict, input, m.now)
+		entry, err := s.newCandidate(m, item.Value, reference.SourceCatalog, item.Documents, metadata)
 		if err != nil {
 			return nil, "", 0, err
 		}
@@ -132,4 +123,19 @@ func (s *Service) buildCandidateDraft(
 		count++
 	}
 	return draft, primary, count, nil
+}
+
+func (s *Service) newCandidate(
+	m *session, name string, source reference.Source, occurrences int64, metadata json.RawMessage,
+) (*reference.Entry, error) {
+	input := reference.NewEntryInput{
+		ID:               s.ids.NewUUID(),
+		CanonicalAliasID: s.ids.NewUUID(),
+		Name:             name,
+		Status:           reference.StatusCandidate,
+		Source:           source,
+		Occurrences:      occurrences,
+		Metadata:         metadata,
+	}
+	return reference.NewEntry(m.dict, input, m.now)
 }

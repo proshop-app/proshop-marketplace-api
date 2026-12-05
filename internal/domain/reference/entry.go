@@ -30,9 +30,10 @@ const (
 
 // Источники пополнения первого этапа.
 const (
-	SourceSeed     Source = "seed"
-	SourceOperator Source = "operator"
-	SourceCatalog  Source = "catalog"
+	SourceSeed       Source = "seed"
+	SourceOperator   Source = "operator"
+	SourceCatalog    Source = "catalog"
+	SourceShopImport Source = "shop_import"
 )
 
 // transitions — переходы статуса, доступные методу ChangeStatus; объединение — только MergeInto.

@@ -2,11 +2,17 @@ package http
 
 import "net/http"
 
-func referenceRoutes(deps Deps, operator, reader routeGuard) []route {
+func referenceRoutes(deps Deps, operator, reader, machine routeGuard) []route {
 	registry := newReferenceHandlers(deps.Reference, deps.Registerer)
 	synonyms := synonymHandlers{service: deps.Synonyms}
 
 	return []route{
+		{
+			writeRequest,
+			http.MethodPost,
+			"/api/v1/internal/tenants/{tenantId}/brand-candidates",
+			machine(submitBrandCandidates(deps.CandidateIntake)),
+		},
 		{backgroundRequest, http.MethodGet, synonymSnapshotPath, reader(synonyms.snapshot)},
 		{backgroundRequest, http.MethodGet, operatorSynonymPath + "/rules", operator(synonyms.list)},
 		{backgroundRequest, http.MethodPatch, operatorSynonymPath + "/rules/{id}", operator(synonyms.disable)},

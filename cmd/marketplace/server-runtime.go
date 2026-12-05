@@ -13,9 +13,11 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/catalogitem"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
 	infrakafka "github.com/proshop-app/proshop-marketplace/internal/infrastructure/kafka"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/redis"
 	transport "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
 	"github.com/proshop-app/proshop-marketplace/internal/interfaces/jobs"
 	"github.com/proshop-app/proshop-marketplace/pkg/safego"
@@ -206,9 +208,13 @@ func (s *server) httpServer() *http.Server {
 		Directory:              s.app.directory,
 		Checkouts:              s.app.checkouts,
 		Reference:              s.app.reference,
-		Synonyms:               s.app.synonyms,
-		OperatorToken:          cfg.Operator.Token,
-		// потребители реестра читают своим токеном, мутации — только у оператора
+		CandidateIntake: appreference.NewCandidateIntake(
+			s.app.reference,
+			redis.NewLimiter(s.cache, keyPrefix),
+		),
+		Synonyms:      s.app.synonyms,
+		OperatorToken: cfg.Operator.Token,
+		// Снимки и списки реестра открывает отдельный токен читателя.
 		ReferenceReadToken: cfg.Reference.ReadToken,
 		OperatorAuth:       s.app.operatorAuth,
 		OperatorUpdates:    s.app.operatorUpdates,

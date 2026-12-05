@@ -440,6 +440,63 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api/v1/internal/tenants/{tenantId}/brand-candidates:
+    post:
+      tags: [internal]
+      operationId: submitBrandCandidates
+      summary: Принять заявки магазина на бренды
+      description: >
+        До 1 МиБ JSON и 30 запросов в минуту на действующий магазин.
+        Повтор requestId возвращает ранее выданный ID.
+      security: [{ serverApiToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [requestId, key, name]
+                    properties:
+                      requestId: { type: string, pattern: '^[0-9a-f]{64}$' }
+                      key: { type: string, minLength: 1 }
+                      name: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: Пачка квитанций после фиксации заявок
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [requestId, candidateId]
+                      properties:
+                        requestId: { type: string, pattern: '^[0-9a-f]{64}$' }
+                        candidateId: { type: string, format: uuid }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/internal/tenants/{tenantId}/catalog-items/{itemId}/authorize-images:
     post:
       tags: [internal]
@@ -4383,9 +4440,10 @@ paths:
       operationId: referenceMergeEntry
       security: [{ operatorToken: [] }, { operatorSession: [] }]
       description: |
-        Обе записи подтверждены. Варианты переходят к выжившей с теми же id, запись
-        получает merged и навсегда разрешается в выжившую. Записи, ранее объединённые в
-        эту, переносятся на выжившую той же ревизией. If-Match — ревизия записи {id}.
+        Цель подтверждена. Исходная запись подтверждена или является кандидатом
+        словаря brand с источником shop_import. Варианты переходят к выжившей с теми же id,
+        исходная запись получает merged и навсегда разрешается в выжившую.
+        Ранее объединённые записи переносятся той же ревизией. If-Match — ревизия записи {id}.
         Ответ — выжившая запись.
       parameters:
         - { $ref: "#/components/parameters/ReferenceDictionary" }
@@ -10489,7 +10547,7 @@ components:
         key: { type: string }
         status: { $ref: "#/components/schemas/ReferenceStatus" }
         mergedInto: { type: string, format: uuid }
-        source: { type: string, enum: [seed, operator, catalog] }
+        source: { type: string, enum: [seed, operator, catalog, shop_import] }
         occurrences: { type: integer, format: int64, description: Встречи ключа; ранжирует очередь кандидатов }
         revision: { type: integer, format: int64, description: Ревизия, последней менявшая запись }
         metadata: { $ref: "#/components/schemas/ReferenceMetadata" }

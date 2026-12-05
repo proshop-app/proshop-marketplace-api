@@ -110,6 +110,18 @@ func (m *session) record(
 	meta reference.Meta,
 	reverts int64,
 ) (bool, error) {
+	return m.recordChange(ctx, draft, kind, primary, meta, reverts, false)
+}
+
+func (m *session) recordChange(
+	ctx context.Context,
+	draft *reference.Draft,
+	kind reference.ChangeKind,
+	primary ids.UUID,
+	meta reference.Meta,
+	reverts int64,
+	candidateInsert bool,
+) (bool, error) {
 	change, ok := draft.Change(kind, primary, meta, m.now)
 	if !ok {
 		return false, nil
@@ -135,8 +147,10 @@ func (m *session) record(
 		return false, err
 	}
 	change.Revision = revision
-	if err := m.checkKeys(ctx, draft); err != nil {
-		return false, err
+	if !candidateInsert {
+		if err := m.checkKeys(ctx, draft); err != nil {
+			return false, err
+		}
 	}
 	if err := m.dict.Advance(revision, draft.EntriesDelta()); err != nil {
 		return false, err
@@ -145,7 +159,12 @@ func (m *session) record(
 	for _, e := range saved {
 		e.Touch(revision, m.now)
 	}
-	if err := m.repo.Save(ctx, saved, draft.Deleted()); err != nil {
+	if candidateInsert {
+		err = m.repo.InsertCandidates(ctx, saved)
+	} else {
+		err = m.repo.Save(ctx, saved, draft.Deleted())
+	}
+	if err != nil {
 		return false, err
 	}
 	m.dirty = true
