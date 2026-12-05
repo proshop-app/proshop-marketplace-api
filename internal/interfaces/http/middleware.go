@@ -38,6 +38,7 @@ const (
 // requestFacts — что обработчики узнали о запросе; observe дописывает это
 // в строку журнала запроса.
 type requestFacts struct {
+	tenantID      ids.TenantID
 	buyerID       ids.UUID
 	catalogFacets *catalogFacetFacts
 }
@@ -218,6 +219,9 @@ func logRequest(
 	if facts.buyerID != "" {
 		attrs = append(attrs, slog.String("buyerId", string(facts.buyerID)))
 	}
+	if facts.tenantID != "" {
+		attrs = append(attrs, slog.String("tenantId", string(facts.tenantID)))
+	}
 	if facts.catalogFacets != nil {
 		if recorder.status == http.StatusOK {
 			metrics.catalogOffers.WithLabelValues(facts.catalogFacets.class).Inc()
@@ -277,5 +281,12 @@ func readJSON(w http.ResponseWriter, r *http.Request, out any) error {
 func rememberBuyer(ctx context.Context, buyerID ids.UUID) {
 	if facts, ok := ctx.Value(keyFacts).(*requestFacts); ok {
 		facts.buyerID = buyerID
+	}
+}
+
+// rememberTenant отмечает магазин для строки журнала запроса.
+func rememberTenant(ctx context.Context, tenantID ids.TenantID) {
+	if facts, ok := ctx.Value(keyFacts).(*requestFacts); ok {
+		facts.tenantID = tenantID
 	}
 }

@@ -28,6 +28,7 @@ func submitBrandCandidates(service *appreference.CandidateIntake) http.HandlerFu
 			writeError(w, r, err)
 			return
 		}
+		rememberTenant(r.Context(), tenant)
 		var request brandCandidateRequest
 		if err := decodeLimited(w, r, &request, brandCandidateBodyLimit); err != nil {
 			writeError(w, r, err)
