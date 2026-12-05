@@ -4,17 +4,16 @@ package referencecatalog
 import (
 	"context"
 
-	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
+	"github.com/proshop-app/proshop-marketplace/internal/application/reference"
 )
 
 // Resolver адаптирует реестр словарей для вычисления ключа модели.
 type Resolver struct {
-	service *appreference.Service
+	service *reference.Service
 }
 
 // New создаёт адаптер реестра брендов.
-func New(service *appreference.Service) *Resolver {
+func New(service *reference.Service) *Resolver {
 	return &Resolver{
 		service: service,
 	}
@@ -23,8 +22,7 @@ func New(service *appreference.Service) *Resolver {
 // ResolveDictionary возвращает канонический id записи указанного словаря.
 func (r *Resolver) ResolveDictionary(ctx context.Context, dictionary, text string) (string, bool, error) {
 	result, err := r.service.Resolve(ctx, dictionary, text)
-	if err != nil || result.Match == nil ||
-		(dictionary == reference.BrandDictionary && result.Match.Status != reference.StatusConfirmed) {
+	if err != nil || result.Match == nil {
 		return "", false, err
 	}
 

@@ -147,7 +147,7 @@ func TestResolveBatchMatchesExactResolveAndSkipsInvalidInputs(t *testing.T) {
 	}
 }
 
-func TestBatchBrandIdentityUsesConfirmedEntries(t *testing.T) {
+func TestBatchBrandIdentityUsesConfirmedAndCandidateEntries(t *testing.T) {
 	h := newHarness(t)
 	h.store.SeedReferenceDictionary(reference.DictionaryState{
 		Code:       reference.BrandDictionary,
@@ -165,16 +165,18 @@ func TestBatchBrandIdentityUsesConfirmedEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.service.Create(ctx, CreateCommand{
+	candidate, err := h.service.Create(ctx, CreateCommand{
 		Dictionary: reference.BrandDictionary,
 		Name:       "Кандидат",
 		Status:     reference.StatusCandidate,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	resolved, err := h.service.ResolveBatch(ctx, reference.BrandDictionary, []string{"Марка", "Marka", "Кандидат"})
-	if err != nil || len(resolved) != 2 ||
-		resolved["Марка"] != confirmed.Entry.ID || resolved["Marka"] != confirmed.Entry.ID {
+	if err != nil || len(resolved) != 3 ||
+		resolved["Марка"] != confirmed.Entry.ID || resolved["Marka"] != confirmed.Entry.ID ||
+		resolved["Кандидат"] != candidate.Entry.ID {
 		t.Fatalf("ключи идентичности: %v, %v", resolved, err)
 	}
 }

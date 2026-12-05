@@ -45,6 +45,4 @@ func hideUnconfirmedBrand(doc *ports.OfferDocument, confirmed map[string]bool) {
 	delete(doc.Attributes, code)
 	delete(doc.AttributeFacetValues, code)
 	delete(doc.AttributeSearchTerms, code)
-	// Сохранённый ранее ключ SKU мог содержать ID кандидата до проверки бренда.
-	doc.VariantKey = ""
 }
