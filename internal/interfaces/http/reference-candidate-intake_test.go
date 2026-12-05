@@ -273,9 +273,10 @@ func assertBrandDecisions(t *testing.T, reply referenceReply, merged, rejected, 
 			}
 		}
 	}
-	if byID[merged]["status"] != "merged" || byID[merged]["mergedInto"] != target ||
+	removed := reply.body["removed"].([]any)
+	if len(removed) != 1 || removed[0] != merged || byID[merged] != nil ||
 		byID[rejected]["status"] != "rejected" || byID[confirmed]["status"] != "confirmed" ||
 		len(owners["вектор"]) != 1 || owners["вектор"][0] != target {
-		t.Fatal(byID, owners)
+		t.Fatal(byID, owners, removed)
 	}
 }

@@ -79,6 +79,11 @@ func (h *referenceHandlers) snapshot(w http.ResponseWriter, r *http.Request) {
 		Removed:       snapshot.Removed,
 	}
 	for _, entry := range snapshot.EntryViews {
+		// Написания объединённого бренда теперь принадлежат выжившей записи.
+		if snapshot.Dictionary == reference.BrandDictionary && entry.Status == reference.StatusMerged {
+			body.Removed = append(body.Removed, entry.ID)
+			continue
+		}
 		item := snapshotEntryJSON{
 			ID:         entry.ID,
 			Canonical:  entry.CanonicalName,
@@ -86,10 +91,6 @@ func (h *referenceHandlers) snapshot(w http.ResponseWriter, r *http.Request) {
 			Status:     entry.Status,
 			MergedInto: entry.MergedInto,
 			Aliases:    make([]snapshotAliasJSON, 0, len(entry.Aliases)),
-		}
-		// Импорт сопоставляет по key и aliases. После слияния написания принадлежат выжившей записи.
-		if snapshot.Dictionary == reference.BrandDictionary && item.Status == reference.StatusMerged {
-			item.Key = ""
 		}
 		item.Directions, item.Order, item.Label, item.Meta = entry.Directions, entry.Order, entry.Label, entry.Meta
 		if entry.MetadataError != nil {
