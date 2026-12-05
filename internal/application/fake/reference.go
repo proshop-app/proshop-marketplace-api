@@ -19,6 +19,7 @@ const trigramThreshold = 0.3
 
 // referenceData — реестр в памяти; копируется на каждую транзакцию вместе с остальным.
 type referenceData struct {
+	receipts     map[receiptKey]reference.CandidateReceipt
 	dictionaries map[string]reference.DictionaryState
 	entries      map[ids.UUID]reference.EntryState
 	changes      []reference.Change
@@ -40,6 +41,7 @@ type Publisher struct {
 func newReferenceData() *referenceData {
 	return &referenceData{
 		dictionaries: map[string]reference.DictionaryState{},
+		receipts:     map[receiptKey]reference.CandidateReceipt{},
 		entries:      map[ids.UUID]reference.EntryState{},
 		presence:     map[ids.UUID][]reference.Presence{},
 	}
@@ -48,6 +50,7 @@ func newReferenceData() *referenceData {
 func (r *referenceData) clone() *referenceData {
 	return &referenceData{
 		dictionaries: maps.Clone(r.dictionaries),
+		receipts:     maps.Clone(r.receipts),
 		entries:      maps.Clone(r.entries),
 		changes:      slices.Clone(r.changes),
 		nextRevision: r.nextRevision,

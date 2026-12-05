@@ -4,6 +4,22 @@ import "github.com/proshop-app/proshop-marketplace/pkg/errs"
 
 // Ошибки реестра; ключи стабильны для потребителей.
 var (
+	ErrCandidateRequestConflict = errs.New(
+		errs.Conflict,
+		"reference.candidate_request_conflict",
+		"requestId уже связан с другим ключом бренда",
+	)
+	ErrCandidateTenantForbidden = errs.New(
+		errs.Forbidden,
+		"reference.candidate_tenant_forbidden",
+		"приём заявок для магазина недоступен",
+	)
+	ErrCandidateRate = errs.New(
+		errs.TooManyRequests,
+		"reference.candidate_rate",
+		"превышена частота заявок на бренды",
+	)
+
 	// ErrInvalid — данные записи или варианта нарушают правило словаря.
 	ErrInvalid = errs.New(errs.Invalid, "reference.invalid", "некорректные данные реестра")
 	// ErrLimit — запись выходит за лимит словаря: записей, вариантов, длины или слов.
@@ -16,11 +32,11 @@ var (
 		"reference.canonical_alias",
 		"вариант канонического имени нельзя удалить: сначала переименуйте запись",
 	)
-	// ErrMergeTarget — объединять можно только подтверждённую запись в другую подтверждённую.
+	// ErrMergeTarget — цель объединения должна быть подтверждена.
 	ErrMergeTarget = errs.New(
 		errs.Invalid,
 		"reference.merge_target",
-		"объединяются только подтверждённые записи, и не сами в себя",
+		"кандидата или подтверждённую запись можно объединить в другую подтверждённую",
 	)
 	// ErrDictionaryNotFound — словаря нет.
 	ErrDictionaryNotFound = errs.New(errs.NotFound, "reference.dictionary_not_found", "словарь не найден")

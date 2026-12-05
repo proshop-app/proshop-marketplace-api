@@ -61,6 +61,7 @@ type Deps struct {
 	Directory              *appdelivery.Service
 	Checkouts              *appcheckout.Service
 	Reference              *appreference.Service
+	CandidateIntake        *appreference.CandidateIntake
 	Synonyms               *appsynonyms.Service
 	OperatorToken          string
 	// ReferenceReadToken — токен читателя реестра: снимок, resolve и чтение записей без прав оператора.
@@ -126,7 +127,7 @@ func routes(deps Deps) []route {
 	result = append(result, cartRoutes(deps, signedIn)...)
 	result = append(result, checkoutRoutes(deps, checkouts, signedIn, operator)...)
 	result = append(result, paymentRoutes(checkouts, signedIn)...)
-	result = append(result, referenceRoutes(deps, operator, reader)...)
+	result = append(result, referenceRoutes(deps, operator, reader, machine)...)
 	return result
 }
 

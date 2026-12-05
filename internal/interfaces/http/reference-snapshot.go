@@ -87,6 +87,10 @@ func (h *referenceHandlers) snapshot(w http.ResponseWriter, r *http.Request) {
 			MergedInto: entry.MergedInto,
 			Aliases:    make([]snapshotAliasJSON, 0, len(entry.Aliases)),
 		}
+		// Импорт сопоставляет по key и aliases. После слияния написания принадлежат выжившей записи.
+		if snapshot.Dictionary == reference.BrandDictionary && item.Status == reference.StatusMerged {
+			item.Key = ""
+		}
 		item.Directions, item.Order, item.Label, item.Meta = entry.Directions, entry.Order, entry.Label, entry.Meta
 		if entry.MetadataError != nil {
 			loggerFrom(r.Context()).WarnContext(

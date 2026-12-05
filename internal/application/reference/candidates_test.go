@@ -234,8 +234,7 @@ func TestCandidatePageWriteOrder(t *testing.T) {
 		"блокировка " + testDict,
 		"ключи " + testDict,
 		"журнал",
-		"ключи " + testDict,
-		"сохранение записей",
+		"сохранение кандидатов",
 		"сохранение словаря",
 	}
 	if !slices.Equal(trace.calls, want) || len(h.events(t)) != 1 {
@@ -273,9 +272,9 @@ func (repo candidateWriteRepository) Append(ctx context.Context, change referenc
 	return repo.Repository.Append(ctx, change)
 }
 
-func (repo candidateWriteRepository) Save(ctx context.Context, saved, deleted []*reference.Entry) error {
-	repo.trace.calls = append(repo.trace.calls, "сохранение записей")
-	return repo.Repository.Save(ctx, saved, deleted)
+func (repo candidateWriteRepository) InsertCandidates(ctx context.Context, entries []*reference.Entry) error {
+	repo.trace.calls = append(repo.trace.calls, "сохранение кандидатов")
+	return repo.Repository.InsertCandidates(ctx, entries)
 }
 
 func (repo candidateWriteRepository) SaveDictionary(ctx context.Context, dict *reference.Dictionary) error {

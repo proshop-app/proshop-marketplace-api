@@ -6,27 +6,40 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-// Версионное сохранение не позволяет пересборке затереть более новое событие.
-// Конфликтующий снимок не индексируется: актуальное событие догонит его через outbox.
-func (i *Indexer) indexTaxonomy(ctx context.Context) (taxonomy.Definition, error) {
+// indexInputs читает таксономию и только написания брендов, встреченные на странице.
+func (i *Indexer) indexInputs(
+	ctx context.Context, brandKeys []string,
+) (taxonomy.Definition, map[string]bool, error) {
 	var definition taxonomy.Definition
-	if i.variants != nil {
-		err := i.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+	var confirmed map[string]bool
+	if i.variants == nil && len(brandKeys) == 0 {
+		return definition, confirmed, nil
+	}
+	err := i.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		if i.variants != nil {
 			var err error
 			definition, err = tx.Taxonomy().Current(ctx)
-			return err
-		})
-		if err != nil {
-			return definition, err
+			if err != nil {
+				return err
+			}
 		}
-	}
-	return definition, nil
+		if len(brandKeys) == 0 {
+			return nil
+		}
+		var err error
+		confirmed, err = tx.Reference().ConfirmedKeys(ctx, reference.BrandDictionary, brandKeys)
+		return err
+	})
+	return definition, confirmed, err
 }
 
+// Версионное сохранение не позволяет пересборке затереть более новое событие.
+// Конфликтующий снимок не индексируется: актуальное событие догонит его через outbox.
 func (i *Indexer) refreshVariantKeys(
 	ctx context.Context, states []ports.OfferState, definition taxonomy.Definition, models *VariantKeys,
 ) ([]ports.OfferState, error) {

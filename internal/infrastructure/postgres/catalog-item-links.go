@@ -22,14 +22,15 @@ SELECT nextval(pg_get_serial_sequence('catalog_items','id')), p.item_id, p.item_
     COALESCE((SELECT jsonb_agg(jsonb_build_object('ID', i.id, 'BrandKey', i.brand_key,'Barcode',b.gtin) ORDER BY b.gtin)
         FROM catalog_item_barcodes b JOIN LATERAL (SELECT id,brand_key FROM catalog_items
             WHERE id=b.item_id AND state='active' FOR UPDATE) i ON true
-        WHERE b.gtin=ANY(input.codes)), '[]'), a.entry_id::text
+        WHERE b.gtin=ANY(input.codes)), '[]'), brand.id::text
 FROM inputs input JOIN LATERAL (
     SELECT item_id,item_link_source,item_link_blocked FROM catalog_products
     WHERE (tenant_id,product_id)=(input.tenant,input.product) LIMIT 1) p ON true
 LEFT JOIN LATERAL (SELECT id,brand_key,state FROM catalog_items WHERE id=input.requested FOR UPDATE) r ON true
 LEFT JOIN LATERAL (SELECT id,brand_key FROM catalog_items WHERE match_key=input.key
     AND state='active' FOR UPDATE) k ON true
-LEFT JOIN reference.aliases a ON a.dictionary_code='brand' AND a.key=input.brand
+LEFT JOIN reference.aliases a ON a.dictionary_code='brand' AND a.key=input.brand AND a.status='active'
+LEFT JOIN reference.entries brand ON brand.id=a.entry_id AND brand.status='confirmed'
 ORDER BY input.pos`
 
 const saveItemLinksSQL = `

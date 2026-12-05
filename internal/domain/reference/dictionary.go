@@ -17,6 +17,9 @@ const (
 	KindClosed Kind = "closed"
 )
 
+// BrandDictionary — код общего словаря брендов.
+const BrandDictionary = "brand"
+
 // Значения лимитов по умолчанию из плана реестра.
 const (
 	DefaultMaxEntries     = 1_000_000

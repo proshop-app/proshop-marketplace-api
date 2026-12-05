@@ -137,8 +137,11 @@ func TestMergeMovesAliasesAndRepoints(t *testing.T) {
 		t.Fatal("цепочка не схлопнулась")
 	}
 	candidate := newEntryWithID(t, "e4", "b4", "Кандидат", StatusCandidate)
-	if _, err := candidate.MergeInto(dict, target, testNow); !errors.Is(err, ErrMergeTarget) {
-		t.Fatalf("кандидат объединился: %v", err)
+	if changed, err := candidate.MergeInto(dict, target, testNow); err != nil || !changed {
+		t.Fatalf("слияние кандидата: %v %v", changed, err)
+	}
+	if _, found := target.Alias("кандидат"); !found || candidate.MergedInto() != target.ID() {
+		t.Fatalf("написание кандидата не перенесено: %+v", candidate.State())
 	}
 }
 

@@ -16,7 +16,9 @@ const itemContentWithCodes = `(i.content || jsonb_build_object('barcodes',ARRAY(
     SELECT b.gtin FROM catalog_item_barcodes b WHERE b.item_id=i.id ORDER BY b.gtin)))`
 
 const projectionColumns = `
-SELECT i.id::text,i.index_revision::text,` + itemContentWithCodes + `,i.state='merged',
+SELECT i.id::text,i.index_revision::text,
+    (` + itemContentWithCodes + ` - CASE WHEN brand.id IS NULL THEN ARRAY['brand'] ELSE ARRAY[]::text[] END),
+    i.state='merged',
     to_json(ARRAY(SELECT DISTINCT p.tenant_id FROM catalog_products p
         ` + visibleOfferJoinsSQL + `
         LEFT JOIN shop_directory_changes sd ON sd.tenant_id=p.tenant_id
@@ -25,7 +27,10 @@ SELECT i.id::text,i.index_revision::text,` + itemContentWithCodes + `,i.state='m
         ORDER BY p.tenant_id)),
     to_json(ARRAY(SELECT r.id::text FROM catalog_items r WHERE r.merged_into_id=i.id ORDER BY r.id)),
     COALESCE(src.tenant_id,''),src.description,COALESCE(src.image,''),src.assets
-FROM records i ` + itemContentSourceJoin + ` ORDER BY i.id`
+FROM records i
+LEFT JOIN reference.entries brand ON brand.id=(i.content#>>'{brand,id}')::uuid
+    AND brand.dictionary_code='brand' AND brand.status='confirmed'
+` + itemContentSourceJoin + ` ORDER BY i.id`
 const pendingItemDocuments = `WITH records AS MATERIALIZED (
     SELECT * FROM catalog_items WHERE index_pending ORDER BY id LIMIT $1)` + projectionColumns
 const pageItemDocuments = `WITH records AS MATERIALIZED (

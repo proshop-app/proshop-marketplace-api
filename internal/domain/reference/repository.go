@@ -25,6 +25,13 @@ type Candidate struct {
 	Similarity float64
 }
 
+// CandidateReceipt хранит исход доставки даже после операторской правки записи.
+type CandidateReceipt struct {
+	RequestID string   `json:"request_id"`
+	Key       string   `json:"key"`
+	EntryID   ids.UUID `json:"entry_id"`
+}
+
 // Presence — присутствие записи в узле дерева площадки по опубликованным
 // предложениям. Влияет только на порядок кандидатов и навигацию, не на разрешение.
 type Presence struct {
@@ -44,6 +51,13 @@ type SnapshotRow struct {
 // LockDictionary: изменения одного словаря идут по одной, поэтому его
 // ревизии видны потребителю в порядке фиксации и дельта since ничего не теряет.
 type Repository interface {
+	// CandidateReceipts и SaveCandidateReceipts работают пачкой под блокировкой словаря.
+	CandidateReceipts(
+		ctx context.Context, tenant ids.TenantID, requestIDs []string,
+	) (map[string]CandidateReceipt, error)
+	SaveCandidateReceipts(ctx context.Context, tenant ids.TenantID, receipts []CandidateReceipt) error
+	// InsertCandidates условно вставляет новые записи и их написания одной пачкой.
+	InsertCandidates(ctx context.Context, entries []*Entry) error
 	CandidateCounts(context.Context, []string) (map[string]int64, error)
 	// CreateDictionary не меняет существующие настройки; true — заголовок создан этой транзакцией.
 	CreateDictionary(ctx context.Context, state DictionaryState) (bool, error)
@@ -91,6 +105,8 @@ type Repository interface {
 	EntryByAlias(ctx context.Context, dictionary string, alias ids.UUID) (*Entry, error)
 	// KeyOwners — записи, которым принадлежат ключи; свободных ключей в ответе нет.
 	KeyOwners(ctx context.Context, dictionary string, keys []string) (map[string]ids.UUID, error)
+	// ConfirmedKeys — активные варианты подтверждённых записей из запрошенного набора.
+	ConfirmedKeys(ctx context.Context, dictionary string, keys []string) (map[string]bool, error)
 	// Candidates — записи по префиксу ключа и триграммам, кроме отклонённых и выведенных.
 	Candidates(ctx context.Context, dictionary, key string, limit int) ([]Candidate, error)
 	CountStatus(ctx context.Context, dictionary string, status Status) (int64, error)
