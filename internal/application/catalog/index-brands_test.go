@@ -61,7 +61,9 @@ func assertIndexedBrand(
 		t.Fatal(err)
 	}
 	product.MarkSaved()
-	store.SeedProduct(product.State())
+	state := product.State()
+	state.Card.VariantKey = "s1:old-brand-id"
+	store.SeedProduct(state)
 	store.SeedVerdict(moderation.VerdictState{
 		TenantID:  "t1",
 		ProductID: id,
@@ -76,7 +78,8 @@ func assertIndexedBrand(
 		t.Fatal(doc)
 	}
 	if _, present := doc.Attributes["brand"]; present != want ||
-		(len(doc.AttributeFacetValues["brand"]) > 0) != want || (len(doc.AttributeSearchTerms["brand"]) > 0) != want {
+		(len(doc.AttributeFacetValues["brand"]) > 0) != want || (len(doc.AttributeSearchTerms["brand"]) > 0) != want ||
+		(doc.VariantKey != "") != want {
 		t.Fatalf("поля бренда в индексе для %s: %+v", id, doc)
 	}
 }

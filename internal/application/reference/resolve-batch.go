@@ -7,7 +7,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-// ResolveBatch возвращает только точные разрешимые совпадения: кандидаты не нужны ключам модели.
+// ResolveBatch возвращает точные совпадения. Бренд участвует в идентичности только после подтверждения.
 func (s *Service) ResolveBatch(ctx context.Context, code string, texts []string) (map[string]ids.UUID, error) {
 	result := map[string]ids.UUID{}
 	err := s.read(ctx, code, func(ctx context.Context, repo reference.Repository, dict *reference.Dictionary) error {
@@ -59,7 +59,8 @@ func resolveBatchOwners(
 	}
 	resolvable := map[ids.UUID]bool{}
 	for _, entry := range entries {
-		resolvable[entry.ID()] = entry.Resolvable()
+		resolvable[entry.ID()] = entry.Resolvable() &&
+			(code != reference.BrandDictionary || entry.Status() == reference.StatusConfirmed)
 	}
 	for text, key := range keys {
 		if owner := owners[key]; resolvable[owner] {
