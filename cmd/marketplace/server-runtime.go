@@ -214,7 +214,7 @@ func (s *server) httpServer() *http.Server {
 		),
 		Synonyms:      s.app.synonyms,
 		OperatorToken: cfg.Operator.Token,
-		// потребители реестра читают своим токеном, мутации — только у оператора
+		// Снимки и списки реестра открывает отдельный токен читателя.
 		ReferenceReadToken: cfg.Reference.ReadToken,
 		OperatorAuth:       s.app.operatorAuth,
 		OperatorUpdates:    s.app.operatorUpdates,
