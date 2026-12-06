@@ -41,6 +41,7 @@ func referenceRoutes(deps Deps, operator, reader, machine routeGuard) []route {
 		},
 		{backgroundRequest, http.MethodGet, "/internal/reference", reader(registry.discovery)},
 		{backgroundRequest, http.MethodGet, "/api/v1/internal/reference", reader(registry.discovery)},
+		{readRequest, http.MethodPost, "/api/v1/internal/reference/snapshots", reader(registry.batchSnapshot)},
 		{backgroundRequest, http.MethodGet, "/api/v1/internal/reference/{dict}/snapshot", reader(registry.snapshot)},
 		{backgroundRequest, http.MethodGet, "/api/v1/internal/reference/{dict}/entries/{id}", reader(registry.get)},
 		{backgroundRequest, http.MethodGet, "/internal/reference/{dict}/snapshot", reader(registry.snapshot)},

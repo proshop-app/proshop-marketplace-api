@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -79,28 +80,32 @@ func (h *referenceHandlers) snapshot(w http.ResponseWriter, r *http.Request) {
 		Removed:       snapshot.Removed,
 	}
 	for _, entry := range snapshot.EntryViews {
-		item := snapshotEntryJSON{
-			ID:         entry.ID,
-			Canonical:  entry.CanonicalName,
-			Key:        entry.CanonicalKey,
-			Status:     entry.Status,
-			MergedInto: entry.MergedInto,
-			Aliases:    make([]snapshotAliasJSON, 0, len(entry.Aliases)),
-		}
-		item.Directions, item.Order, item.Label, item.Meta = entry.Directions, entry.Order, entry.Label, entry.Meta
-		if entry.MetadataError != nil {
-			loggerFrom(r.Context()).WarnContext(
-				r.Context(),
-				"не удалось прочитать метаданные записи справочника",
-				slog.String("entryId", string(entry.ID)),
-				slog.Any("error", entry.MetadataError),
-			)
-		}
-		for _, alias := range entry.Aliases {
-			item.Aliases = append(item.Aliases, snapshotAliasJSON{Text: alias.Text, Key: alias.Key, Kind: alias.Kind})
-		}
-		body.Entries = append(body.Entries, item)
+		body.Entries = append(body.Entries, snapshotEntry(r.Context(), entry))
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, body)
+}
+
+func snapshotEntry(ctx context.Context, entry appreference.SnapshotEntryView) snapshotEntryJSON {
+	item := snapshotEntryJSON{
+		ID:         entry.ID,
+		Canonical:  entry.CanonicalName,
+		Key:        entry.CanonicalKey,
+		Status:     entry.Status,
+		MergedInto: entry.MergedInto,
+		Aliases:    make([]snapshotAliasJSON, 0, len(entry.Aliases)),
+	}
+	item.Directions, item.Order, item.Label, item.Meta = entry.Directions, entry.Order, entry.Label, entry.Meta
+	if entry.MetadataError != nil {
+		loggerFrom(ctx).WarnContext(
+			ctx,
+			"не удалось прочитать метаданные записи справочника",
+			slog.String("entryId", string(entry.ID)),
+			slog.Any("error", entry.MetadataError),
+		)
+	}
+	for _, alias := range entry.Aliases {
+		item.Aliases = append(item.Aliases, snapshotAliasJSON{Text: alias.Text, Key: alias.Key, Kind: alias.Kind})
+	}
+	return item
 }

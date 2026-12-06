@@ -117,6 +117,46 @@ func TestReferenceRequiresServiceToken(t *testing.T) {
 	}
 }
 
+func TestReferenceBatchSnapshotHTTP(t *testing.T) {
+	env := newReferenceEnv(t)
+	path := "/api/v1/internal/reference/snapshots"
+	tests := []struct {
+		body   string
+		bearer string
+		status int
+	}{
+		{body: `{"dictionaries":[{"code":"b1"}]}`, status: http.StatusUnauthorized},
+		{body: `{"dictionaries":[{"code":"b1","revision":0}]}`, bearer: readToken, status: http.StatusOK},
+		{body: `{"dictionaries":[{"code":"b1"},{"code":"b1"}]}`, bearer: readToken, status: http.StatusBadRequest},
+		{body: `{"dictionaries":[{"code":"missing"}]}`, bearer: token, status: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		req, err := http.NewRequest(http.MethodPost, env.server.URL+path, strings.NewReader(tt.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tt.bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+tt.bearer)
+		}
+		response, err := env.server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if err != nil || response.StatusCode != tt.status {
+			t.Fatalf("%s: HTTP %d, ожидалось %d, %s, %v", tt.body, response.StatusCode, tt.status, raw, err)
+		}
+		if tt.status == http.StatusOK {
+			want := "[\n{\"schemaVersion\":1,\"dictionaries\":[" +
+				"{\"code\":\"b1\",\"kind\":\"open\",\"revision\":0,\"unchanged\":true}]}\n,{\"nextCursor\":\"\"}\n]\n"
+			if string(raw) != want || response.Header.Get("Cache-Control") != "no-store" {
+				t.Fatalf("пакетный снимок: %s, заголовки: %v", raw, response.Header)
+			}
+		}
+	}
+}
+
 func TestReferenceReadTokenOpensOnlyReads(t *testing.T) {
 	e := newReferenceEnv(t)
 	created := e.do(t, referenceCall{

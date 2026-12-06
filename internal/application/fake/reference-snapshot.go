@@ -14,6 +14,48 @@ type snapshotVersion struct {
 	revision int64
 }
 
+func (r references) SnapshotHeads(ctx context.Context, codes []string) (map[string]reference.SnapshotHead, error) {
+	heads := make(map[string]reference.SnapshotHead, len(codes))
+	for _, code := range codes {
+		if dict, err := r.Dictionary(ctx, code); err == nil {
+			state := dict.State()
+			heads[code] = reference.SnapshotHead{Kind: state.Kind, Revision: state.Revision}
+		}
+	}
+	return heads, nil
+}
+
+func (r references) BatchSnapshotEntries(
+	ctx context.Context,
+	revisions map[string]int64,
+	after int64,
+	limit int,
+	visit func(string, reference.SnapshotRow) (bool, error),
+) error {
+	type batchRow struct {
+		code string
+		row  reference.SnapshotRow
+	}
+	var batch []batchRow
+	for code, revision := range revisions {
+		rows, err := r.SnapshotEntries(ctx, code, revision, after, limit)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			batch = append(batch, batchRow{code: code, row: row})
+		}
+	}
+	sort.Slice(batch, func(i, j int) bool { return batch[i].row.Position < batch[j].row.Position })
+	for _, item := range batch[:min(len(batch), limit)] {
+		more, err := visit(item.code, item.row)
+		if !more || err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r references) SnapshotChanges(
 	_ context.Context,
 	dictionary string,

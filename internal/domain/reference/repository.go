@@ -47,6 +47,12 @@ type SnapshotRow struct {
 	State    *EntryState
 }
 
+// SnapshotHead — вид и текущая ревизия словаря.
+type SnapshotHead struct {
+	Kind     Kind
+	Revision int64
+}
+
 // Repository — реестр в одной транзакции. Мутация словаря начинается с
 // LockDictionary: изменения одного словаря идут по одной, поэтому его
 // ревизии видны потребителю в порядке фиксации и дельта since ничего не теряет.
@@ -65,6 +71,16 @@ type Repository interface {
 	Dictionary(ctx context.Context, code string) (*Dictionary, error)
 	Dictionaries(ctx context.Context) ([]*Dictionary, error)
 	DictionaryRevisions(ctx context.Context, codes []string) (map[string]int64, error)
+	SnapshotHeads(ctx context.Context, codes []string) (map[string]SnapshotHead, error)
+	// BatchSnapshotEntries читает подтверждённые записи по закреплённым ревизиям,
+	// в порядке общей позиции. false из visit завершает чтение.
+	BatchSnapshotEntries(
+		ctx context.Context,
+		revisions map[string]int64,
+		after int64,
+		limit int,
+		visit func(string, SnapshotRow) (bool, error),
+	) error
 	SaveDictionary(ctx context.Context, dict *Dictionary) error
 
 	// Append пишет запись журнала первой в изменении и возвращает её ревизию.
