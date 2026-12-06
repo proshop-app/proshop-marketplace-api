@@ -236,6 +236,8 @@ CI берёт тот же выпуск из закреплённого комм�
 
 ## Одна команда
 
+`make verify` — линтер, юнит-тесты, проверка секретов относительно актуального `origin/master` и уязвимостей зависимостей.
+
 `make dev` — compose (PostgreSQL 16, OpenSearch, Kafka KRaft, Redis),
 миграции → импорт `deploy/reference/bootstrap.json` → `reference-apply` →
 публикация таксономии → сервис с перезапуском (air). Пакет регистрирует
