@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 )
 
 type blockingKeysTransport struct {
@@ -65,7 +67,9 @@ func TestKnownKeysBypassSlowRefresh(t *testing.T) {
 		t.Error("известный ключ ждёт чужой HTTP под общим замком")
 	}
 	close(transport.release)
-	<-unknown
+	if err := <-unknown; !errors.Is(err, identity.ErrUnauthorized) {
+		t.Errorf("неизвестный ключ: %v", err)
+	}
 }
 
 func TestRefreshCoalescesRotationAndAllowsWaiterCancellation(t *testing.T) {

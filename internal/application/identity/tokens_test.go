@@ -308,8 +308,7 @@ func TestAnotherInstanceWithActiveExchangeRemainsBusy(t *testing.T) {
 
 	if _, err := second.Refresh(context.Background(), access.Key); !errors.Is(err, appidentity.ErrRefreshBusy) {
 		close(h.release)
-		<-done
-		t.Fatal("незавершённый обмен должен оставаться busy", err)
+		t.Fatalf("незавершённый обмен должен оставаться busy: %v, итог обмена: %v", err, <-done)
 	}
 
 	close(h.release)

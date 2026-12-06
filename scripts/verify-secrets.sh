@@ -2,6 +2,7 @@
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
+config="$PWD/.gitleaks.toml"
 base=$(git rev-parse --verify refs/remotes/origin/master^{commit})
 git merge-base "$base" HEAD >/dev/null
 
@@ -27,12 +28,12 @@ status=0
 printf '%s\n' 'Gitleaks — рабочее дерево'
 (
     cd "$scan_dir/tree"
-    "$@" dir --redact=100 --ignore-gitleaks-allow --no-banner \
+    "$@" dir --config "$config" --redact=100 --ignore-gitleaks-allow --no-banner \
         --report-format template --report-template "$scan_dir/report.tmpl" --report-path - .
 ) || status=1
 
 printf '%s\n' 'Gitleaks — история ветки'
-"$@" git --redact=100 --ignore-gitleaks-allow --no-banner \
+"$@" git --config "$config" --redact=100 --ignore-gitleaks-allow --no-banner \
     --report-format template --report-template "$scan_dir/report.tmpl" --report-path - \
     --log-opts="--diff-merges=first-parent $base..HEAD" . || status=1
 

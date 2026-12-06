@@ -1,11 +1,13 @@
 # Все команды — из корня. Инструменты не ставятся глобально: golangci-lint и
 # air запускаются через go run с закреплёнными версиями, goose встроен в
-# cmd/migrate и закреплён в go.mod. Новее go1.23.2 toolchain не нужен.
+# cmd/migrate и закреплён в go.mod.
 SHELL := /bin/bash
 
-export GOTOOLCHAIN := local
+# go run с @версией запускается вне модуля. Для этих команд тоже берём
+# toolchain из go.mod, с автоматической загрузкой при первом запуске.
+export GOTOOLCHAIN := $(shell awk '$$1 == "toolchain" { print $$2; exit }' go.mod)+auto
 
-GOLANGCI_LINT_VERSION := v2.3.1
+GOLANGCI_LINT_VERSION := v2.15.0
 AIR_VERSION           := v1.61.7
 DEADCODE_VERSION      := v0.33.0
 GITLEAKS_VERSION      := v8.27.2
@@ -14,8 +16,6 @@ GOVULNCHECK_VERSION   := v1.1.4
 GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 AIR           := go run github.com/air-verse/air@$(AIR_VERSION)
 DEADCODE      := go run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION)
-GITLEAKS      := go run github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
-GOVULNCHECK   := go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
 # Окружение разработки указывает на docker-compose.yml. В кластере те же
 # переменные задаёт выкат; любую можно переопределить: make dev HTTP_ADDR=:9000
@@ -98,22 +98,7 @@ test: taxonomy-artifact
 	go test -race -count=1 ./...
 
 verify:
-	@status=0; TIMEFORMAT='%3R с'; \
-	check() { \
-	    local name="$$1"; shift; \
-	    printf '\n[%s]\n' "$$name"; \
-	    if time "$$@"; then \
-	        printf '[%s] OK\n' "$$name"; \
-	    else \
-	        printf '[%s] Ошибка (%s)\n' "$$name" "$$?" >&2; \
-	        status=1; \
-	    fi; \
-	}; \
-	check lint $(MAKE) lint; \
-	check test $(MAKE) test; \
-	check gitleaks bash scripts/verify-secrets.sh $(GITLEAKS); \
-	check govulncheck $(GOVULNCHECK) -show verbose ./...; \
-	exit "$$status"
+	@bash scripts/verify.sh "$(MAKE)" "$(GITLEAKS_VERSION)" "$(GOVULNCHECK_VERSION)"
 
 ## test-integration: интеграционные тесты инфраструктуры на compose
 test-integration: taxonomy-artifact infra-up

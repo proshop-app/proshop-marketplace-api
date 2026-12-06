@@ -226,16 +226,15 @@ func (c *Client) loadKeys(ctx context.Context) (map[string]publicKey, error) {
 			return nil, ErrUnavailable
 		}
 
-		pointX, pointY := new(big.Int).SetBytes(x), new(big.Int).SetBytes(y)
-		if !elliptic.P256().IsOnCurve(pointX, pointY) || keys[candidate.KeyID] != nil {
+		point := [65]byte{4}
+		copy(point[1:33], x)
+		copy(point[33:], y)
+		key, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), point[:])
+		if err != nil || keys[candidate.KeyID] != nil {
 			return nil, ErrUnavailable
 		}
 
-		keys[candidate.KeyID] = &ecdsa.PublicKey{
-			Curve: elliptic.P256(),
-			X:     pointX,
-			Y:     pointY,
-		}
+		keys[candidate.KeyID] = key
 	}
 
 	if len(keys) == 0 {

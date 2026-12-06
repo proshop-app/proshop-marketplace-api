@@ -409,7 +409,9 @@ func TestProjectionContinuesWhileBrandRegistryIsUnavailable(t *testing.T) {
 		t.Fatal("проекция ждёт реестр вместо сохранения события")
 	}
 	cancel()
-	<-done
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
 }
 
 func TestStoreCardRefreshCoalescing(t *testing.T) {

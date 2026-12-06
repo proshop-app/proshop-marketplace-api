@@ -1,6 +1,7 @@
-package http
+package httpapi
 
 import (
+	"bytes"
 	"net/http"
 	"strconv"
 	"strings"
@@ -49,8 +50,10 @@ func (h synonymHandlers) snapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(body)
+	// Тело снимка уже сериализовано при публикации.
+	_, _ = bytes.NewReader(body).WriteTo(w)
 }
 
 func synonymRevision(etag string) int64 {

@@ -47,8 +47,7 @@ func TestMetadataHonorsCancellationAndDeadline(t *testing.T) {
 				}
 			case <-time.After(time.Second):
 				_ = conn.Close()
-				<-done
-				t.Fatal("чтение метаданных зависло после отмены/срока")
+				t.Fatalf("чтение метаданных зависло после отмены/срока: %v", <-done)
 			}
 		})
 	}

@@ -17,15 +17,14 @@ func searchTermsAttributeUpdate(previous, input []taxonomy.Attribute) ([]taxonom
 		out[i].FacetOptions = nil
 		out[i].FacetValuesByValue = nil
 	}
-	if len(previous) != len(input) {
+	if len(previous) != len(out) {
 		return out, false
 	}
-	for index, attribute := range out {
+	for index, current := range previous {
 		if input[index].Values != nil {
 			return out, false
 		}
-		current := previous[index]
-		next := attribute
+		next := out[index]
 		current.Values = nil
 		current.FacetOptions = nil
 		current.FacetValuesByValue = nil
@@ -35,10 +34,10 @@ func searchTermsAttributeUpdate(previous, input []taxonomy.Attribute) ([]taxonom
 			return out, false
 		}
 	}
-	for index := range out {
-		out[index].Values = slices.Clone(previous[index].Values)
-		out[index].FacetOptions = slices.Clone(previous[index].FacetOptions)
-		out[index].FacetValuesByValue = maps.Clone(previous[index].FacetValuesByValue)
+	for index, current := range previous {
+		out[index].Values = slices.Clone(current.Values)
+		out[index].FacetOptions = slices.Clone(current.FacetOptions)
+		out[index].FacetValuesByValue = maps.Clone(current.FacetValuesByValue)
 		for value, facets := range out[index].FacetValuesByValue {
 			out[index].FacetValuesByValue[value] = slices.Clone(facets)
 		}

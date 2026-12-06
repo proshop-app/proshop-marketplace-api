@@ -1,9 +1,9 @@
-# Сборка в образе Go той же версии, что у разработчика (go1.23.2), запуск —
+# Сборка в образе Go той же версии, что в директиве toolchain в go.mod, запуск —
 # статический бинарник на scratch от непривилегированного пользователя.
 # Базовый образ закреплён тегом и дайджестом; реестр — BASE_REGISTRY.
 ARG BASE_REGISTRY=docker.io
 
-FROM ${BASE_REGISTRY}/library/golang:1.23.2-alpine@sha256:9dd2625a1ff2859b8d8b01d8f7822c0f528942fe56cfe7a1e7c38d3b8d72d679 AS build
+FROM ${BASE_REGISTRY}/library/golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOOS=linux GOTOOLCHAIN=local
 

@@ -236,7 +236,7 @@ CI берёт тот же выпуск из закреплённого комм�
 
 ## Одна команда
 
-`make verify` — линтер, юнит-тесты, проверка секретов относительно актуального `origin/master` и уязвимостей зависимостей.
+`make verify` — линтер, юнит-тесты, проверка секретов относительно актуального `origin/master` и уязвимостей зависимостей. Итог прогона записывается в `.verify-result`.
 
 `make dev` — compose (PostgreSQL 16, OpenSearch, Kafka KRaft, Redis),
 миграции → импорт `deploy/reference/bootstrap.json` → `reference-apply` →
@@ -248,7 +248,9 @@ CI берёт тот же выпуск из закреплённого комм�
 `make test-integration`, `make lint`, `make migrate`, `make reindex`,
 `make build`, `make image`. Инструменты не ставятся глобально: golangci-lint
 и air — `go run` с версиями из `Makefile`, goose встроен в `cmd/migrate`.
-`GOTOOLCHAIN=local`: проект собирается go1.23.2.
+Makefile берёт версию из директивы `toolchain` в `go.mod` и включает
+автоматическую загрузку Go. CI читает ту же директиву. Тег и дайджест
+сборочного образа в `Dockerfile` обновляются вместе с ней.
 
 ## Код и коммиты
 

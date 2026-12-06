@@ -40,7 +40,6 @@ func TestClientHonorsDeadlineDuringSocketRead(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		_ = conn.Close()
-		<-done
-		t.Fatal("срок контекста не прервал чтение сокета")
+		t.Fatalf("срок контекста не прервал чтение сокета: %v", <-done)
 	}
 }

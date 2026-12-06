@@ -3,7 +3,7 @@
 Backend федеративного маркетплейса платформы Proshop: единый каталог
 предложений всех участвующих магазинов, вход покупателя по звонку, корзина,
 доставка до пунктов выдачи, checkout с оплатой одним платежом и заказы у
-магазинов. Go 1.23, слоистая архитектура по DDD, PostgreSQL, OpenSearch,
+магазинов. Go, слоистая архитектура по DDD, PostgreSQL, OpenSearch,
 Kafka, Redis. Проект — `proshop-server/docs/marketplace-mvp.md`, правила кода —
 [CLAUDE.md](CLAUDE.md), HTTP — [api/openapi.yaml](api/openapi.yaml), стык с
 сервером — [docs/server-contract.md](docs/server-contract.md).
@@ -12,9 +12,10 @@ Kafka, Redis. Проект — `proshop-server/docs/marketplace-mvp.md`, пра�
 
 - **Живой режим** — `make dev`, API 8080. Поднимает зависимости и подключается к поиску на 5002.
 - **Моки / изолированный режим** — отдельной команды нет. Локальные PostgreSQL, OpenSearch, Kafka и Redis задаются через Compose.
-- **Один раз** — установите Go из `go.mod`, Docker Compose, Python и curl. Сверьте `.env.example` и путь к выпуску `uno-reference-data`.
+- **Один раз** — установите Docker Compose, Go, Python и curl. Сверьте `.env.example` и путь к выпуску `uno-reference-data`.
 
-Нужны Docker с Compose, Go 1.23.2, Python 3, curl и локальный артефакт таксономии.
+Нужны Docker с Compose, Go с поддержкой автоматической загрузки toolchain,
+Python 3, curl и локальный артефакт таксономии.
 По умолчанию `make dev` берёт выпуск из `../uno-reference-data`. Можно указать
 `UNO_REFERENCE_DATA_DIR` или точный путь `TAXONOMY_BUNDLE`. Если выбран только файл,
 укажите также `TAXONOMY_REFERENCE_DIR` с пакетами справочников того же выпуска Uno.
@@ -49,18 +50,18 @@ Kafka `29094`, Redis `26379`; любой меняется переменной
 | `make reference-bootstrap` | импорт заголовков недостающих словарей и минимального closed-пула |
 | `make test` | юнит-тесты с `-race` и сторож слоистости |
 | `make test-integration` | интеграционные тесты на compose (поднимает его сам) |
-| `make lint` | golangci-lint v2.3.1 с `depguard` по слоям |
+| `make lint` | golangci-lint с `depguard` по слоям |
 | `make migrate` | миграции к `DATABASE_URL` (`go run ./cmd/migrate up`; ещё `down`, `status`) |
 | `make taxonomy-artifact` | сверить SHA-256 входного JSON и подготовить его для сборки и тестов |
 | `make taxonomy-check` | проверить встроенную поставку без БД |
 | `make reindex` | перестроить индекс предложений из проекции |
 | `make build` | `bin/marketplace`, `bin/migrate`, `bin/taxonomy` |
-| `make image` | образ: сборка на `golang:1.23.2-alpine`, запуск на `scratch` |
+| `make image` | образ: сборка на закреплённом в `Dockerfile` образе Go, запуск на `scratch` |
 | `make infra-up`, `make infra-down` | только инфраструктура |
 
 golangci-lint и air запускаются через `go run` с версиями из `Makefile`,
-goose встроен в `cmd/migrate` и закреплён в `go.mod`. `GOTOOLCHAIN=local`:
-более новый toolchain не скачивается.
+goose встроен в `cmd/migrate` и закреплён в `go.mod`. Go из директивы
+`toolchain` в `go.mod` загружается автоматически.
 
 ## Выкат сигнала поискового спроса
 
