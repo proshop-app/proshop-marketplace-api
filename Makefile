@@ -8,10 +8,14 @@ export GOTOOLCHAIN := local
 GOLANGCI_LINT_VERSION := v2.3.1
 AIR_VERSION           := v1.61.7
 DEADCODE_VERSION      := v0.33.0
+GITLEAKS_VERSION      := v8.27.2
+GOVULNCHECK_VERSION   := v1.1.4
 
 GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 AIR           := go run github.com/air-verse/air@$(AIR_VERSION)
 DEADCODE      := go run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION)
+GITLEAKS      := go run github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
+GOVULNCHECK   := go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
 # Окружение разработки указывает на docker-compose.yml. В кластере те же
 # переменные задаёт выкат; любую можно переопределить: make dev HTTP_ADDR=:9000
@@ -45,7 +49,7 @@ DEV_ENV_KEYS := IDENTITY_HUB_URL IDENTITY_CLIENT_ID IDENTITY_BACKEND_SECRET IDEN
 dev: export DEV_ENV_KEYS := $(DEV_ENV_KEYS)
 dev: export SEARCH_DEV_DIR := $(abspath $(SEARCH_DEV_DIR))
 
-.PHONY: dev infra-up infra-down migrate reindex test test-integration lint deadcode build image
+.PHONY: dev infra-up infra-down migrate reindex test test-integration lint deadcode build image verify
 .PHONY: taxonomy-artifact taxonomy-check taxonomy-apply taxonomy-rollback taxonomy-image
 
 ## dev: инфраструктура, миграции, словари, таксономия и сервис с перезапуском при правках
@@ -92,6 +96,24 @@ reindex:
 ## test: юнит-тесты домена, приложения, транспорта и сторож слоистости
 test: taxonomy-artifact
 	go test -race -count=1 ./...
+
+verify:
+	@status=0; TIMEFORMAT='%3R с'; \
+	check() { \
+	    local name="$$1"; shift; \
+	    printf '\n[%s]\n' "$$name"; \
+	    if time "$$@"; then \
+	        printf '[%s] OK\n' "$$name"; \
+	    else \
+	        printf '[%s] Ошибка (%s)\n' "$$name" "$$?" >&2; \
+	        status=1; \
+	    fi; \
+	}; \
+	check lint $(MAKE) lint; \
+	check test $(MAKE) test; \
+	check gitleaks bash scripts/verify-secrets.sh $(GITLEAKS); \
+	check govulncheck $(GOVULNCHECK) -show verbose ./...; \
+	exit "$$status"
 
 ## test-integration: интеграционные тесты инфраструктуры на compose
 test-integration: taxonomy-artifact infra-up
