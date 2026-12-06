@@ -4269,7 +4269,7 @@ paths:
                       required: [code, entry]
                       properties:
                         code: { type: string }
-                        entry: { $ref: "#/components/schemas/ReferenceSnapshot/properties/entries/items" }
+                        entry: { $ref: "#/components/schemas/ReferenceSnapshotEntry" }
                     - type: object
                       required: [nextCursor]
                       properties:
@@ -10728,33 +10728,34 @@ components:
         full: { type: boolean }
         entries:
           type: array
-          items:
-            type: object
-            required: [id, canonical, key, status, aliases, directions, order]
-            properties:
-              id: { type: string, format: uuid }
-              canonical: { type: string }
-              directions:
-                type: array
-                items: { type: string }
-              order: { type: integer, default: 0 }
-              label: { type: string }
-              meta: { $ref: "#/components/schemas/TaxonomyValueMeta" }
-              key: { type: string }
-              status: { $ref: "#/components/schemas/ReferenceStatus" }
-              mergedInto: { type: string, format: uuid }
-              aliases:
-                type: array
-                items:
-                  type: object
-                  required: [text, key, kind]
-                  properties:
-                    text: { type: string }
-                    key: { type: string }
-                    kind: { $ref: "#/components/schemas/ReferenceAliasKind" }
+          items: { $ref: "#/components/schemas/ReferenceSnapshotEntry" }
         removed:
           type: array
           items: { type: string, format: uuid }
+    ReferenceSnapshotEntry:
+      type: object
+      required: [id, canonical, key, status, aliases, directions, order]
+      properties:
+        id: { type: string, format: uuid }
+        canonical: { type: string }
+        directions:
+          type: array
+          items: { type: string }
+        order: { type: integer, default: 0 }
+        label: { type: string }
+        meta: { $ref: "#/components/schemas/TaxonomyValueMeta" }
+        key: { type: string }
+        status: { $ref: "#/components/schemas/ReferenceStatus" }
+        mergedInto: { type: string, format: uuid }
+        aliases:
+          type: array
+          items:
+            type: object
+            required: [text, key, kind]
+            properties:
+              text: { type: string }
+              key: { type: string }
+              kind: { $ref: "#/components/schemas/ReferenceAliasKind" }
     ReferenceMatch:
       type: object
       required: [entryId, canonical, aliasKey, status, scope, weight]
