@@ -3,6 +3,7 @@ package participant_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
@@ -175,6 +176,59 @@ func TestStoreCardSettingsAndJournal(t *testing.T) {
 	page, err := service.Shops(ctx, "", 20, 0)
 	if err != nil || page.Total != 0 {
 		t.Fatal(page, err)
+	}
+}
+
+func TestSyncStoreCover(t *testing.T) {
+	store, service := seedStoreCard(t)
+	state, ok := store.Participant("t1")
+	if !ok {
+		t.Fatal("участник не найден")
+	}
+	state.StoreCard.Profile.Name = state.Name
+	store.SeedParticipant(state)
+	ctx := context.Background()
+	platform := fake.NewPlatform()
+	syncer := app.NewSettings(store, platform, fake.NewClock(t0), &fake.IDs{})
+	first, second := "cover-1", "cover-2"
+	steps := []struct {
+		name    string
+		cover   *string
+		version int64
+		changed bool
+	}{
+		{name: "без обложки", version: 1},
+		{name: "добавление", cover: &first, version: 2, changed: true},
+		{name: "повтор", cover: &first, version: 2},
+		{name: "замена", cover: &second, version: 3, changed: true},
+		{name: "удаление", version: 4, changed: true},
+	}
+	for _, step := range steps {
+		t.Run(step.name, func(t *testing.T) {
+			platform.SetSettings("t1", ports.ShopSettings{
+				Profile:  participant.Profile{Name: "Магазин", Cover: step.cover},
+				Card:     participant.CardReadiness{Ready: true},
+				Delivery: w3SettingsDelivery,
+			})
+			changed, err := syncer.SyncOne(ctx, "t1")
+			if err != nil || changed != step.changed {
+				t.Fatal(changed, err)
+			}
+			state, ok := store.Participant("t1")
+			if !ok || state.Version != step.version || !reflect.DeepEqual(state.StoreCard.Profile.Cover, step.cover) {
+				t.Fatal(state)
+			}
+			for _, task := range store.OutboxRows() {
+				if task.Kind != ports.TaskStoreCard {
+					t.Fatalf("лишняя задача: %+v", task)
+				}
+			}
+			refreshStore(t, service)
+			header, err := service.Shop(ctx, "shop-one")
+			if err != nil || !reflect.DeepEqual(header.Cover, step.cover) {
+				t.Fatal(header, err)
+			}
+		})
 	}
 }
 

@@ -51,6 +51,7 @@ func shopHeader(p *participant.Participant, profile participant.Profile, summary
 		Slug:       p.Slug(),
 		Name:       p.Name(),
 		Logo:       profile.Logo,
+		Cover:      profile.Cover,
 		Offers:     summary.Offers,
 		Categories: summary.Categories,
 		IsNew:      true,

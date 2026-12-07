@@ -19,7 +19,7 @@ func seedStoredCard(t *testing.T, uow *postgres.UnitOfWork) ports.StoreRecord {
 	t.Helper()
 	ctx := context.Background()
 	seedTenant(t, uow, "t1", "shop", participant.TenantActive)
-	logo, mark := "logo", "mark"
+	logo, mark, cover := "logo", "mark", "cover"
 	record := ports.StoreRecord{
 		ProfileVersion: 1,
 		Summary: ports.StoreSummary{
@@ -27,7 +27,14 @@ func seedStoredCard(t *testing.T, uow *postgres.UnitOfWork) ports.StoreRecord {
 			Categories: []ports.StoreCategory{},
 			Hidden:     []participant.CardHidden{},
 		},
-		Header:     ports.ShopHeader{TenantID: "t1", Slug: "shop", Name: "Магазин", Logo: &logo, Offers: 1},
+		Header: ports.ShopHeader{
+			TenantID: "t1",
+			Slug:     "shop",
+			Name:     "Магазин",
+			Logo:     &logo,
+			Cover:    &cover,
+			Offers:   1,
+		},
 		Card:       ports.ShopCard{TenantID: "t1", Slug: "shop", Name: "Магазин", Logo: &logo, Mark: &mark, Offers: 1},
 		Public:     true,
 		PagePublic: true,
@@ -42,7 +49,7 @@ func seedStoredCard(t *testing.T, uow *postgres.UnitOfWork) ports.StoreRecord {
 			return err
 		}
 		if _, err := p.ApplyStoreCard(
-			participant.Profile{Name: "Магазин", Logo: &logo, Mark: &mark},
+			participant.Profile{Name: "Магазин", Logo: &logo, Mark: &mark, Cover: &cover},
 			participant.CardReadiness{Ready: true},
 			nil,
 			at(0),
@@ -96,11 +103,13 @@ func TestStoreRefreshLockDoesNotBlockModeration(t *testing.T) {
 	}
 	service := app.NewService(uow, fake.NewClock(at(1)), &fake.IDs{})
 	decision := participant.Decision{Note: "Причина"}
-	if _, err := service.ModerateCard(ctx, "t1", participant.CardLogo, true, decision); err != nil {
-		t.Fatal(err)
+	for _, key := range []string{participant.CardLogo, participant.CardCover} {
+		if _, err := service.ModerateCard(ctx, "t1", key, true, decision); err != nil {
+			t.Fatal(err)
+		}
 	}
 	header, err := service.Shop(ctx, "shop")
-	if err != nil || header.Logo != nil {
+	if err != nil || header.Logo != nil || header.Cover != nil {
 		t.Fatal(header, err)
 	}
 	close(release)
@@ -108,11 +117,11 @@ func TestStoreRefreshLockDoesNotBlockModeration(t *testing.T) {
 		t.Fatal(err)
 	}
 	header, err = service.Shop(ctx, "shop")
-	if err != nil || header.Logo != nil {
-		t.Fatalf("старый пересчёт вернул логотип: %+v %v", header, err)
+	if err != nil || header.Logo != nil || header.Cover != nil {
+		t.Fatalf("старый пересчёт вернул скрытые изображения: %+v %v", header, err)
 	}
 	summary, err := service.StoreSummary(ctx, "t1")
-	if err != nil || len(summary.Hidden) != 1 {
+	if err != nil || len(summary.Hidden) != 2 {
 		t.Fatal(summary, err)
 	}
 	page, err := service.Shops(ctx, "", 20, 0)
@@ -121,6 +130,13 @@ func TestStoreRefreshLockDoesNotBlockModeration(t *testing.T) {
 	}
 	if _, err := service.ModerateCard(ctx, "t1", participant.CardLogo, false, participant.Decision{}); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := service.ModerateCard(ctx, "t1", participant.CardCover, false, participant.Decision{}); err != nil {
+		t.Fatal(err)
+	}
+	header, err = service.Shop(ctx, "shop")
+	if err != nil || header.Cover == nil || *header.Cover != "cover" {
+		t.Fatal(header, err)
 	}
 	page, err = service.Shops(ctx, "", 20, 0)
 	card := page.Items[0]

@@ -47,7 +47,10 @@ const (
                     ELSE EXCLUDED.summary
                 END,
                 header = CASE WHEN store_cards.profile_version > EXCLUDED.profile_version
-                    THEN EXCLUDED.header || jsonb_build_object('logo', store_cards.header->'logo')
+                    THEN EXCLUDED.header || jsonb_build_object(
+                        'logo', store_cards.header->'logo',
+                        'cover', store_cards.header->'cover'
+                    )
                     ELSE EXCLUDED.header
                 END,
                 card = CASE WHEN store_cards.profile_version > EXCLUDED.profile_version
@@ -275,7 +278,7 @@ func (r *StoreCards) Directory(ctx context.Context, previous int64) (ports.ShopD
 // оператора от уже начавшегося пересчёта со старым снимком участника.
 func (r *StoreCards) UpdateProfile(ctx context.Context, p *participant.Participant) error {
 	profile := p.PublicProfile()
-	header, err := json.Marshal(map[string]any{"logo": profile.Logo})
+	header, err := json.Marshal(map[string]any{"logo": profile.Logo, "cover": profile.Cover})
 	if err != nil {
 		return err
 	}

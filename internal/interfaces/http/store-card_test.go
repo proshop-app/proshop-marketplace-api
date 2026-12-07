@@ -29,7 +29,7 @@ import (
 
 func TestStoreCardHTTP(t *testing.T) {
 	store := fake.NewStore()
-	logo := "logo-key"
+	logo, cover := "logo-key", "cover-key"
 	state := participant.State{
 		TenantID: "t1",
 		Slug:     "shop",
@@ -40,7 +40,7 @@ func TestStoreCardHTTP(t *testing.T) {
 
 		StoreCard: participant.StoreCard{
 			Readiness: participant.CardReadiness{Ready: true},
-			Profile:   participant.Profile{Logo: &logo},
+			Profile:   participant.Profile{Logo: &logo, Cover: &cover},
 		},
 	}
 	store.SeedParticipant(state)
@@ -149,6 +149,7 @@ func TestStoreCardHTTP(t *testing.T) {
 	var member struct {
 		Card struct {
 			Logo   *string                  `json:"logo"`
+			Cover  *string                  `json:"cover"`
 			Hidden []participant.CardHidden `json:"hidden"`
 		} `json:"card"`
 	}
@@ -160,6 +161,23 @@ func TestStoreCardHTTP(t *testing.T) {
 	}
 	if len(member.Card.Hidden) != 1 || member.Card.Hidden[0].Reason != "Причина" {
 		t.Fatal(member)
+	}
+	const shopPath = "/api/v1/shops/shop"
+	response := call("GET", shopPath, "", "", http.StatusOK)
+	if !strings.Contains(response.Body.String(), `"cover":"cover-key"`) {
+		t.Fatal(response.Body.String())
+	}
+	hiddenResponse = call("POST", hide, `{"key":"cover","reason":"Обложка"}`, token, http.StatusOK)
+	if err := json.Unmarshal(hiddenResponse.Body.Bytes(), &member); err != nil {
+		t.Fatal(err)
+	}
+	if member.Card.Cover == nil || *member.Card.Cover != cover || len(member.Card.Hidden) != 2 ||
+		member.Card.Hidden[1].Key != "cover" || member.Card.Hidden[1].Reason != "Обложка" {
+		t.Fatal(member)
+	}
+	response = call("GET", shopPath, "", "", http.StatusOK)
+	if !strings.Contains(response.Body.String(), `"cover":null`) {
+		t.Fatal(response.Body.String())
 	}
 	refresh()
 	for _, path := range []string{"/api/v1/shops", "/api/v1/shops/shop"} {
@@ -174,6 +192,9 @@ func TestStoreCardHTTP(t *testing.T) {
 			t.Fatal(response.Header())
 		}
 		if path == "/api/v1/shops" {
+			if strings.Contains(body, `"cover":`) {
+				t.Fatal(body)
+			}
 			var page struct {
 				Items []struct {
 					FromPrice json.Number             `json:"fromPrice"`
@@ -204,10 +225,19 @@ func TestStoreCardHTTP(t *testing.T) {
 		}
 
 	}
+	shown := call("DELETE", hide+"/cover", "", token, http.StatusOK)
+	if err := json.Unmarshal(shown.Body.Bytes(), &member); err != nil {
+		t.Fatal(err)
+	}
+	if member.Card.Cover == nil || *member.Card.Cover != cover || len(member.Card.Hidden) != 1 ||
+		member.Card.Hidden[0].Key != "logo" {
+		t.Fatal(member)
+	}
 	call("DELETE", hide+"/logo", "", token, http.StatusOK)
 	refresh()
-	response := call("GET", "/api/v1/shops/shop", "", "", http.StatusOK)
-	if !strings.Contains(response.Body.String(), `"logo":"logo-key"`) {
+	response = call("GET", shopPath, "", "", http.StatusOK)
+	if !strings.Contains(response.Body.String(), `"logo":"logo-key"`) ||
+		!strings.Contains(response.Body.String(), `"cover":"cover-key"`) {
 		t.Fatal(response.Body.String())
 	}
 	var header map[string]json.RawMessage
@@ -219,7 +249,7 @@ func TestStoreCardHTTP(t *testing.T) {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
-	headerKeys := "categories isNew logo name offers rating slug subscribers tenantId"
+	headerKeys := "categories cover isNew logo name offers rating slug subscribers tenantId"
 	wantKeys = strings.Fields(headerKeys)
 	if !reflect.DeepEqual(keys, wantKeys) {
 		t.Fatal(keys)

@@ -118,7 +118,8 @@ func TestMarketplaceSettings(t *testing.T) {
 	settings, err := client.MarketplaceSettings(context.Background(), "t1")
 	if err != nil || settings.Delivery.Validate() != nil || settings.Profile.Name != "Магазин" ||
 		!settings.Card.Ready || settings.Returns == nil || settings.Profile.Mark == nil ||
-		*settings.Profile.Mark != "shop/settings/logo-favicon|2@icon-192.png" {
+		*settings.Profile.Mark != "shop/settings/logo-favicon|2@icon-192.png" ||
+		settings.Profile.Cover == nil || *settings.Profile.Cover != "shop/settings/cover|1.png" {
 		t.Fatalf("настройки: %+v %v", settings, err)
 	}
 }
@@ -195,7 +196,7 @@ func TestCandidateProfileWithoutDelivery(t *testing.T) {
 	)
 	settings, err := client.MarketplaceSettings(context.Background(), "t1")
 	if err != nil || settings.Profile.Name != "Кандидат" || settings.Card.Ready || len(settings.Card.Missing) != 3 ||
-		settings.Returns != nil ||
+		settings.Returns != nil || settings.Profile.Cover != nil ||
 		settings.Delivery.Validate() == nil {
 		t.Fatal(settings, err)
 	}

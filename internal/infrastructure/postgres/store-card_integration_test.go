@@ -212,8 +212,9 @@ func TestSettingsServerJSONStableVersion(t *testing.T) {
 			return err
 		}
 		version = p.Version()
-		if p.State().StoreCard.Returns == nil {
-			t.Fatal(p.State())
+		card := p.State().StoreCard
+		if card.Returns == nil || card.Profile.Cover == nil || *card.Profile.Cover != "shop/settings/cover|1.png" {
+			t.Fatal(card)
 		}
 		return nil
 	}); err != nil {

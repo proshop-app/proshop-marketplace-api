@@ -1,7 +1,8 @@
 {
   "profile": {
     "name": "Кандидат",
-    "logo": null
+    "logo": null,
+    "cover": null
   },
   "card": {
     "ready": false,
