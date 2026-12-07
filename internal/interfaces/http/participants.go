@@ -57,6 +57,7 @@ type createParticipantJSON struct {
 type operatorCardJSON struct {
 	Logo   *string                  `json:"logo"`
 	Mark   *string                  `json:"mark"`
+	Cover  *string                  `json:"cover"`
 	Hidden []participant.CardHidden `json:"hidden"`
 }
 
@@ -71,6 +72,7 @@ func toParticipantJSON(view appparticipant.View) participantJSON {
 		Card: operatorCardJSON{
 			Logo:   p.StoreCard.Profile.Logo,
 			Mark:   p.StoreCard.Profile.Mark,
+			Cover:  p.StoreCard.Profile.Cover,
 			Hidden: append([]participant.CardHidden{}, p.StoreCard.Hidden...),
 		},
 		CardReady:         p.StoreCard.Readiness.Ready,

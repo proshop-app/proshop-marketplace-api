@@ -106,6 +106,38 @@ func TestCardMarkFollowsLogoModeration(t *testing.T) {
 	}
 }
 
+func TestCoverModerationIsIndependentOfLogo(t *testing.T) {
+	p := newParticipant(t)
+	logo, cover, replacement := "logo", "cover", "new-cover"
+	profile := participant.Profile{Name: "Имя", Logo: &logo, Cover: &cover}
+	ready := participant.CardReadiness{Ready: true}
+	if _, err := p.ApplyStoreCard(profile, ready, nil, t0); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{participant.CardLogo, participant.CardCover} {
+		if _, err := p.HideCard(key, "Причина", t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot := p.State().StoreCard
+	*snapshot.Profile.Cover = "Другая"
+	if saved := p.State().StoreCard.Profile.FieldValue(participant.CardCover); saved != cover {
+		t.Fatal(saved)
+	}
+	changed, err := p.ApplyStoreCard(profile, ready, nil, t1)
+	if err != nil || changed || p.PublicProfile().Cover != nil {
+		t.Fatal(changed, err, p.PublicProfile())
+	}
+	profile.Cover = &replacement
+	if _, err := p.ApplyStoreCard(profile, ready, nil, t1); err != nil {
+		t.Fatal(err)
+	}
+	public := p.PublicProfile()
+	if public.Logo != nil || public.Cover == nil || *public.Cover != replacement {
+		t.Fatal(public)
+	}
+}
+
 func TestCardModerationRejectsUnknownKeys(t *testing.T) {
 	p := newParticipant(t)
 	for _, key := range []string{"", "name", "unknown"} {

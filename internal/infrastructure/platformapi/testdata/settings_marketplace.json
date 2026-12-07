@@ -11,7 +11,8 @@
   "profile": {
     "name": "Магазин",
     "logo": "shop/settings/logo-onLight|1.png",
-    "mark": "shop/settings/logo-favicon|2@icon-192.png"
+    "mark": "shop/settings/logo-favicon|2@icon-192.png",
+    "cover": "shop/settings/cover|1.png"
   },
   "card": {
     "ready": true,

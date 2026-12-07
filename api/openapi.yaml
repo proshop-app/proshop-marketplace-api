@@ -600,7 +600,7 @@ paths:
               type: object
               required: [key, reason]
               properties:
-                key: { type: string, enum: [logo] }
+                key: { type: string, enum: [logo, cover] }
                 reason: { type: string, minLength: 1, maxLength: 2000 }
       responses:
         "200":
@@ -621,7 +621,7 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/MoneyUnit" }
         - { $ref: "#/components/parameters/TenantId" }
-        - { name: key, in: path, required: true, schema: { type: string, enum: [logo] } }
+        - { name: key, in: path, required: true, schema: { type: string, enum: [logo, cover] } }
       responses:
         "200":
           description: Карточка магазина
@@ -7228,7 +7228,7 @@ components:
       type: object
       required: [key, reason, at]
       properties:
-        key: { type: string, enum: [logo] }
+        key: { type: string, enum: [logo, cover] }
         reason: { type: string }
         at: { type: string, format: date-time }
     ShopCardProduct:
@@ -7259,7 +7259,7 @@ components:
           items: { $ref: "#/components/schemas/ShopCardProduct" }
     ShopHeader:
       type: object
-      required: [tenantId, slug, name, logo, offers, isNew, categories, rating, subscribers]
+      required: [tenantId, slug, name, logo, cover, offers, isNew, categories, rating, subscribers]
       properties:
         rating: { $ref: "#/components/schemas/Rating" }
         subscribers: { type: integer, minimum: 0 }
@@ -7268,6 +7268,7 @@ components:
         slug: { type: string }
         name: { type: string }
         logo: { type: [string, "null"] }
+        cover: { type: [string, "null"] }
         offers: { type: integer, minimum: 0 }
         isNew: { type: boolean, const: true }
         categories: { type: array, items: { $ref: "#/components/schemas/StoreCategory" } }
@@ -10372,6 +10373,7 @@ components:
           required:
           - logo
           - mark
+          - cover
           - hidden
           properties:
             logo:
@@ -10383,6 +10385,8 @@ components:
               - string
               - 'null'
               description: Квадратный знак; скрытие logo скрывает и его.
+            cover:
+              type: [string, "null"]
             hidden:
               type: array
               items:

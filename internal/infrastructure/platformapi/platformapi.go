@@ -101,9 +101,10 @@ type errorJSON struct {
 }
 
 type settingsProfileJSON struct {
-	Name string  `json:"name"`
-	Logo *string `json:"logo"`
-	Mark *string `json:"mark"`
+	Name  string          `json:"name"`
+	Logo  *string         `json:"logo"`
+	Mark  *string         `json:"mark"`
+	Cover json.RawMessage `json:"cover"`
 }
 
 type settingsJSON struct {
@@ -173,15 +174,20 @@ func (c *Client) MarketplaceSettings(ctx context.Context, tenantID ids.TenantID)
 		}
 		return ports.ShopSettings{}, err
 	}
-	if answer.Profile == nil || answer.Card == nil {
+	if answer.Profile == nil || answer.Card == nil || len(answer.Profile.Cover) == 0 {
 		return ports.ShopSettings{}, ports.ErrInvalidSettings
+	}
+	var cover *string
+	if err := json.Unmarshal(answer.Profile.Cover, &cover); err != nil {
+		return ports.ShopSettings{}, ports.ErrInvalidSettings.Wrap(err)
 	}
 	settings := ports.ShopSettings{
 		AllowContentCopy: answer.AllowContentCopy,
 		Profile: participant.Profile{
-			Name: answer.Profile.Name,
-			Logo: answer.Profile.Logo,
-			Mark: answer.Profile.Mark,
+			Name:  answer.Profile.Name,
+			Logo:  answer.Profile.Logo,
+			Mark:  answer.Profile.Mark,
+			Cover: cover,
 		},
 		Card:    *answer.Card,
 		Returns: answer.Returns,

@@ -12,6 +12,9 @@ const (
 	// CardLogo — ключ логотипа в постмодерации.
 	CardLogo = "logo"
 
+	// CardCover — ключ обложки шапки в постмодерации.
+	CardCover = "cover"
+
 	// ActionCardHide — запись журнала о скрытии пункта карточки.
 	ActionCardHide = "card_hide"
 
@@ -32,9 +35,10 @@ type Returns struct {
 // Profile — профиль принадлежит серверу, маркетплейс хранит его снимок.
 // Logo — широкий логотип шапки, Mark — квадратный знак плитки; постмодерация CardLogo скрывает оба.
 type Profile struct {
-	Name string  `json:"name"`
-	Logo *string `json:"logo"`
-	Mark *string `json:"mark"`
+	Name  string  `json:"name"`
+	Logo  *string `json:"logo"`
+	Mark  *string `json:"mark"`
+	Cover *string `json:"cover"`
 }
 
 // CardReadiness — серверный чеклист без повторного вычисления на площадке.
@@ -62,6 +66,7 @@ type StoreCard struct {
 func (c StoreCard) Clone() StoreCard {
 	c.Profile.Logo = cloneString(c.Profile.Logo)
 	c.Profile.Mark = cloneString(c.Profile.Mark)
+	c.Profile.Cover = cloneString(c.Profile.Cover)
 	c.Readiness.Missing = slices.Clone(c.Readiness.Missing)
 	if c.Returns != nil {
 		value := *c.Returns
@@ -92,7 +97,7 @@ func (p *Participant) ApplyStoreCard(
 	}
 	next = next.Clone()
 	next.Hidden = slices.DeleteFunc(next.Hidden, func(h CardHidden) bool {
-		return h.Key == CardLogo && !p.state.StoreCard.Profile.sameImages(profile)
+		return p.state.StoreCard.Profile.fieldChanged(h.Key, profile)
 	})
 	changed := !reflect.DeepEqual(next, p.state.StoreCard)
 	renamed, err := p.Rename(profile.Name, now)
@@ -112,7 +117,7 @@ func (p *Participant) CardReady() bool { return p.state.StoreCard.Readiness.Read
 
 // HideCard не меняет готовность: скрытие и заполненность независимы.
 func (p *Participant) HideCard(key, reason string, now time.Time) (bool, error) {
-	if key != CardLogo {
+	if key != CardLogo && key != CardCover {
 		return false, ErrInvalidCardKey
 	}
 	reason = strings.TrimSpace(reason)
@@ -137,7 +142,7 @@ func (p *Participant) HideCard(key, reason string, now time.Time) (bool, error) 
 
 // ShowCard снимает запрет без изменения исходного значения.
 func (p *Participant) ShowCard(key string, now time.Time) (bool, error) {
-	if key != CardLogo {
+	if key != CardLogo && key != CardCover {
 		return false, ErrInvalidCardKey
 	}
 	before := len(p.state.StoreCard.Hidden)
@@ -155,8 +160,11 @@ func (p *Participant) ShowCard(key string, now time.Time) (bool, error) {
 func (p *Participant) PublicProfile() Profile {
 	profile := p.state.StoreCard.Clone().Profile
 	for _, h := range p.state.StoreCard.Hidden {
-		if h.Key == CardLogo {
+		switch h.Key {
+		case CardLogo:
 			profile.Logo, profile.Mark = nil, nil
+		case CardCover:
+			profile.Cover = nil
 		}
 	}
 	return profile
@@ -164,15 +172,29 @@ func (p *Participant) PublicProfile() Profile {
 
 // FieldValue — исходное значение для журнала постмодерации.
 func (p Profile) FieldValue(key string) string {
-	if key == CardLogo && p.Logo != nil {
-		return *p.Logo
+	var value *string
+	switch key {
+	case CardLogo:
+		value = p.Logo
+	case CardCover:
+		value = p.Cover
 	}
-	return ""
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
-// sameImages — скрытие логотипа снимается, только когда магазин заменил логотип или знак.
-func (p Profile) sameImages(next Profile) bool {
-	return reflect.DeepEqual(p.Logo, next.Logo) && reflect.DeepEqual(p.Mark, next.Mark)
+// fieldChanged снимает скрытие только у изменившегося поля.
+func (p Profile) fieldChanged(key string, next Profile) bool {
+	switch key {
+	case CardLogo:
+		return !reflect.DeepEqual(p.Logo, next.Logo) || !reflect.DeepEqual(p.Mark, next.Mark)
+	case CardCover:
+		return !reflect.DeepEqual(p.Cover, next.Cover)
+	default:
+		return false
+	}
 }
 
 func cloneString(value *string) *string {

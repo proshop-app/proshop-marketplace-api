@@ -27,7 +27,7 @@ const (
  '{"products":[],"appearance":{"color":"#ABCDEF"}}')`
 	retiredCardSnapshot = `SELECT
  NOT (store_card ? 'products') AND NOT (store_card->'profile' ? 'appearance')
- AND store_card->'profile' = '{"name":"Магазин","logo":"logo"}'::jsonb
+ AND store_card->'profile' = '{"name":"Магазин","logo":"logo","cover":null}'::jsonb
  AND store_card->'returns' = '{"days":14,"shipping":"seller","how":"Напишите"}'::jsonb
  AND store_card->'hidden' = '[{"key":"logo","reason":"Причина"}]'::jsonb,
  store_card #> '{card,missing}' = $2::jsonb, card_ready, version FROM participants WHERE tenant_id = $1`
@@ -35,6 +35,7 @@ const (
  AND NOT (card ? 'appearance') AND card->'products' = summary->'products', public
  FROM store_cards WHERE tenant_id = $1`
 	retiredCardDown = `SELECT store_card #> '{profile,appearance}' = '{}'::jsonb
+ AND NOT (store_card->'profile' ? 'cover')
  AND store_card->'products' = '{"enabled":true,"productIds":[]}'::jsonb FROM participants WHERE tenant_id = $1`
 )
 

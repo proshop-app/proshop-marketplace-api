@@ -47,6 +47,7 @@ type ShopHeader struct {
 	Slug       string          `json:"slug"`
 	Name       string          `json:"name"`
 	Logo       *string         `json:"logo"`
+	Cover      *string         `json:"cover"`
 	Offers     int             `json:"offers"`
 	Categories []StoreCategory `json:"categories"`
 	IsNew      bool            `json:"isNew"`

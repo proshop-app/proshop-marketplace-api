@@ -199,10 +199,14 @@ func TestOpenAPIBuyerContractFields(t *testing.T) {
 	schemas := doc.Components["schemas"]
 	header := schemas["ShopHeader"].(map[string]any)
 	required := header["required"].([]any)
-	for _, name := range []string{"rating", "subscribers"} {
+	for _, name := range []string{"cover", "rating", "subscribers"} {
 		if !slices.Contains(required, any(name)) {
 			t.Fatalf("ShopHeader.required: нет %s", name)
 		}
+	}
+	cover := header["properties"].(map[string]any)["cover"].(map[string]any)
+	if !slices.Equal(cover["type"].([]any), []any{"string", "null"}) {
+		t.Fatal(cover)
 	}
 	if slices.Contains(required, any("subscribed")) {
 		t.Fatal("subscribed обязателен для гостя")

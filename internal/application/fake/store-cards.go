@@ -79,6 +79,7 @@ func (r storeCards) Save(_ context.Context, record ports.StoreRecord) error {
 	previous := r.d.storeCards[record.Header.TenantID]
 	if previous.ProfileVersion > record.ProfileVersion {
 		record.Header.Logo, record.Card.Logo = previous.Header.Logo, previous.Card.Logo
+		record.Header.Cover = previous.Header.Cover
 		record.Card.Mark = previous.Card.Mark
 		record.Summary.Hidden = previous.Summary.Hidden
 		record.ProfileVersion = previous.ProfileVersion
@@ -195,6 +196,7 @@ func (r storeCards) UpdateProfile(_ context.Context, p *participant.Participant)
 	}
 	profile := p.PublicProfile()
 	record.Header.Logo, record.Card.Logo, record.Card.Mark = profile.Logo, profile.Logo, profile.Mark
+	record.Header.Cover = profile.Cover
 	record.Summary.Hidden = append([]participant.CardHidden{}, p.State().StoreCard.Hidden...)
 	record.ProfileVersion = p.Version()
 	r.d.storeCards[p.TenantID()] = record
