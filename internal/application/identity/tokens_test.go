@@ -36,6 +36,8 @@ type mappings struct {
 
 type cipher struct{}
 
+type revokeLog chan string
+
 type refreshStore struct {
 	mu        sync.Mutex
 	record    ports.IdentityRefresh
@@ -104,6 +106,11 @@ func (cipher) Open(encrypted, binding string) (string, error) {
 		return "", errors.New("неверная привязка refresh")
 	}
 	return plain, nil
+}
+
+func (log revokeLog) Write(data []byte) (int, error) {
+	log <- string(data)
+	return len(data), nil
 }
 
 func (s *refreshStore) Save(_ context.Context, _ string, record ports.IdentityRefresh) error {
@@ -307,27 +314,37 @@ func TestLostRefreshResponseCanReplayOriginalSecret(t *testing.T) {
 	}
 }
 
-func TestTemporaryRevokeFailureRetainsSession(t *testing.T) {
+func TestTemporaryRevokeFailureEndsSession(t *testing.T) {
+	log := make(revokeLog, 1)
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
 	ctx := context.Background()
 	h := &hub{revokeErr: unavailable}
-	tokens := service(h, &mappings{}, &refreshStore{})
+	store := &refreshStore{}
+	tokens := service(h, &mappings{}, store)
 	access, err := tokens.Open(ctx, "account-one")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := tokens.Logout(ctx, access.Key); errs.CodeOf(err) != errs.Unavailable {
-		t.Errorf("временный отказ отзыва: %v", err)
-	}
-	if _, err := tokens.Refresh(ctx, access.Key); err != nil {
-		t.Fatal("сессия должна оставаться доступной после временного отказа отзыва", err)
-	}
-	h.revokeErr = nil
 	if err := tokens.Logout(ctx, access.Key); err != nil {
-		t.Fatal(err)
+		t.Fatalf("временный отказ отзыва: %v", err)
 	}
-	if _, err := tokens.Refresh(ctx, access.Key); errs.CodeOf(err) != errs.Unauthorized {
-		t.Fatal("успешный отзыв должен завершить сессию", err)
+	if !store.deleted {
+		t.Fatal("локальная запись должна быть удалена")
+	}
+	if _, err := tokens.Refresh(ctx, access.Key); !errors.Is(err, identity.ErrUnauthorized) {
+		t.Fatal("удалённый ключ не должен продлевать сессию", err)
+	}
+	select {
+	case entry := <-log:
+		if !strings.Contains(entry, `"level":"WARN"`) || !strings.Contains(entry, unavailable.Error()) {
+			t.Fatalf("отказ отзыва должен попасть в WARN: %s", entry)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("сбой отзыва не записан в журнал")
 	}
 }
 

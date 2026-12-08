@@ -240,7 +240,7 @@ func (s *Tokens) rotate(
 	return accessOf(bundle, key, record.LocalID, record.ExpiresAt), nil
 }
 
-// Logout сериализует отзыв с ротацией, чтобы отзывать актуальный refresh.
+// Logout удаляет актуальный refresh под тем же владением, что и при ротации.
 func (s *Tokens) Logout(ctx context.Context, key string) error {
 	if key == "" {
 		return nil
@@ -253,21 +253,32 @@ func (s *Tokens) Logout(ctx context.Context, key string) error {
 		return nil
 	}
 	if err != nil {
+		if errs.CodeOf(err) == errs.Unavailable {
+			return err
+		}
+
+		return identity.ErrRefreshUnavailable.Wrap(err)
+	}
+
+	if err := s.discardRefresh(ctx, hash, owner, record); err != nil {
 		return err
 	}
 
-	plain, err := s.cipher.Open(record.Encrypted, hash)
-	if err != nil {
-		s.releaseRefresh(ctx, hash, owner, record)
-		return err
-	}
+	// Срок HTTP-ответа не зависит от ответа хаба.
+	safego.Go("identity.logout.revoke", func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshCleanupTimeout)
+		defer cancel()
 
-	if err := s.hub.Revoke(ctx, plain); err != nil && errs.CodeOf(err) != errs.Unauthorized {
-		s.releaseRefresh(ctx, hash, owner, record)
-		return err
-	}
+		plain, err := s.cipher.Open(record.Encrypted, hash)
+		if err != nil {
+			slog.WarnContext(cleanup, "не удалось расшифровать refresh для отзыва", slog.Any("error", err))
+			return
+		}
 
-	return s.discardRefresh(ctx, hash, owner, record)
+		s.revokeRefresh(cleanup, plain)
+	})
+
+	return nil
 }
 
 func accessOf(bundle ports.HubTokens, key string, id string, end time.Time) ports.IdentityAccess {
