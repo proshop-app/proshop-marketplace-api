@@ -34,6 +34,7 @@ func TestEveryRouteHasExplicitBudgetAndUniformTimeoutStatus(t *testing.T) {
 						t.Fatal(got, class)
 					}
 					<-r.Context().Done()
+					clearBuyerCookies(w)
 					if lateSuccess {
 						writeJSON(w, http.StatusOK, true)
 						return
@@ -45,6 +46,9 @@ func TestEveryRouteHasExplicitBudgetAndUniformTimeoutStatus(t *testing.T) {
 				requestBudget(route.class, deps, next)(recorder, request)
 				if recorder.Code != http.StatusServiceUnavailable {
 					t.Fatal("срок должен отвечать 503 для любого маршрута", recorder.Code, recorder.Body.String())
+				}
+				if len(recorder.Header().Values("Set-Cookie")) != 0 {
+					t.Fatal("ответ по таймауту должен сохранять браузерную сессию")
 				}
 			}
 		})

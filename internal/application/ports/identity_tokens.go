@@ -37,7 +37,8 @@ type HubTokens struct {
 	Claims  HubClaims
 }
 
-// IdentityHub — доверенный backend-клиент одного realm marketplace.
+// IdentityHub — доверенный backend-клиент одного realm. Refresh возвращает unauthorized
+// только при подтверждённом отказе, остальные ошибки обмена имеют класс unavailable.
 type IdentityHub interface {
 	Open(ctx context.Context, localID string) (HubTokens, error)
 	Claims(ctx context.Context, token string, allowExpired bool) (HubClaims, error)
@@ -59,12 +60,12 @@ type IdentityRefresh struct {
 	ExpiresAt time.Time
 }
 
-// IdentityRefreshStore — атомарная ротация; незавершённый обмен нельзя повторять.
+// IdentityRefreshStore — атомарная ротация с проверкой владельца обмена.
 type IdentityRefreshStore interface {
 	Save(ctx context.Context, hash string, record IdentityRefresh) error
 	Claim(ctx context.Context, hash, owner string, expected string) (IdentityRefresh, error)
 	Finish(ctx context.Context, hash, owner string, record IdentityRefresh) error
-	Delete(ctx context.Context, hash string) (IdentityRefresh, error)
+	Discard(ctx context.Context, hash, owner string) error
 }
 
 // RefreshCipher — аутентифицированное шифрование с привязкой к записи/клиенту.

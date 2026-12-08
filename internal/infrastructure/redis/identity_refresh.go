@@ -3,7 +3,6 @@ package redis
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
@@ -23,11 +22,7 @@ local doc = cjson.decode(raw)
 if ARGV[2] ~= '' and doc.record.LocalID ~= ARGV[2] then return {0, ''} end
 local now = redis.call('TIME')
 local millis = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
-if doc.owner ~= '' then
-    if not doc.claimedAt or millis - doc.claimedAt >= tonumber(ARGV[3]) then
-        redis.call('DEL', KEYS[1])
-        return {0, ''}
-    end
+if doc.owner ~= '' and doc.claimedAt and millis - doc.claimedAt < tonumber(ARGV[3]) then
     return {2, ''}
 end
 doc.owner = ARGV[1]
@@ -41,6 +36,14 @@ if not raw then return 0 end
 local doc = cjson.decode(raw)
 if doc.owner ~= ARGV[1] then return 0 end
 redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
+return 1
+`)
+	discardIdentityRefresh = goredis.NewScript(`
+local raw = redis.call('GET', KEYS[1])
+if not raw then return 1 end
+local doc = cjson.decode(raw)
+if doc.owner ~= ARGV[1] then return 0 end
+redis.call('DEL', KEYS[1])
 return 1
 `)
 )
@@ -82,7 +85,7 @@ func (s *IdentityRefreshes) Save(ctx context.Context, hash string, record ports.
 	return nil
 }
 
-// Claim ждёт успешную ротацию; зависший обмен закрывает, не повторяя старый refresh.
+// Claim ждёт владельца обмена. По истечении отметки прежний refresh можно повторить.
 func (s *IdentityRefreshes) Claim(
 	ctx context.Context,
 	hash, owner string,
@@ -158,20 +161,15 @@ func (s *IdentityRefreshes) Finish(ctx context.Context, hash, owner string, reco
 	return nil
 }
 
-// Delete возвращает текущий refresh для отзыва и немедленно закрывает CAS.
-func (s *IdentityRefreshes) Delete(ctx context.Context, hash string) (ports.IdentityRefresh, error) {
-	raw, err := s.client.GetDel(ctx, s.prefix+hash).Bytes()
-	if errors.Is(err, goredis.Nil) {
-		return ports.IdentityRefresh{}, identity.ErrUnauthorized
-	}
+// Discard закрывает сессию, если обмен ещё принадлежит этому владельцу.
+func (s *IdentityRefreshes) Discard(ctx context.Context, hash, owner string) error {
+	result, err := discardIdentityRefresh.Run(ctx, s.client, []string{s.prefix + hash}, owner).Int()
 	if err != nil {
-		return ports.IdentityRefresh{}, ErrUnavailable
+		return ErrUnavailable
+	}
+	if result != 1 {
+		return appidentity.ErrRefreshBusy
 	}
 
-	var doc buyerRefreshJSON
-	if json.Unmarshal(raw, &doc) != nil {
-		return ports.IdentityRefresh{}, ErrUnavailable
-	}
-
-	return doc.Record, nil
+	return nil
 }

@@ -15,7 +15,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/safego"
 )
 
-// ErrRefreshBusy — другой экземпляр уже меняет refresh; прежний секрет не повторяется.
+// ErrRefreshBusy — другой экземпляр уже обрабатывает refresh.
 var ErrRefreshBusy = errs.New(errs.Unavailable, "buyer.refresh_busy", "обновление доступа уже выполняется")
 
 const refreshCleanupTimeout = 2 * time.Second
@@ -160,7 +160,7 @@ func (s *Tokens) refresh(ctx context.Context, key string, expected string) (port
 
 	select {
 	case <-ctx.Done():
-		return ports.IdentityAccess{}, ctx.Err()
+		return ports.IdentityAccess{}, identity.ErrRefreshUnavailable.Wrap(ctx.Err())
 	case value := <-result:
 		if value.Err != nil {
 			return ports.IdentityAccess{}, value.Err
@@ -178,16 +178,14 @@ func (s *Tokens) exchange(ctx context.Context, key string, expected string) (por
 		return ports.IdentityAccess{}, err
 	}
 
-	// После отправки обмена запись можно только завершить либо закрыть:
-	// неопределённый исход никогда не разрешает повтор прежнего refresh.
 	if !s.clock.Now().Before(record.ExpiresAt) || (expected != "" && record.LocalID != expected) {
-		s.discardRefresh(ctx, hash)
+		s.releaseRefresh(ctx, hash, owner, record)
 		return ports.IdentityAccess{}, identity.ErrUnauthorized
 	}
 
 	id, err := s.identities.Find(ctx, record.Subject)
 	if err != nil || id != record.LocalID {
-		s.releaseBeforeExchange(ctx, hash, owner, record)
+		s.releaseRefresh(ctx, hash, owner, record)
 		if err != nil {
 			return ports.IdentityAccess{}, err
 		}
@@ -197,40 +195,60 @@ func (s *Tokens) exchange(ctx context.Context, key string, expected string) (por
 
 	plain, err := s.cipher.Open(record.Encrypted, hash)
 	if err != nil {
-		s.releaseBeforeExchange(ctx, hash, owner, record)
+		s.releaseRefresh(ctx, hash, owner, record)
 		return ports.IdentityAccess{}, err
 	}
 
+	return s.rotate(ctx, key, hash, owner, plain, record)
+}
+
+func (s *Tokens) rotate(
+	ctx context.Context,
+	key, hash, owner, plain string,
+	record ports.IdentityRefresh,
+) (ports.IdentityAccess, error) {
 	bundle, err := s.hub.Refresh(ctx, plain, record.Subject)
 	if err != nil {
-		s.invalidateAfterExchange(ctx, hash)
-		return ports.IdentityAccess{}, identity.ErrUnauthorized.Wrap(err)
+		if errs.CodeOf(err) == errs.Unauthorized {
+			if discardErr := s.discardRefresh(ctx, hash, owner, record); discardErr != nil {
+				return ports.IdentityAccess{}, discardErr
+			}
+			return ports.IdentityAccess{}, identity.ErrRefreshRejected.Wrap(err)
+		}
+
+		s.releaseRefresh(ctx, hash, owner, record)
+		return ports.IdentityAccess{}, identity.ErrRefreshUnavailable.Wrap(err)
 	}
 
-	record.Encrypted, err = s.cipher.Seal(bundle.Refresh, hash)
+	encrypted, err := s.cipher.Seal(bundle.Refresh, hash)
 	if err != nil {
-		s.revokeRefresh(ctx, bundle.Refresh)
-		s.invalidateAfterExchange(ctx, hash)
-		return ports.IdentityAccess{}, identity.ErrUnauthorized.Wrap(err)
+		s.releaseRefresh(ctx, hash, owner, record)
+		return ports.IdentityAccess{}, identity.ErrRefreshUnavailable.Wrap(err)
 	}
 
-	if err := s.refreshes.Finish(ctx, hash, owner, record); err != nil {
-		s.revokeRefresh(ctx, bundle.Refresh)
-		s.invalidateAfterExchange(ctx, hash)
-		return ports.IdentityAccess{}, identity.ErrUnauthorized.Wrap(err)
+	next := record
+	next.Encrypted = encrypted
+	if err := s.refreshes.Finish(ctx, hash, owner, next); err != nil {
+		if errors.Is(err, identity.ErrUnauthorized) {
+			return ports.IdentityAccess{}, ErrRefreshBusy
+		}
+
+		s.releaseRefresh(ctx, hash, owner, record)
+		return ports.IdentityAccess{}, identity.ErrRefreshUnavailable.Wrap(err)
 	}
 
 	return accessOf(bundle, key, record.LocalID, record.ExpiresAt), nil
 }
 
-// Logout удаляет локальный refresh до сетевого отзыва; Finish не воскресит запись.
+// Logout сериализует отзыв с ротацией, чтобы отзывать актуальный refresh.
 func (s *Tokens) Logout(ctx context.Context, key string) error {
 	if key == "" {
 		return nil
 	}
 
 	hash := identity.HashToken(key)
-	record, err := s.refreshes.Delete(ctx, hash)
+	owner := s.ids.NewToken()
+	record, err := s.refreshes.Claim(ctx, hash, owner, "")
 	if errors.Is(err, identity.ErrUnauthorized) {
 		return nil
 	}
@@ -240,10 +258,16 @@ func (s *Tokens) Logout(ctx context.Context, key string) error {
 
 	plain, err := s.cipher.Open(record.Encrypted, hash)
 	if err != nil {
+		s.releaseRefresh(ctx, hash, owner, record)
 		return err
 	}
 
-	return s.hub.Revoke(ctx, plain)
+	if err := s.hub.Revoke(ctx, plain); err != nil && errs.CodeOf(err) != errs.Unauthorized {
+		s.releaseRefresh(ctx, hash, owner, record)
+		return err
+	}
+
+	return s.discardRefresh(ctx, hash, owner, record)
 }
 
 func accessOf(bundle ports.HubTokens, key string, id string, end time.Time) ports.IdentityAccess {
@@ -256,28 +280,27 @@ func accessOf(bundle ports.HubTokens, key string, id string, end time.Time) port
 	}
 }
 
-// releaseBeforeExchange безопасен только пока запрос ротации не отправлялся.
-func (s *Tokens) releaseBeforeExchange(ctx context.Context, hash, owner string, record ports.IdentityRefresh) {
+// Hub позволяет повтор прежнего refresh после потери ответа. CAS сохраняет уже записанную ротацию.
+func (s *Tokens) releaseRefresh(ctx context.Context, hash, owner string, record ports.IdentityRefresh) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshCleanupTimeout)
 	defer cancel()
 
-	if err := s.refreshes.Finish(cleanup, hash, owner, record); err != nil {
-		slog.WarnContext(cleanup, "не удалось освободить refresh до обмена", slog.Any("error", err))
+	err := s.refreshes.Finish(cleanup, hash, owner, record)
+	if err != nil && !errors.Is(err, identity.ErrUnauthorized) {
+		slog.WarnContext(cleanup, "не удалось освободить refresh", slog.Any("error", err))
 	}
 }
 
-// Неопределённый обмен требует нового входа, даже если HTTP-запрос уже отменён.
-func (s *Tokens) invalidateAfterExchange(ctx context.Context, hash string) {
+func (s *Tokens) discardRefresh(ctx context.Context, hash, owner string, record ports.IdentityRefresh) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshCleanupTimeout)
 	defer cancel()
 
-	s.discardRefresh(cleanup, hash)
-}
-
-func (s *Tokens) discardRefresh(ctx context.Context, hash string) {
-	if _, err := s.refreshes.Delete(ctx, hash); err != nil && !errors.Is(err, identity.ErrUnauthorized) {
-		slog.WarnContext(ctx, "не удалось удалить локальный refresh", slog.Any("error", err))
+	if err := s.refreshes.Discard(cleanup, hash, owner); err != nil {
+		s.releaseRefresh(ctx, hash, owner, record)
+		return identity.ErrRefreshUnavailable.Wrap(err)
 	}
+
+	return nil
 }
 
 func (s *Tokens) revokeRefresh(ctx context.Context, refresh string) {

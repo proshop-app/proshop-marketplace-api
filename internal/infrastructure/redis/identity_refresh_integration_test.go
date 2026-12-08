@@ -78,7 +78,7 @@ func TestIdentityRefreshActiveExchangeAndCAS(t *testing.T) {
 		t.Fatal("ротация не продлевает абсолютный TTL", after, before)
 	}
 
-	if _, err := store.Delete(ctx, "key"); err != nil {
+	if err := store.Discard(ctx, "key", "owner-two"); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Finish(ctx, "key", "owner-two", record); !errors.Is(err, identity.ErrUnauthorized) {
@@ -86,7 +86,7 @@ func TestIdentityRefreshActiveExchangeAndCAS(t *testing.T) {
 	}
 }
 
-func TestIdentityRefreshAbandonedExchangeRequiresLogin(t *testing.T) {
+func TestIdentityRefreshAbandonedExchangeCanBeReclaimed(t *testing.T) {
 	for _, claimedAt := range []int64{0, time.Now().Add(-9 * time.Second).UnixMilli()} {
 		t.Run(time.UnixMilli(claimedAt).String(), func(t *testing.T) {
 			store, client, key := identityRefreshFixture(t)
@@ -119,14 +119,18 @@ func TestIdentityRefreshAbandonedExchangeRequiresLogin(t *testing.T) {
 			if client.Exists(ctx, key).Val() != 1 {
 				t.Fatal("чужой аккаунт не должен изменять даже зависшую запись")
 			}
-			if _, err := store.Claim(ctx, "key", "next-owner", "one"); !errors.Is(err, identity.ErrUnauthorized) {
-				t.Fatal("зависший обмен требует входа вместо вечного busy", err)
-			}
-			if client.Exists(ctx, key).Val() != 0 {
-				t.Fatal("неопределённый refresh не должен выдаваться новому владельцу")
+			retry, err := store.Claim(ctx, "key", "next-owner", "one")
+			if err != nil || retry.Encrypted != record.Encrypted {
+				t.Fatal("после истечения отметки повтор должен получить прежний refresh", err)
 			}
 			if err := store.Finish(ctx, "key", "abandoned-owner", record); !errors.Is(err, identity.ErrUnauthorized) {
-				t.Fatal("поздний результат не должен восстанавливать закрытый вход", err)
+				t.Fatal("поздний результат не должен перезаписывать обмен нового владельца", err)
+			}
+			if err := store.Discard(ctx, "key", "abandoned-owner"); err == nil {
+				t.Fatal("прежний владелец не должен удалять запись")
+			}
+			if err := store.Finish(ctx, "key", "next-owner", record); err != nil {
+				t.Fatal("прежний владелец не должен прерывать текущий обмен", err)
 			}
 		})
 	}

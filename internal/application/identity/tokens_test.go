@@ -23,6 +23,7 @@ var unavailable = errs.New(errs.Unavailable, "test.unavailable", "недосту
 type hub struct {
 	calls      atomic.Int32
 	refreshErr error
+	exchange   func(string, int32) error
 	revokeErr  error
 	entered    chan struct{}
 	release    chan struct{}
@@ -41,7 +42,6 @@ type refreshStore struct {
 	owner     string
 	deleted   bool
 	finishErr error
-	deleteErr error
 }
 
 func (h *hub) Open(_ context.Context, id string) (ports.HubTokens, error) {
@@ -69,11 +69,16 @@ func (h *hub) Claims(_ context.Context, token string, allowExpired bool) (ports.
 	}, nil
 }
 
-func (h *hub) Refresh(_ context.Context, _ string, subject string) (ports.HubTokens, error) {
-	h.calls.Add(1)
+func (h *hub) Refresh(_ context.Context, token string, subject string) (ports.HubTokens, error) {
+	attempt := h.calls.Add(1)
 	if h.entered != nil {
 		close(h.entered)
 		<-h.release
+	}
+	if h.exchange != nil {
+		if err := h.exchange(token, attempt); err != nil {
+			return ports.HubTokens{}, err
+		}
 	}
 	if h.refreshErr != nil {
 		return ports.HubTokens{}, h.refreshErr
@@ -93,7 +98,13 @@ func (h *hub) Revoke(context.Context, string) error                        { ret
 func (m *mappings) Bind(context.Context, string, string) error             { return m.bindErr }
 func (m *mappings) Find(_ context.Context, subject string) (string, error) { return subject, m.err }
 func (cipher) Seal(plain, binding string) (string, error)                  { return plain + ":" + binding, nil }
-func (cipher) Open(_ string, _ string) (string, error)                     { return "refresh", nil }
+func (cipher) Open(encrypted, binding string) (string, error) {
+	plain, ok := strings.CutSuffix(encrypted, ":"+binding)
+	if !ok {
+		return "", errors.New("неверная привязка refresh")
+	}
+	return plain, nil
+}
 
 func (s *refreshStore) Save(_ context.Context, _ string, record ports.IdentityRefresh) error {
 	s.mu.Lock()
@@ -134,18 +145,18 @@ func (s *refreshStore) Finish(_ context.Context, _, owner string, record ports.I
 	return nil
 }
 
-func (s *refreshStore) Delete(_ context.Context, _ string) (ports.IdentityRefresh, error) {
+func (s *refreshStore) Discard(_ context.Context, _, owner string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.deleteErr != nil {
-		return ports.IdentityRefresh{}, s.deleteErr
-	}
 	if s.deleted {
-		return ports.IdentityRefresh{}, identity.ErrUnauthorized
+		return nil
+	}
+	if owner != s.owner {
+		return appidentity.ErrRefreshBusy
 	}
 	s.deleted = true
 
-	return s.record, nil
+	return nil
 }
 
 func service(h *hub, m *mappings, s *refreshStore) *appidentity.Tokens {
@@ -155,7 +166,6 @@ func service(h *hub, m *mappings, s *refreshStore) *appidentity.Tokens {
 func TestFailedCleanupIsObservable(t *testing.T) {
 	revoke := errors.New("отказ отзыва")
 	finish := errors.New("отказ записи refresh")
-	remove := errors.New("отказ удаления refresh")
 
 	t.Run("отзыв после ошибки входа", func(t *testing.T) {
 		log := captureCleanupLog(t)
@@ -179,36 +189,20 @@ func TestFailedCleanupIsObservable(t *testing.T) {
 			t.Fatalf("ошибка до обмена: %v, обменов: %d, журнал: %s", err, h.calls.Load(), log)
 		}
 	})
-	t.Run("отзыв и удаление после обмена", func(t *testing.T) {
+	t.Run("освобождение после ошибки записи результата", func(t *testing.T) {
 		log := captureCleanupLog(t)
-		h := &hub{revokeErr: revoke}
-		s := &refreshStore{finishErr: finish, deleteErr: remove}
-		tokens := service(h, &mappings{}, s)
+		h := &hub{}
+		tokens := service(h, &mappings{}, &refreshStore{finishErr: finish})
 		access, err := tokens.Open(context.Background(), "account-one")
 		if err != nil {
 			t.Fatal(err)
 		}
 		_, err = tokens.Refresh(context.Background(), access.Key)
-		if !errors.Is(err, identity.ErrUnauthorized) || !errors.Is(err, finish) || h.calls.Load() != 1 {
+		if errs.CodeOf(err) != errs.Unavailable || !errors.Is(err, finish) || h.calls.Load() != 1 {
 			t.Errorf("ошибка после обмена: %v, обменов: %d", err, h.calls.Load())
 		}
-		if !strings.Contains(log.String(), revoke.Error()) || !strings.Contains(log.String(), remove.Error()) {
-			t.Fatalf("журнал очистки после обмена: %s", log)
-		}
-	})
-	t.Run("удаление просроченного refresh", func(t *testing.T) {
-		log := captureCleanupLog(t)
-		h, s := &hub{}, &refreshStore{deleteErr: remove}
-		tokens := service(h, &mappings{}, s)
-		access, err := tokens.Open(context.Background(), "account-one")
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.record.ExpiresAt = time.Now().Add(-time.Hour)
-		_, err = tokens.Refresh(context.Background(), access.Key)
-		if !errors.Is(err, identity.ErrUnauthorized) || h.calls.Load() != 0 ||
-			!strings.Contains(log.String(), remove.Error()) {
-			t.Fatalf("ошибка с просроченным refresh: %v, обменов: %d, журнал: %s", err, h.calls.Load(), log)
+		if !strings.Contains(log.String(), finish.Error()) {
+			t.Fatalf("журнал освобождения обмена: %s", log)
 		}
 	})
 }
@@ -239,32 +233,105 @@ func TestPreexchangeFailureCanRetryWithoutLosingRefresh(t *testing.T) {
 	}
 }
 
-func TestUnknownExchangeOutcomeNeverRetriesOldRefresh(t *testing.T) {
-	h, m, s := &hub{refreshErr: unavailable}, &mappings{}, &refreshStore{}
-	tokens := service(h, m, s)
-	access, _ := tokens.Open(context.Background(), "account-one")
-	if _, err := tokens.Refresh(context.Background(), access.Key); !errors.Is(err, identity.ErrUnauthorized) {
+func TestTemporaryRefreshFailureRetainsSession(t *testing.T) {
+	ctx := context.Background()
+	h := &hub{refreshErr: unavailable}
+	store := &refreshStore{}
+	tokens := service(h, &mappings{}, store)
+	access, err := tokens.Open(ctx, "account-one")
+	if err != nil {
 		t.Fatal(err)
 	}
-	h.refreshErr = nil
-	for range 3 {
-		if _, err := tokens.Refresh(context.Background(), access.Key); !errors.Is(err, identity.ErrUnauthorized) {
-			t.Fatal("неопределённый обмен требует входа, а не вечного busy", err)
-		}
+
+	before := store.record
+	if _, err := tokens.Refresh(ctx, access.Key); errs.CodeOf(err) != errs.Unavailable {
+		t.Errorf("временный отказ: %v", err)
 	}
-	if h.calls.Load() != 1 {
-		t.Fatal("старый refresh был отправлен повторно")
-	}
-	fresh, err := tokens.Open(context.Background(), "account-one")
-	if err != nil {
-		t.Fatal("новый вход после восстановления hub должен работать", err)
-	}
-	if _, err := tokens.Refresh(context.Background(), fresh.Key); err != nil || h.calls.Load() != 2 {
-		t.Fatal("новый вход должен получить собственный рабочий refresh", err)
+	if store.deleted || store.owner != "" || store.record != before {
+		t.Fatal("исходный refresh и TTL должны сохраниться, отметка обмена должна освободиться")
 	}
 }
 
-func TestLogoutDuringRefreshCannotResurrectRecord(t *testing.T) {
+func TestConfirmedRefreshRefusalEndsSessionAfterOutage(t *testing.T) {
+	ctx := context.Background()
+	h := &hub{refreshErr: unavailable}
+	tokens := service(h, &mappings{}, &refreshStore{})
+	access, err := tokens.Open(ctx, "account-one")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, _ = tokens.Refresh(ctx, access.Key)
+	h.refreshErr = identity.ErrUnauthorized
+	if _, err := tokens.Refresh(ctx, access.Key); errs.CodeOf(err) != errs.Unauthorized {
+		t.Errorf("подтверждённый отказ: %v", err)
+	}
+	if _, err := tokens.Refresh(ctx, access.Key); errs.CodeOf(err) != errs.Unauthorized {
+		t.Errorf("после подтверждённого отказа сессия должна завершиться: %v", err)
+	}
+	if h.calls.Load() != 2 {
+		t.Fatal("подтверждение должно прийти от hub, после него обменов быть не должно", h.calls.Load())
+	}
+}
+
+func TestLostRefreshResponseCanReplayOriginalSecret(t *testing.T) {
+	ctx := context.Background()
+	h := &hub{
+		exchange: func(token string, attempt int32) error {
+			switch {
+			case token != "refresh":
+				return identity.ErrUnauthorized
+			case attempt == 1:
+				// Hub уже выпустил пару, но ответ потерялся.
+				return unavailable
+			default:
+				// Повтор прежнего секрета возвращает выпущенную пару.
+				return nil
+			}
+		},
+	}
+	store := &refreshStore{}
+	tokens := service(h, &mappings{}, store)
+	access, err := tokens.Open(ctx, "account-one")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, _ = tokens.Refresh(ctx, access.Key)
+	renewed, err := service(h, &mappings{}, store).Refresh(ctx, access.Key)
+	if err != nil || renewed.Token != "new-jwt" || renewed.Key != access.Key || h.calls.Load() != 2 {
+		t.Fatalf("повтор на другой реплике должен вернуть выпущенную пару: %v", err)
+	}
+	if !strings.HasPrefix(store.record.Encrypted, "new-refresh:") {
+		t.Fatal("успешный обмен должен записать новый секрет")
+	}
+}
+
+func TestTemporaryRevokeFailureRetainsSession(t *testing.T) {
+	ctx := context.Background()
+	h := &hub{revokeErr: unavailable}
+	tokens := service(h, &mappings{}, &refreshStore{})
+	access, err := tokens.Open(ctx, "account-one")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := tokens.Logout(ctx, access.Key); errs.CodeOf(err) != errs.Unavailable {
+		t.Errorf("временный отказ отзыва: %v", err)
+	}
+	if _, err := tokens.Refresh(ctx, access.Key); err != nil {
+		t.Fatal("сессия должна оставаться доступной после временного отказа отзыва", err)
+	}
+	h.revokeErr = nil
+	if err := tokens.Logout(ctx, access.Key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tokens.Refresh(ctx, access.Key); errs.CodeOf(err) != errs.Unauthorized {
+		t.Fatal("успешный отзыв должен завершить сессию", err)
+	}
+}
+
+func TestLogoutWaitsForRefreshOwnership(t *testing.T) {
 	h := &hub{entered: make(chan struct{}), release: make(chan struct{})}
 	tokens := service(h, &mappings{}, &refreshStore{})
 	access, _ := tokens.Open(context.Background(), "account-one")
@@ -274,15 +341,19 @@ func TestLogoutDuringRefreshCannotResurrectRecord(t *testing.T) {
 		done <- err
 	}()
 	<-h.entered
+	logoutErr := tokens.Logout(context.Background(), access.Key)
+	close(h.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(logoutErr, appidentity.ErrRefreshBusy) {
+		t.Fatal("выход должен дождаться владельца обмена", logoutErr)
+	}
 	if err := tokens.Logout(context.Background(), access.Key); err != nil {
 		t.Fatal(err)
 	}
-	close(h.release)
-	if err := <-done; !errors.Is(err, identity.ErrUnauthorized) {
-		t.Fatal("Finish воскресил удалённую запись", err)
-	}
 	if _, err := tokens.Refresh(context.Background(), access.Key); !errors.Is(err, identity.ErrUnauthorized) {
-		t.Fatal(err)
+		t.Fatal("успешный выход должен завершить сессию", err)
 	}
 }
 

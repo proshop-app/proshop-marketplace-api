@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
 type blockingKeysTransport struct {
@@ -128,5 +131,48 @@ func TestPanickingKeyRefreshClosesFlight(t *testing.T) {
 	defer f.client.mu.Unlock()
 	if f.client.refresh != nil {
 		t.Fatal("после паники новое обновление ключей может начаться")
+	}
+}
+
+func TestRefreshClassifiesHubResponses(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+		body   string
+		want   errs.Code
+	}{
+		{"400", http.StatusBadRequest, "", errs.Unauthorized},
+		{"401", http.StatusUnauthorized, "", errs.Unauthorized},
+		{"403", http.StatusForbidden, "", errs.Unauthorized},
+		{"429", http.StatusTooManyRequests, "", errs.Unavailable},
+		{"502", http.StatusBadGateway, "", errs.Unavailable},
+		{"503", http.StatusServiceUnavailable, "", errs.Unavailable},
+		{"неполный JSON", http.StatusOK, `{"access_token":`, errs.Unavailable},
+		{"нет refresh", http.StatusOK, `{"access_token":"jwt","token_type":"Bearer"}`, errs.Unavailable},
+		{
+			"невалидный JWT",
+			http.StatusOK,
+			`{"access_token":"invalid","refresh_token":"new-refresh","token_type":"Bearer"}`,
+			errs.Unavailable,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(test.status)
+				_, _ = w.Write([]byte(test.body))
+			}))
+			defer server.Close()
+
+			config := Config{
+				Realm:    "platform",
+				URL:      server.URL,
+				ClientID: "operator-test",
+			}
+			client := New(config, server.Client())
+			_, err := client.Refresh(context.Background(), "refresh", "subject")
+			if got := errs.CodeOf(err); got != test.want {
+				t.Fatalf("ожидался класс %s, получен %s: %v", test.want, got, err)
+			}
+		})
 	}
 }
