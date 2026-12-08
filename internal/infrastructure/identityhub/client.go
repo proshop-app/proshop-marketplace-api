@@ -156,7 +156,7 @@ func (c *Client) Open(ctx context.Context, id string) (ports.HubTokens, error) {
 	}, nil
 }
 
-// Refresh не повторяет запрос при ошибке/таймауте: результат ротации неизвестен.
+// Refresh выполняет один обмен. После потерянного ответа вызывающий может повторить его.
 func (c *Client) Refresh(ctx context.Context, token, subject string) (ports.HubTokens, error) {
 	response, err := c.exchange(ctx, url.Values{
 		"grant_type":    {"refresh_token"},
@@ -168,11 +168,8 @@ func (c *Client) Refresh(ctx context.Context, token, subject string) (ports.HubT
 	}
 
 	claims, err := c.Claims(ctx, response.Access, false)
-	if err != nil {
-		return ports.HubTokens{}, err
-	}
-	if claims.Subject != subject {
-		return ports.HubTokens{}, identity.ErrUnauthorized
+	if err != nil || claims.Subject != subject {
+		return ports.HubTokens{}, ErrUnavailable
 	}
 
 	return ports.HubTokens{
@@ -208,7 +205,7 @@ func (c *Client) exchange(ctx context.Context, form url.Values) (tokenResponse, 
 	}
 
 	if response.Access == "" || response.Refresh == "" || !strings.EqualFold(response.Type, "Bearer") {
-		return tokenResponse{}, identity.ErrUnauthorized
+		return tokenResponse{}, ErrUnavailable
 	}
 
 	return response, nil

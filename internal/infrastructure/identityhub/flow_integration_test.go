@@ -5,11 +5,14 @@ package identityhub_test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,7 +29,31 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/random"
 	cache "github.com/proshop-app/proshop-marketplace/internal/infrastructure/redis"
+	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
+
+type lostHubReply struct {
+	drop atomic.Bool
+	jwt  chan string
+}
+
+func (l *lostHubReply) RoundTrip(req *http.Request) (*http.Response, error) {
+	response, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil || !strings.HasSuffix(req.URL.Path, "/oauth/token") || !l.drop.Swap(false) {
+		return response, err
+	}
+	defer func() { _ = response.Body.Close() }()
+
+	var reply struct {
+		Access string `json:"access_token"`
+	}
+	if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&reply) != nil {
+		return nil, errors.New("hub не выпустил пару для потерянного ответа")
+	}
+	l.jwt <- reply.Access
+
+	return nil, io.ErrUnexpectedEOF
+}
 
 func TestRealHubBuyerFlow(t *testing.T) {
 	if os.Getenv("IDENTITY_HUB_INTEGRATION") != "1" {
@@ -48,7 +75,11 @@ func TestRealHubBuyerFlow(t *testing.T) {
 		ClientID: clientID,
 		Secret:   strings.Repeat("test-marketplace-secret-", 3),
 	}
-	gateway := identityhub.New(config, &http.Client{Timeout: 5 * time.Second})
+	reply := &lostHubReply{jwt: make(chan string, 1)}
+	gateway := identityhub.New(config, &http.Client{
+		Timeout:   5 * time.Second,
+		Transport: reply,
+	})
 	cipher, err := identityhub.NewCipher(
 		base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32))),
 		hubURL+":"+clientID,
@@ -80,7 +111,7 @@ func TestRealHubBuyerFlow(t *testing.T) {
 	t.Cleanup(func() { _ = tokens.Logout(context.Background(), issued.Key) })
 	assertBuyerAccess(ctx, t, auth, issued)
 	assertBuyerRefreshStored(ctx, t, redis, prefix, issued)
-	renewed := renewBuyerAccess(ctx, t, auth, issued)
+	renewed := renewBuyerAccess(ctx, t, auth, issued, reply)
 
 	// Два экземпляра используют атомарный Redis Claim, без повторения старого refresh.
 	second := appidentity.NewTokens(gateway, mapping, refreshes, cipher, random.IDs{}, clock.System{}, time.Hour)
@@ -166,6 +197,7 @@ func renewBuyerAccess(
 	t *testing.T,
 	auth *appbuyer.Auth,
 	issued appbuyer.IssuedSession,
+	reply *lostHubReply,
 ) appbuyer.IssuedSession {
 	t.Helper()
 
@@ -174,8 +206,18 @@ func renewBuyerAccess(
 	if _, err := auth.Authenticate(ctx, issued.Token); !errors.Is(err, identity.ErrAccessExpired) {
 		t.Fatalf("истёкший access должен быть отклонён: %v", err)
 	}
+	reply.drop.Store(true)
+	if _, err := auth.Bootstrap(ctx, issued.Token, issued.Key); errs.CodeOf(err) != errs.Unavailable {
+		t.Fatalf("потерянный ответ hub: %v", err)
+	}
+	var lostJWT string
+	select {
+	case lostJWT = <-reply.jwt:
+	default:
+		t.Fatal("hub должен успеть выпустить пару до потери ответа")
+	}
 	renewed, err := auth.Bootstrap(ctx, issued.Token, issued.Key)
-	if err != nil || renewed.Token == issued.Token || renewed.Buyer.ID != issued.Buyer.ID {
+	if err != nil || renewed.Token != lostJWT || renewed.Buyer.ID != issued.Buyer.ID {
 		t.Fatalf("silent me: %v", err)
 	}
 	if _, err := auth.Bootstrap(ctx, "forged.jwt.invalid", issued.Key); !errors.Is(err, identity.ErrUnauthorized) {

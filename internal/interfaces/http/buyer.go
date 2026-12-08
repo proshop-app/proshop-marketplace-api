@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -143,13 +145,13 @@ func (h *authHandlers) logout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err := h.auth.Logout(r.Context(), refreshKey(r))
-	clearBuyerCookies(w)
 	if err != nil {
 		writeError(w, r, err)
 
 		return
 	}
 
+	clearBuyerCookies(w)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -161,6 +163,9 @@ func (h *authHandlers) refresh(w http.ResponseWriter, r *http.Request) {
 
 	session, err := h.auth.Refresh(r.Context(), refreshKey(r))
 	if err != nil {
+		if errors.Is(err, identity.ErrRefreshRejected) {
+			clearBuyerCookies(w)
+		}
 		writeError(w, r, err)
 
 		return
@@ -179,6 +184,9 @@ func (h *authHandlers) me(w http.ResponseWriter, r *http.Request) {
 
 	session, err := h.auth.Bootstrap(r.Context(), sessionToken(r), refreshKey(r))
 	if err != nil {
+		if errors.Is(err, identity.ErrRefreshRejected) {
+			clearBuyerCookies(w)
+		}
 		writeError(w, r, err)
 
 		return

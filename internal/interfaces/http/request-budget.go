@@ -72,6 +72,7 @@ func (w *budgetWriter) WriteHeader(status int) {
 		w.Header().Del("Content-Length")
 		w.Header().Del("Content-Encoding")
 		w.Header().Del("ETag")
+		w.Header().Del("Set-Cookie")
 		w.Header().Set("Cache-Control", "no-store")
 		writeError(w.ResponseWriter, w.request, ErrRequestTimeout)
 		return

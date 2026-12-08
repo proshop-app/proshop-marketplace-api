@@ -14,6 +14,7 @@ import (
 	appoperator "github.com/proshop-app/proshop-marketplace/internal/application/operator"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/event"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/operator"
 )
 
@@ -128,6 +129,9 @@ func (h *operatorHandlers) session(w http.ResponseWriter, r *http.Request) {
 
 	principal, access, err := h.auth.Profile(r.Context(), operatorToken(r), operatorKey(r))
 	if err != nil {
+		if errors.Is(err, identity.ErrRefreshRejected) {
+			clearOperatorCookies(w)
+		}
 		writeError(w, r, err)
 
 		return
@@ -151,6 +155,9 @@ func (h *operatorHandlers) refresh(w http.ResponseWriter, r *http.Request) {
 
 	principal, access, err := h.auth.Refresh(r.Context(), operatorKey(r))
 	if err != nil {
+		if errors.Is(err, identity.ErrRefreshRejected) {
+			clearOperatorCookies(w)
+		}
 		writeError(w, r, err)
 
 		return
@@ -201,13 +208,13 @@ func (h *operatorHandlers) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := h.auth.Logout(r.Context(), operatorKey(r))
-	clearOperatorCookies(w)
 	if err != nil {
 		writeError(w, r, err)
 
 		return
 	}
 
+	clearOperatorCookies(w)
 	w.WriteHeader(http.StatusNoContent)
 }
 
