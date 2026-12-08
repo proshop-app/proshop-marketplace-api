@@ -126,7 +126,7 @@ func TestStoreCardRedisFirstReadAfterVisibilityChange(t *testing.T) {
 		var page ports.ShopPage
 		if err := cached.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 			var err error
-			page, err = tx.StoreCards().List(ctx, "", 20, 0)
+			page, err = tx.StoreCards().List(ctx, "test-category", 20, 0)
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -151,6 +151,11 @@ func TestStoreCardRedisFirstReadAfterVisibilityChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, cacheGenerationSeed); err != nil {
+		t.Fatal(err)
+	}
+	const addCategory = `INSERT INTO store_card_categories (category_id, tenant_id, name, count)
+ VALUES ('test-category','t1','Раздел',3)`
+	if _, err := pool.Exec(ctx, addCategory); err != nil {
 		t.Fatal(err)
 	}
 	if page := read(); page.Total != 1 || len(page.Items) != 1 {

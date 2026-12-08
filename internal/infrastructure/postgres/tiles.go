@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -47,10 +48,33 @@ const (
    COALESCE(p.tenant_id, ''), COALESCE(p.product_id, ''), COALESCE(p.revision, 0),
    COALESCE(p.deleted, true), p.card, p.price, p.base_price, COALESCE(p.available, 0),
    COALESCE(p.projected_at, 'epoch'), COALESCE(p.version, 0), COALESCE(p.updated_at, 'epoch'),
-   COALESCE(p.sales_count, 0), COALESCE(p.average_rating, 0), COALESCE(p.ratings_count, 0)`
+   COALESCE(p.sales_count, 0), COALESCE(p.average_rating, 0), COALESCE(p.ratings_count, 0),
+   COALESCE(p.stock_revision, 0)`
 	tileRows     = tileRowsHead + `c.product_id IS NOT NULL` + tileRowsTail
 	tileRowsPage = tileRowsHead + `true` + tileRowsTail
+	// LATERAL сохраняет точечные проходы по составному индексу для каждого ключа пачки.
 	tileRowsHead = `
+ , products AS MATERIALIZED (
+   SELECT p.*, f.published_at AS first_published_at
+   FROM requested k
+   JOIN LATERAL (
+     SELECT p.* FROM catalog_products p WHERE p.tenant_id = k.tenant_id AND p.tile_key = k.tile_key
+     OFFSET 0
+   ) p ON true
+   LEFT JOIN offer_first_publications f ON f.tenant_id = p.tenant_id AND f.product_id = p.product_id
+ ), published AS (
+   INSERT INTO offer_first_publications AS first (tenant_id, product_id, published_at)
+   SELECT p.tenant_id, p.product_id, statement_timestamp()
+   FROM products p ` + visibleOfferJoinsSQL + `
+   LEFT JOIN shop_directory_changes sd ON sd.tenant_id = p.tenant_id
+   WHERE ` + visibleOfferSQL + `
+    AND COALESCE(sd.offer_enabled AND sd.offer_active, true) AND p.first_published_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM marketplace_tenant_deletions x WHERE x.tenant_id = p.tenant_id)
+   ORDER BY p.tenant_id, p.product_id
+   -- Соседняя пачка могла впервые опубликовать SKU после начала этого снимка.
+   ON CONFLICT (tenant_id, product_id) DO UPDATE SET published_at = first.published_at
+   RETURNING tenant_id, product_id, published_at
+ )
  SELECT ` + tileProductColumns + offerDetailsColumns + `,
    CASE WHEN c.product_id IS NULL THEN false ELSE EXISTS (
      SELECT 1 FROM store_summary_changes s WHERE s.tenant_id = p.tenant_id AND s.product_id = p.product_id
@@ -59,14 +83,12 @@ const (
    k.tenant_id, k.tile_key,
    COALESCE(d.version, 0) + COALESCE(pa.version, 0) + COALESCE(t.version, 0) + COALESCE(sd.offer_revision, 0),
    COALESCE(d.updated_at, 'epoch'),
-   COALESCE(p.version,0) + COALESCE(o.version,0) + COALESCE(mv.version,0), `
-	// LATERAL сохраняет точечные проходы по составному индексу для каждого ключа пачки.
+   COALESCE(p.version,0) + COALESCE(o.version,0) + COALESCE(mv.version,0),
+   COALESCE(fresh.published_at, p.first_published_at), `
 	tileRowsTail = `
  FROM requested k
- LEFT JOIN LATERAL (
-   SELECT p.* FROM catalog_products p WHERE p.tenant_id = k.tenant_id AND p.tile_key = k.tile_key
-   OFFSET 0
- ) p ON true
+ LEFT JOIN products p ON p.tenant_id = k.tenant_id AND p.tile_key = k.tile_key
+ LEFT JOIN published fresh ON fresh.tenant_id = p.tenant_id AND fresh.product_id = p.product_id
  LEFT JOIN changed c ON c.tenant_id = p.tenant_id AND c.product_id = p.product_id
  LEFT JOIN offers o ON o.tenant_id = p.tenant_id AND o.product_id = p.product_id
  LEFT JOIN participants pa ON pa.tenant_id = k.tenant_id
@@ -113,6 +135,7 @@ func (r *Offers) tileRows(ctx context.Context, query string, args ...any) ([]por
 		var row offerRow
 		var tile ports.TileState
 		var memberVersion int64
+		var firstPublishedAt *time.Time
 		var changed bool
 		targets := append(
 			row.targets(),
@@ -121,6 +144,7 @@ func (r *Offers) tileRows(ctx context.Context, query string, args ...any) ([]por
 			&tile.Version,
 			&tile.UpdatedAt,
 			&memberVersion,
+			&firstPublishedAt,
 			&changed,
 		)
 		if err := rows.Scan(targets...); err != nil {
@@ -135,6 +159,9 @@ func (r *Offers) tileRows(ctx context.Context, query string, args ...any) ([]por
 		state, err := row.state()
 		if err != nil {
 			return nil, err
+		}
+		if firstPublishedAt != nil {
+			state.FirstPublishedAt = *firstPublishedAt
 		}
 		current := &tiles[len(tiles)-1]
 		current.Version += memberVersion

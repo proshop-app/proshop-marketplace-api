@@ -13,6 +13,7 @@ func IdenticalProjectionContent(previous, current ProductState) bool {
 
 func projectionContent(state ProductState) ProductState {
 	state.Revision = 0
+	state.StockRevision = 0
 	state.ProjectedAt = time.Time{}
 	state.Version = 0
 	state.UpdatedAt = time.Time{}

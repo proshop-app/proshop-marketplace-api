@@ -126,6 +126,12 @@ func (r storeCards) List(_ context.Context, category string, limit, offset int) 
 	}
 	sort.Slice(result.Items, func(i, j int) bool {
 		a, b := result.Items[i], result.Items[j]
+		if category == "" {
+			aSales, bSales := r.d.storeCards[a.TenantID].Summary.Sales, r.d.storeCards[b.TenantID].Summary.Sales
+			if aSales != bSales {
+				return aSales > bSales
+			}
+		}
 		if a.Offers != b.Offers {
 			return a.Offers > b.Offers
 		}

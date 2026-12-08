@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -104,8 +105,17 @@ func tileMemberID(state ports.OfferState) ids.OfferID {
 func tileDocument(tile ports.TileState, content map[ids.OfferID]*ports.VariantContent) ports.OfferDocument {
 	members := make([]ports.OfferDocument, 0, len(tile.Members))
 	updatedAt := tile.UpdatedAt
+	var firstPublishedAt time.Time
+	var salesCount int64
 	for _, member := range tile.Members {
 		if doc, ok := offerview.Document(member.State); ok {
+			published := doc.FirstPublishedAt
+			if !published.IsZero() && (firstPublishedAt.IsZero() || published.Before(firstPublishedAt)) {
+				firstPublishedAt = published
+			}
+			if !member.State.Product.State().Deleted {
+				salesCount += min(doc.SalesCount, math.MaxInt64-salesCount)
+			}
 			if doc.UpdatedAt.After(updatedAt) {
 				updatedAt = doc.UpdatedAt
 			}
@@ -117,12 +127,14 @@ func tileDocument(tile ports.TileState, content map[ids.OfferID]*ports.VariantCo
 	}
 	key := tileOfferID(tile.Key)
 	return ports.OfferDocument{
-		TenantID:  string(key.Tenant),
-		ProductID: string(key.Product),
-		ID:        key.String(),
-		Version:   tile.Version,
-		Visible:   len(members) > 0,
-		UpdatedAt: updatedAt,
-		Tile:      &ports.TileDocument{Key: tile.Key.Key, Members: members},
+		TenantID:         string(key.Tenant),
+		ProductID:        string(key.Product),
+		ID:               key.String(),
+		Version:          tile.Version,
+		Visible:          len(members) > 0,
+		UpdatedAt:        updatedAt,
+		FirstPublishedAt: firstPublishedAt,
+		SalesCount:       salesCount,
+		Tile:             &ports.TileDocument{Key: tile.Key.Key, Members: members},
 	}
 }

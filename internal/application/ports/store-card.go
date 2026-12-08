@@ -27,6 +27,7 @@ type ShopCardProduct struct {
 // StoreSummary — статистика из проекции, независимая от поискового индекса.
 type StoreSummary struct {
 	CacheSignature string                   `json:"-"`
+	Sales          int64                    `json:"-"`
 	Products       []ShopCardProduct        `json:"products"`
 	VisibleOffers  int                      `json:"-"`
 	CategoryCounts map[string]StoreCategory `json:"-"`
@@ -128,6 +129,7 @@ type StoreRecord struct {
 
 // StoreSummaryFacts — итог применения дельт и локальных чтений индексов.
 type StoreSummaryFacts struct {
+	Sales          int64
 	Offers         int
 	VisibleOffers  int
 	FromPrice      *int64

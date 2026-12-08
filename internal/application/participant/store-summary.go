@@ -32,6 +32,7 @@ func summarizeStore(
 	}
 	result := StoreSummary{
 		CacheSignature: facts.CacheSignature,
+		Sales:          facts.Sales,
 		Products:       facts.Products,
 		VisibleOffers:  facts.VisibleOffers,
 		CategoryCounts: map[string]StoreCategory{},

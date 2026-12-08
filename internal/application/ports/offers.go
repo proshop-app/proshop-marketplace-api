@@ -16,6 +16,7 @@ import (
 // OfferState — согласованный снимок всего, из чего собирается предложение:
 // товар, сигналы, участник и запись реестра. Читается одним запросом.
 type OfferState struct {
+	FirstPublishedAt       time.Time
 	ItemID                 *string
 	StoreSummaryPending    bool
 	ShopHidden             bool
@@ -81,7 +82,8 @@ type OfferDocument struct {
 	ItemID               *string
 	SellersCount         *int
 	Tile                 *TileDocument
-	SalesTier            uint8
+	SalesCount           int64
+	FirstPublishedAt     time.Time
 	TileKey              string
 	AttributeFacetValues map[string][]string
 	AttributeSearchTerms map[string][]string
