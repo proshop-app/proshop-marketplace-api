@@ -7,12 +7,6 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 )
 
-const (
-	firstSale    = 1
-	tenSales     = 10
-	hundredSales = 100
-)
-
 // BuyerOffer — предложение, как его видит покупатель: продавец — по участию и записи реестра,
 // цена, наличие и видимость — catalog.ComposeOffer. Документ поиска и корзина считают его одним
 // кодом, поэтому не расходятся. ok=false — магазин не участвует.
@@ -63,11 +57,13 @@ func Document(state ports.OfferState) (ports.OfferDocument, bool) {
 		version += state.Tenant.Version()
 	}
 	doc := ports.OfferDocument{
-		ID:        offer.ID.String(),
-		TenantID:  string(product.TenantID),
-		ProductID: string(product.ProductID),
-		UpdatedAt: updatedAt,
-		Version:   version,
+		ID:               offer.ID.String(),
+		TenantID:         string(product.TenantID),
+		ProductID:        string(product.ProductID),
+		UpdatedAt:        updatedAt,
+		Version:          version,
+		FirstPublishedAt: state.FirstPublishedAt,
+		SalesCount:       catalog.SalesCountOf(product, state.Signals),
 	}
 
 	if !offer.Visible || state.ShopHidden {
@@ -79,7 +75,6 @@ func Document(state ports.OfferState) (ports.OfferDocument, bool) {
 	doc.SellerName = offer.Seller.Name
 	doc.Delivery = state.Participant.State().Delivery
 	doc.Rating = offer.Rating
-	doc.SalesTier = salesTier(product.SalesCount)
 	doc.Name = offer.Card.Name
 	doc.Description = offer.Card.Description
 	doc.Image = offer.Card.Image
@@ -106,17 +101,4 @@ func Document(state ports.OfferState) (ports.OfferDocument, bool) {
 	doc.CheckoutAvailable = offer.CheckoutAvailable
 
 	return doc, true
-}
-
-func salesTier(count int64) uint8 {
-	switch {
-	case count >= hundredSales:
-		return 3
-	case count >= tenSales:
-		return 2
-	case count >= firstSale:
-		return 1
-	default:
-		return 0
-	}
 }

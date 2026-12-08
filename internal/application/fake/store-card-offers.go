@@ -51,6 +51,7 @@ func (r storeCards) Rollup(
 		}
 		candidates = append(candidates, p)
 		if public && p.Card.Visible && r.d.moderation.verdicts[key].Status == moderation.Allowed {
+			result.Sales += p.SalesCount
 			visible = append(visible, p)
 		}
 	}

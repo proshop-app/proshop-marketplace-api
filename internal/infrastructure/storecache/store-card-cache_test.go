@@ -163,7 +163,7 @@ func readPage(uow ports.UnitOfWork) (ports.ShopPage, error) {
 	var page ports.ShopPage
 	err := uow.Do(context.Background(), func(ctx context.Context, tx ports.Tx) error {
 		var err error
-		page, err = tx.StoreCards().List(ctx, "", 20, 0)
+		page, err = tx.StoreCards().List(ctx, "test-category", 20, 0)
 		return err
 	})
 	return page, err
@@ -327,7 +327,7 @@ func TestStoreCardCacheCanceledLeaderDoesNotCancelFollower(t *testing.T) {
 	leader := make(chan error, 1)
 	go func() {
 		leader <- uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-			_, err := tx.StoreCards().List(ctx, "", 20, 0)
+			_, err := tx.StoreCards().List(ctx, "test-category", 20, 0)
 			return err
 		})
 	}()

@@ -127,13 +127,6 @@ func TestDocumentCatalogFeaturesContract(t *testing.T) {
 		if err := json.Unmarshal(body.Offers[0], &sent); err != nil {
 			t.Fatal(err)
 		}
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(body.Offers[0], &fields); err != nil {
-			t.Fatal(err)
-		}
-		if _, exists := fields["salesCount"]; exists {
-			t.Error("salesCount передан поиску")
-		}
 		if !slices.Equal(sent.Assets, []string{"p/main.jpg", "p/detail.jpg"}) {
 			t.Error(sent.Assets)
 		}

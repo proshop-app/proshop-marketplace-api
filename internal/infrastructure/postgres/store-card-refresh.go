@@ -61,7 +61,8 @@ const (
 			) row), '[]'),
 			CASE WHEN t.visible > 0 THEN COALESCE(r.ratings, 0) ELSE 0 END,
 			COALESCE((r.weight / NULLIF(r.ratings, 0))::float8, 0),
-			CASE WHEN t.visible > 0 THEN COALESCE(r.card_version, 0)::text ELSE '' END
+			CASE WHEN t.visible > 0 THEN COALESCE(r.card_version, 0)::text ELSE '' END,
+			COALESCE(r.sales, 0)
 		FROM totals t LEFT JOIN store_summary_ratings r ON r.tenant_id = $1`
 )
 
@@ -106,6 +107,7 @@ func (r *StoreCards) Rollup(
 		&ratings,
 		&average,
 		&result.CacheSignature,
+		&result.Sales,
 	)
 	if err != nil {
 		return result, err

@@ -31,13 +31,14 @@ const (
         WITH saved AS (
             INSERT INTO store_cards (
                 tenant_id, slug, name, offers, from_price, public, summary, header, card, profile_version,
-                page_public, cache_signature
+                page_public, cache_signature, sales
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
             ON CONFLICT (tenant_id) DO UPDATE SET
                 slug = EXCLUDED.slug,
                 name = EXCLUDED.name,
                 offers = EXCLUDED.offers,
+                sales = EXCLUDED.sales,
                 from_price = EXCLUDED.from_price,
                 public = EXCLUDED.public,
                 cache_signature = EXCLUDED.cache_signature,
@@ -69,19 +70,18 @@ const (
 	deleteStoreCategories = `DELETE FROM store_card_categories WHERE tenant_id = $1`
 	insertStoreCategories = `INSERT INTO store_card_categories (category_id, tenant_id, name, count)
         SELECT id, $1, name, count FROM jsonb_to_recordset($2::jsonb) AS c(id text, name text, count integer)`
-	getStoreSummary = `SELECT summary, header, card, public, profile_version, page_public
+	getStoreSummary = `SELECT summary, header, card, public, profile_version, page_public, sales
 		FROM store_cards WHERE tenant_id = $1`
 	getShopHeader = `SELECT header
 		FROM store_cards WHERE slug = $1 AND page_public`
 	listShopCards = `
-		WITH filtered AS (
-		SELECT s.card, s.offers, s.name, s.tenant_id, count(*) OVER() AS total
-		FROM store_cards s WHERE s.public
-		), page AS (
-		SELECT * FROM filtered ORDER BY offers DESC, name, tenant_id LIMIT $1 OFFSET $2
+		WITH page AS (
+			SELECT card, sales, offers, name, tenant_id FROM store_cards WHERE public
+			ORDER BY sales DESC, offers DESC, name, tenant_id LIMIT $1 OFFSET $2
 		)
-		SELECT COALESCE((SELECT jsonb_agg(card ORDER BY offers DESC, name, tenant_id) FROM page), '[]'::jsonb),
-		COALESCE((SELECT total FROM filtered LIMIT 1), 0)`
+		SELECT COALESCE(jsonb_agg(card ORDER BY sales DESC, offers DESC, name, tenant_id), '[]'::jsonb),
+			(SELECT count(*) FROM store_cards WHERE public)
+		FROM page`
 	// Курсор и изменения читаются в одном снимке SQL. Ветка 304 не
 	// обращается к записям и не сериализует тело.
 	shopDirectory = `
@@ -179,6 +179,7 @@ func (r *StoreCards) Save(ctx context.Context, record ports.StoreRecord) error {
 		record.ProfileVersion,
 		record.PagePublic,
 		record.CacheSignature,
+		record.Summary.Sales,
 	)
 	if err != nil {
 		return fmt.Errorf("сводка магазина %s: %w", h.TenantID, err)
@@ -212,6 +213,7 @@ func (r *StoreCards) Get(ctx context.Context, tenant ids.TenantID) (ports.StoreR
 		&result.Public,
 		&result.ProfileVersion,
 		&result.PagePublic,
+		&result.Summary.Sales,
 	)
 	if notFound(err) {
 		return result, participant.ErrNotFound

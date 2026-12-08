@@ -15,8 +15,8 @@ func toDocument(doc ports.OfferDocument) (offerDocument, error) {
 	if err != nil {
 		return offerDocument{}, err
 	}
-	if doc.SalesTier > 3 {
-		return offerDocument{}, ErrInvalid.WithMessage("некорректная ступень продаж")
+	if doc.SalesCount < 0 {
+		return offerDocument{}, ErrInvalid.WithMessage("отрицательное число продаж")
 	}
 	if doc.Rating != nil {
 		rating, err := catalog.NormalizeRating(doc.Rating.Value, doc.Rating.Count)
@@ -30,7 +30,8 @@ func toDocument(doc ports.OfferDocument) (offerDocument, error) {
 	}
 	out := offerDocument{
 		VariantContent:    doc.VariantContent,
-		SalesTier:         doc.SalesTier,
+		SalesCount:        doc.SalesCount,
+		FirstPublishedAt:  doc.FirstPublishedAt.UTC(),
 		Rating:            doc.Rating,
 		CategoryID:        doc.CategoryID,
 		CategoryPath:      doc.CategoryPath,

@@ -24,9 +24,9 @@ const (
 			SELECT * FROM unnest(
 				$1::text[], $2::text[], $3::bigint[], $4::boolean[], $5::text[], $6::bigint[], $7::bigint[],
 				$8::integer[], $9::timestamptz[], $10::bigint[], $11::timestamptz[], $12::bigint[],
-				$13::float8[], $14::bigint[], $15::bigint[]
+				$13::float8[], $14::bigint[], $15::bigint[], $16::bigint[]
 			) AS r(tenant_id, product_id, revision, deleted, card, price, base_price, available, projected_at,
-				version, updated_at, sales_count, average_rating, ratings_count, origin)
+				version, updated_at, sales_count, average_rating, ratings_count, stock_revision, origin)
 		), inserted AS (
 			INSERT INTO catalog_products (
 				tenant_id,
@@ -42,10 +42,11 @@ const (
 				updated_at,
 				sales_count,
 				average_rating,
-				ratings_count
+				ratings_count,
+				stock_revision
 			)
 			SELECT tenant_id, product_id, revision, deleted, card::jsonb, price, base_price, available,
-				projected_at, version, updated_at, sales_count, average_rating, ratings_count
+				projected_at, version, updated_at, sales_count, average_rating, ratings_count, stock_revision
 			FROM rows
 			WHERE origin = 0
 			ON CONFLICT DO NOTHING
@@ -63,7 +64,8 @@ const (
 				updated_at = r.updated_at,
 				sales_count = r.sales_count,
 				average_rating = r.average_rating,
-				ratings_count = r.ratings_count
+				ratings_count = r.ratings_count,
+				stock_revision = r.stock_revision
 			FROM rows r
 			WHERE r.origin > 0 AND p.tenant_id = r.tenant_id AND p.product_id = r.product_id AND p.version = r.origin
 			RETURNING 1
@@ -83,6 +85,7 @@ type productWrites struct {
 	versions, salesCounts []int64
 	averageRatings        []float64
 	ratingsCounts         []int64
+	stockRevisions        []int64
 	origins               []int64
 }
 
@@ -166,6 +169,7 @@ func productWritesOf(products []*catalog.Product) (productWrites, error) {
 		w.salesCounts = append(w.salesCounts, s.SalesCount)
 		w.averageRatings = append(w.averageRatings, s.AverageRating)
 		w.ratingsCounts = append(w.ratingsCounts, s.RatingsCount)
+		w.stockRevisions = append(w.stockRevisions, s.StockRevision)
 		w.origins = append(w.origins, product.OriginVersion())
 	}
 	return w, nil
@@ -204,6 +208,7 @@ func (w productWrites) args() []any {
 		w.salesCounts,
 		w.averageRatings,
 		w.ratingsCounts,
+		w.stockRevisions,
 		w.origins,
 	}
 }

@@ -47,6 +47,7 @@ type Snapshot struct {
 	ProductID     ids.ProductID
 	Revision      int64
 	SalesCount    int64
+	StockRevision int64
 	AverageRating float64
 	RatingsCount  int64
 	Deleted       bool
@@ -66,6 +67,7 @@ type ProductState struct {
 	ProductID     ids.ProductID
 	Revision      int64
 	SalesCount    int64
+	StockRevision int64
 	AverageRating float64
 	RatingsCount  int64
 	Deleted       bool
@@ -133,6 +135,7 @@ func (p *Product) assign(snapshot Snapshot, now time.Time) {
 	p.state.ProductID = snapshot.ProductID
 	p.state.Revision = snapshot.Revision
 	p.state.SalesCount = snapshot.SalesCount
+	p.state.StockRevision = snapshot.StockRevision
 	rating, _ := NormalizeRating(snapshot.AverageRating, snapshot.RatingsCount)
 	p.state.AverageRating = rating.Value
 	p.state.RatingsCount = snapshot.RatingsCount
@@ -179,6 +182,8 @@ func (s Snapshot) validate() error {
 	switch {
 	case s.Revision < 1:
 		return ErrInvalidSnapshot.WithMessage("ревизия снимка должна быть больше нуля")
+	case s.StockRevision < 0:
+		return ErrInvalidSnapshot.WithMessage("отрицательная ревизия склада")
 	case s.At.IsZero():
 		return ErrInvalidSnapshot.WithMessage("у снимка нет времени")
 	case s.Deleted:

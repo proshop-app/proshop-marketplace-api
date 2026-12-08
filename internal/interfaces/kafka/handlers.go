@@ -39,6 +39,7 @@ type productSnapshot struct {
 	AverageRating     float64            `json:"averageRating"`
 	RatingsCount      int64              `json:"ratingsCount"`
 	SalesCount        int64              `json:"salesCount"`
+	StockRevision     int64              `json:"stockRevision"`
 	Variants          json.RawMessage    `json:"variants"`
 	PriceProfiles     []priceProfileJSON `json:"priceProfiles"`
 	Marketplace       *taxonomy.Card     `json:"marketplace"`
@@ -66,10 +67,12 @@ type snapshotFlags struct {
 }
 
 type stockItem struct {
-	ProductID string       `json:"productId"`
-	Quantity  *json.Number `json:"quantity"`
-	Reserved  *json.Number `json:"reserved"`
-	Price     *json.Number `json:"price"`
+	ProductID     string       `json:"productId"`
+	SalesCount    *int64       `json:"salesCount"`
+	StockRevision int64        `json:"stockRevision"`
+	Quantity      *json.Number `json:"quantity"`
+	Reserved      *json.Number `json:"reserved"`
+	Price         *json.Number `json:"price"`
 }
 
 type tenantRecord struct {
@@ -135,6 +138,7 @@ func productEvent(envelope Envelope) (appcatalog.ProductEvent, error) {
 
 func fillSnapshot(snapshot *catalog.Snapshot, product *productSnapshot) error {
 	snapshot.SalesCount = product.SalesCount
+	snapshot.StockRevision = product.StockRevision
 	snapshot.AverageRating = product.AverageRating
 	snapshot.RatingsCount = product.RatingsCount
 
@@ -229,7 +233,12 @@ func stockItemUpdated(ctx context.Context, projections Projections, envelope Env
 	event := appcatalog.StockEvent{
 		TenantID:  tenant,
 		ProductID: product,
-		Stock:     catalog.StockSignal{Available: max(physical-reserved, 0), At: at},
+		Stock: catalog.StockSignal{
+			Available:  max(physical-reserved, 0),
+			At:         at,
+			SalesCount: item.SalesCount,
+			Revision:   item.StockRevision,
+		},
 	}
 
 	if item.Price != nil {

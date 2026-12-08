@@ -184,7 +184,8 @@ func TestProductProjectedRejects(t *testing.T) {
 }
 
 func TestStockItemUpdated(t *testing.T) {
-	body := `{"id":"s1","productId":"p1","quantity":10,"reserved":4,"price":250.5}`
+	body := `{"id":"s1","productId":"p1","quantity":10,"reserved":4,"price":250.5,
+	    "salesCount":9007199254740993,"stockRevision":20}`
 
 	rec, err := handle(t, kafka.TopicStockItemUpdated, message("s1", body, tenantHeader("t1")))
 	if err != nil {
@@ -193,7 +194,8 @@ func TestStockItemUpdated(t *testing.T) {
 
 	got := rec.stock[0]
 	if got.TenantID != "t1" || got.ProductID != "p1" || got.Stock.Available != 6 || got.Price == nil ||
-		got.Price.Price.Kopecks() != 25050 {
+		got.Price.Price.Kopecks() != 25050 || got.Stock.Revision != 20 ||
+		got.Stock.SalesCount == nil || *got.Stock.SalesCount != 9007199254740993 {
 		t.Fatalf("позиция склада: %+v", got)
 	}
 

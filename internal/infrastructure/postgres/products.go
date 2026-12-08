@@ -29,7 +29,8 @@ const (
 		p.updated_at,
 		p.sales_count,
 		p.average_rating,
-		p.ratings_count`
+		p.ratings_count,
+		p.stock_revision`
 
 	selectProduct = `
 		SELECT ` + productColumns + `
@@ -72,6 +73,7 @@ type productRow struct {
 	tenantID, productID string
 	revision            int64
 	salesCount          int64
+	stockRevision       int64
 	averageRating       float64
 	ratingsCount        int64
 	deleted             bool
@@ -135,6 +137,7 @@ func (r *productRow) targetsWithTimes(projected, updated any) []any {
 		&r.salesCount,
 		&r.averageRating,
 		&r.ratingsCount,
+		&r.stockRevision,
 	}
 }
 
@@ -148,6 +151,7 @@ func (r *productRow) product() (*catalog.Product, error) {
 		ProductID:     ids.ProductID(r.productID),
 		Revision:      r.revision,
 		SalesCount:    r.salesCount,
+		StockRevision: r.stockRevision,
 		AverageRating: r.averageRating,
 		RatingsCount:  r.ratingsCount,
 		Deleted:       r.deleted,

@@ -9,8 +9,10 @@ import (
 
 // StockSignal — свободный остаток товара из события склада.
 type StockSignal struct {
-	Available int
-	At        time.Time
+	SalesCount *int64
+	Revision   int64
+	Available  int
+	At         time.Time
 }
 
 // PriceSignal — прайс товара из события смены цены или склада.
@@ -21,21 +23,22 @@ type PriceSignal struct {
 
 // SignalsState — плоский снимок сигналов по товару.
 type SignalsState struct {
-	TenantID  ids.TenantID
-	ProductID ids.ProductID
-	HasStock  bool
-	Available int
-	StockAt   time.Time
-	HasPrice  bool
-	Price     money.Money
-	PriceAt   time.Time
-	Version   int64
-	UpdatedAt time.Time
+	TenantID      ids.TenantID
+	ProductID     ids.ProductID
+	HasStock      bool
+	SalesCount    *int64
+	StockRevision int64
+	Available     int
+	StockAt       time.Time
+	HasPrice      bool
+	Price         money.Money
+	PriceAt       time.Time
+	Version       int64
+	UpdatedAt     time.Time
 }
 
-// Signals — остаток и цена товара, пришедшие отдельно от снимка карточки.
-// У событий склада и цены нет ревизии, поэтому они упорядочиваются временем
-// публикации.
+// Signals — складские показатели и цена, пришедшие отдельно от снимка карточки.
+// Складские показатели упорядочиваются ревизией, цена — временем публикации.
 type Signals struct {
 	state         SignalsState
 	originVersion int64
@@ -53,8 +56,8 @@ func RestoreSignals(state SignalsState) *Signals {
 
 // ApplyStock принимает остаток, если он не старше уже известного.
 func (s *Signals) ApplyStock(signal StockSignal, now time.Time) (bool, error) {
-	if signal.At.IsZero() {
-		return false, ErrInvalidSignal.WithMessage("у сигнала остатка нет времени")
+	if signal.At.IsZero() || signal.Revision < 0 {
+		return false, ErrInvalidSignal.WithMessage("некорректные время или ревизия остатка")
 	}
 
 	available := signal.Available
@@ -62,17 +65,37 @@ func (s *Signals) ApplyStock(signal StockSignal, now time.Time) (bool, error) {
 		available = 0
 	}
 
-	if s.state.HasStock && (signal.At.Before(s.state.StockAt) ||
-		(signal.At.Equal(s.state.StockAt) && available == s.state.Available)) {
+	if s.state.HasStock && !s.acceptsStock(signal, available) {
 		return false, nil
 	}
 
 	s.state.HasStock = true
+	s.state.StockRevision = signal.Revision
+	s.state.SalesCount = signal.SalesCount
 	s.state.Available = available
 	s.state.StockAt = signal.At
 	s.touch(now)
 
 	return true, nil
+}
+
+func (s *Signals) acceptsStock(signal StockSignal, available int) bool {
+	if signal.Revision > 0 || s.state.StockRevision > 0 {
+		// После первого версионного события склад упорядочивается ревизией.
+		return signal.Revision > s.state.StockRevision
+	}
+	sameSales := signal.SalesCount == nil && s.state.SalesCount == nil ||
+		signal.SalesCount != nil && s.state.SalesCount != nil && *signal.SalesCount == *s.state.SalesCount
+	return signal.At.After(s.state.StockAt) ||
+		signal.At.Equal(s.state.StockAt) && (available != s.state.Available || !sameSales)
+}
+
+// SalesCountOf выбирает счётчик самой новой складской ревизии.
+func SalesCountOf(product ProductState, signals *Signals) int64 {
+	if signals != nil && signals.state.SalesCount != nil && signals.state.StockRevision >= product.StockRevision {
+		return max(0, *signals.state.SalesCount)
+	}
+	return max(0, product.SalesCount)
 }
 
 // ApplyPrice принимает прайс, если он не старше уже известного.

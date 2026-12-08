@@ -13,12 +13,14 @@ func toTileDocument(doc ports.OfferDocument) (offerDocument, error) {
 		return offerDocument{}, err
 	}
 	return offerDocument{
-		TenantID:  doc.TenantID,
-		ProductID: doc.ProductID,
-		Version:   doc.Version,
-		Visible:   len(tile.Members) > 0,
-		UpdatedAt: doc.UpdatedAt.UTC(),
-		Tile:      tile,
+		TenantID:         doc.TenantID,
+		ProductID:        doc.ProductID,
+		Version:          doc.Version,
+		Visible:          len(tile.Members) > 0,
+		UpdatedAt:        doc.UpdatedAt.UTC(),
+		FirstPublishedAt: doc.FirstPublishedAt.UTC(),
+		SalesCount:       doc.SalesCount,
+		Tile:             tile,
 	}, nil
 }
 

@@ -14,7 +14,8 @@ import (
 
 const (
 	signalsColumns = `
-		o.tenant_id, o.product_id, o.available, o.stock_at, o.price, o.price_at, o.version, o.updated_at`
+		o.tenant_id, o.product_id, o.available, o.stock_at, o.price, o.price_at, o.version, o.updated_at,
+		o.sales_count, o.stock_revision`
 
 	selectSignals = `
 		SELECT ` + signalsColumns + `
@@ -22,8 +23,9 @@ const (
 		WHERE o.tenant_id = $1 AND o.product_id = $2`
 
 	insertSignals = `
-		INSERT INTO offers (tenant_id, product_id, available, stock_at, price, price_at, version, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+		INSERT INTO offers (tenant_id, product_id, available, stock_at, price, price_at, version, updated_at,
+			sales_count, stock_revision)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
 
 	updateSignals = `
 		UPDATE offers
@@ -32,8 +34,10 @@ const (
 			price = $5,
 			price_at = $6,
 			version = $7,
-			updated_at = $8
-		WHERE tenant_id = $1 AND product_id = $2 AND version = $9`
+			updated_at = $8,
+			sales_count = $9,
+			stock_revision = $10
+		WHERE tenant_id = $1 AND product_id = $2 AND version = $11`
 )
 
 // Signals — проекция остатков и цен в PostgreSQL.
@@ -48,6 +52,8 @@ type signalsRow struct {
 	stockAt             *time.Time
 	price               *int64
 	priceAt             *time.Time
+	salesCount          *int64
+	stockRevision       *int64
 	version             *int64
 	updatedAt           *time.Time
 }
@@ -92,6 +98,8 @@ func (r *Signals) Save(ctx context.Context, signals *catalog.Signals) error {
 		priceAt,
 		s.Version,
 		s.UpdatedAt,
+		s.SalesCount,
+		s.StockRevision,
 	}
 
 	if signals.OriginVersion() == 0 {
@@ -121,6 +129,8 @@ func (r *signalsRow) targetsWithTimes(stock, price, updated any) []any {
 		price,
 		&r.version,
 		updated,
+		&r.salesCount,
+		&r.stockRevision,
 	}
 }
 
@@ -130,10 +140,12 @@ func (r *signalsRow) signals() *catalog.Signals {
 	}
 
 	state := catalog.SignalsState{
-		TenantID:  ids.TenantID(*r.tenantID),
-		ProductID: ids.ProductID(*r.productID),
-		Version:   *r.version,
-		UpdatedAt: *r.updatedAt,
+		TenantID:      ids.TenantID(*r.tenantID),
+		ProductID:     ids.ProductID(*r.productID),
+		Version:       *r.version,
+		SalesCount:    r.salesCount,
+		StockRevision: *r.stockRevision,
+		UpdatedAt:     *r.updatedAt,
 	}
 
 	if r.available != nil {

@@ -52,6 +52,11 @@ func (s scope) StoreCards() ports.StoreCards {
 }
 
 func (r cards) List(ctx context.Context, category string, limit, offset int) (ports.ShopPage, error) {
+	// Продажи меняют общий порядок часто: читаем страницу по индексу PostgreSQL
+	// без общей инвалидации Redis на каждое складское событие.
+	if category == "" {
+		return r.StoreCards.List(ctx, category, limit, offset)
+	}
 	valid := func(page ports.ShopPage) bool {
 		return page.Items != nil && page.Limit == limit && page.Offset == offset &&
 			page.Total >= len(page.Items) && validCards(page.Items)
