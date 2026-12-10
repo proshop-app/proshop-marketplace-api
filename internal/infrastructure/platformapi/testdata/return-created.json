@@ -7,9 +7,16 @@
     "checkoutId": "00000000-0000-4000-8000-000000000002:t1",
     "groupId": "t1",
     "orderId": "o1",
+    "orderNumber": "10122026-0001",
     "buyerId": "00000000-0000-4000-8000-000000000003",
     "channel": "marketplace",
-    "items": [{"itemId": "p1", "quantity": 1, "orderedQuantity": 2}],
+    "items": [{
+      "itemId": "p1",
+      "name": "Рубашка",
+      "variantLabel": "Синяя, M",
+      "quantity": 1,
+      "orderedQuantity": 2
+    }],
     "pickupPoint": {"id": "pv1", "address": "Адрес"},
     "reason": "defect",
     "status": "submitted",

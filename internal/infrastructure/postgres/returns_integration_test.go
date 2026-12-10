@@ -63,6 +63,15 @@ func TestReturnsProjectionAndPagination(t *testing.T) {
 
 	submitted := submitReturnTest(t, service, purchase)
 	first := submitted[0].Return.Snapshot
+	legacy := first
+	legacy.OrderNumber = ""
+	legacy.Items = []returns.SnapshotItem{{Item: first.Items[0].Item}}
+	applyReturnTest(t, service, purchase, "returns:0:0", legacy)
+	oldCard, err := service.Get(context.Background(), buyerA, purchase, legacy.TenantID, legacy.ID)
+	if err != nil || oldCard.OrderNumber != "" || len(oldCard.Items) != 1 || oldCard.Items[0].Name != "" {
+		t.Fatalf("старый снимок: %+v %v", oldCard, err)
+	}
+
 	open := first
 	open.Revision = 2
 	open.Status = "rejected"
@@ -75,13 +84,13 @@ func TestReturnsProjectionAndPagination(t *testing.T) {
 	duplicate := first
 	duplicate.Revision = 3
 	applyReturnTest(t, service, purchase, "returns:0:1", duplicate)
-	applyReturnTest(t, service, purchase, "returns:0:2", first)
+	applyReturnTest(t, service, purchase, "returns:0:2", legacy)
 	assertBuyerProjection(t, service, purchase, open)
 
 	second := open
 	second.ID = returnKey2
 	applyReturnTest(t, service, purchase, "returns:0:3", second)
-	testReturnPages(t, service)
+	testReturnPages(t, service, open)
 }
 
 func submitReturnTest(t *testing.T, service *appreturns.Service, purchase ids.UUID) []appreturns.GroupResult {
@@ -104,6 +113,11 @@ func submitReturnTest(t *testing.T, service *appreturns.Service, purchase ids.UU
 	if err != nil || len(first) != 2 || first[0].Return == nil || !errors.Is(first[1].Err, returns.ErrQuantity) {
 		t.Fatalf("частичный результат: %+v %v", first, err)
 	}
+	assertProjectedOrder(t, *first[0].Return, "10122026-0001", returns.SnapshotItem{
+		Item:         returns.Item{ItemID: "p1", Quantity: 1},
+		Name:         "Рубашка",
+		VariantLabel: "Синяя, M",
+	})
 	replay, err := service.Submit(ctx, buyerA, purchase, returnKey1, input)
 	if err != nil || len(replay) != 2 || replay[0].Return == nil || replay[0].ID != first[0].ID ||
 		!replay[0].Return.RequestedAt.Equal(first[0].Return.RequestedAt) || replay[1].ID != first[1].ID {
@@ -134,10 +148,15 @@ func (shop *returnShopStub) CreateReturn(
 	}
 	return returns.Record{
 		Snapshot: returns.Snapshot{
-			Address:     address,
-			Items:       input.Items,
+			Address: address,
+			Items: []returns.SnapshotItem{{
+				Item:         input.Items[0],
+				Name:         "Рубашка",
+				VariantLabel: "Синяя, M",
+			}},
 			Reason:      input.Reason,
 			OrderID:     "o-t1",
+			OrderNumber: "10122026-0001",
 			Status:      "submitted",
 			Revision:    1,
 			RequestedAt: at(0),
@@ -179,10 +198,12 @@ func assertBuyerProjection(
 	if err != nil || len(page.Items) != 1 || page.Items[0].Revision != 2 || page.Items[0].PickupPoint == nil {
 		t.Fatalf("проекция владельца: %+v %v", page, err)
 	}
+	assertProjectedOrder(t, page.Items[0], expected.OrderNumber, expected.Items[0])
 	card, err := service.Get(ctx, buyerA, purchase, expected.TenantID, expected.ID)
 	if err != nil || card.Dispute == nil || card.Dispute.Reason != "rejection" || card.PickupPoint.Address != "Адрес" {
 		t.Fatalf("карточка владельца: %+v %v", card, err)
 	}
+	assertProjectedOrder(t, card, expected.OrderNumber, expected.Items[0])
 	_, err = service.Get(ctx, buyerB, purchase, expected.TenantID, expected.ID)
 	if !errors.Is(err, returns.ErrNotFound) {
 		t.Fatalf("чужая карточка: %v", err)
@@ -192,13 +213,21 @@ func assertBuyerProjection(
 	}
 }
 
-func testReturnPages(t *testing.T, service *appreturns.Service) {
+func assertProjectedOrder(t *testing.T, record returns.Record, number string, item returns.SnapshotItem) {
+	t.Helper()
+	if record.OrderNumber != number || len(record.Items) != 1 || record.Items[0] != item {
+		t.Fatalf("снимок заказа: %+v", record.Snapshot)
+	}
+}
+
+func testReturnPages(t *testing.T, service *appreturns.Service, expected returns.Snapshot) {
 	t.Helper()
 	ctx := context.Background()
 	first, err := service.Disputes(ctx, "", "1")
 	if err != nil || len(first.Items) != 1 || first.NextCursor == "" {
 		t.Fatalf("первая страница: %+v %v", first, err)
 	}
+	assertProjectedOrder(t, first.Items[0], expected.OrderNumber, expected.Items[0])
 	last, err := service.Disputes(ctx, first.NextCursor, "1")
 	if err != nil || len(last.Items) != 1 || last.NextCursor != "" || last.Items[0].ID == first.Items[0].ID {
 		t.Fatalf("вторая страница: %+v %v", last, err)

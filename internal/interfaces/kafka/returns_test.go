@@ -13,7 +13,9 @@ import (
 const returnID = "00000000-0000-4000-8000-000000000001"
 
 const returnSnapshot = `{"version":1,"tenantId":"t1","id":"` + returnID + `","groupId":"t1",
-    "checkoutId":"` + orderCheckoutID + `:t1","orderId":"o1","items":[{"itemId":"p1","quantity":1}],
+    "checkoutId":"` + orderCheckoutID + `:t1","orderId":"o1","orderNumber":"10122026-0001",
+    "items":[{"itemId":"p1","name":"Рубашка","variantLabel":"Синяя, M","quantity":1},
+             {"itemId":"p2","name":"Ремень","quantity":2}],
     "reason":"defect","status":"submitted","revision":1,"requestedAt":"2026-12-10T10:00:00Z",
     "deadlineAt":"2026-12-20T10:00:00Z","shippingPayer":"store"}`
 
@@ -39,8 +41,11 @@ func TestMarketplaceReturnEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	decoded := target.events[0]
+	items := decoded.Snapshot.Items
 	if decoded.EventID != event.EventID || string(decoded.PurchaseID) != orderCheckoutID ||
-		decoded.Snapshot.Revision != 1 || decoded.Snapshot.Items[0].ItemID != "p1" {
+		decoded.Snapshot.Revision != 1 || decoded.Snapshot.OrderNumber != "10122026-0001" ||
+		len(items) != 2 || items[0].ItemID != "p1" || items[0].Name != "Рубашка" ||
+		items[0].VariantLabel != "Синяя, M" || items[1].Name != "Ремень" || items[1].VariantLabel != "" {
 		t.Fatalf("снимок возврата: %+v", decoded)
 	}
 

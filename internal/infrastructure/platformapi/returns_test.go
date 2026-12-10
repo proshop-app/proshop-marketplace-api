@@ -47,6 +47,28 @@ func TestCreateMarketplaceReturnContract(t *testing.T) {
 	if err != nil || record.ID != returnAddress.ID || record.Revision != 1 || record.PickupPoint.Address != "Адрес" {
 		t.Fatalf("карточка созданной заявки: %+v %v", record, err)
 	}
+	assertReturnOrderSnapshot(t, record)
+}
+
+func TestReadMarketplaceReturnDisputeContract(t *testing.T) {
+	path := returnPath + "/" + string(returnAddress.ID)
+	routes := map[string][2]string{
+		"GET " + path: {"", "return-dispute.json"},
+	}
+	client := server(t, routes, http.StatusOK)
+	card, err := client.ReturnDispute(context.Background(), returnAddress, "op@example.test")
+	if err != nil || card.Dispute == nil || card.Dispute.Status != "open" || len(card.Journal) != 2 {
+		t.Fatalf("карточка спора: %+v %v", card, err)
+	}
+	assertReturnOrderSnapshot(t, card.Record)
+}
+
+func assertReturnOrderSnapshot(t *testing.T, record returns.Record) {
+	t.Helper()
+	if record.OrderNumber != "10122026-0001" || len(record.Items) != 1 ||
+		record.Items[0].Name != "Рубашка" || record.Items[0].VariantLabel != "Синяя, M" {
+		t.Fatalf("снимок заказа: %+v", record.Snapshot)
+	}
 }
 
 func TestUploadMarketplaceReturnPhotoStreamsWithLength(t *testing.T) {

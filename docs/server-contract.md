@@ -464,10 +464,18 @@ DELIVERY_UNAVAILABLE; ненулевой `deliveryPrice` — 409 DELIVERY_CHANGE
 Оба параметра или отсутствие обоих дают 400 `REQUEST_QUERY_INVALID`. Чужой `buyerId` или запрос
 оператора по заявке без спора дают 404 `RETURN_NOT_FOUND`. Ссылки подписаны на пять минут.
 
+В ответах подачи, чтения и решения спора магазин передаёт видимый номер заказа `orderNumber`
+и позиции `items[{itemId,name,variantLabel?,quantity,orderedQuantity}]`. Магазин сохраняет
+эти значения из исходного заказа при первом создании заявки. Команда подачи передаёт
+только `itemId` и `quantity` по каждой позиции.
+
 Топик `orders.return.marketplace-changed` несёт снимок версии 1, ключ `tenantId:id`.
-В снимке `tenantId,id,orderId,checkoutId,groupId,items,reason,requestedAt,deadlineAt,status,revision`,
-и при наличии `decision,shippingPayer,dispute,completedAt`. Площадка сопоставляет событие по исходным ключам
-покупки и заказа и применяет только большую ревизию. У возвратов площадки расходы несёт продавец.
+В снимке `tenantId,id,orderId,orderNumber,checkoutId,groupId,items,reason,requestedAt,deadlineAt,status,revision`,
+и при наличии `decision,shippingPayer,dispute,completedAt`. В событии позиции имеют форму
+`items[{itemId,name,variantLabel?,quantity}]`. Площадка сопоставляет событие по исходным ключам
+покупки и заказа и сохраняет снимок только при увеличении ревизии. Покупатель и оператор получают
+номер и названия из уже полученного снимка. В снимках прежнего формата номер и названия могут отсутствовать.
+У возвратов площадки расходы несёт продавец.
 Решение о споре сохраняет только магазин. Событие возврата публикует outbox магазина.
 
 ### Событие статуса заказа

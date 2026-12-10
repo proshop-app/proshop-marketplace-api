@@ -6704,6 +6704,13 @@ components:
       properties:
         itemId: { type: string, description: productId в заказе данного продавца }
         quantity: { type: integer, minimum: 1 }
+    ReturnSnapshotItem:
+      allOf:
+        - { $ref: "#/components/schemas/ReturnItem" }
+        - type: object
+          properties:
+            name: { type: string, description: Название товара из заказа. Может отсутствовать в старом снимке. }
+            variantLabel: { type: string, description: Подпись варианта товара из заказа при наличии }
     ReturnReason:
       type: string
       enum: [no_reason, not_suitable, defect, wrong_item, other]
@@ -6804,9 +6811,10 @@ components:
         checkoutId: { type: string, description: Ключ оформления заказа на сервере продавца }
         groupId: { type: string }
         orderId: { type: string }
+        orderNumber: { type: string, description: Видимый номер заказа продавца. Может отсутствовать в старом снимке. }
         items:
           type: array
-          items: { $ref: "#/components/schemas/ReturnItem" }
+          items: { $ref: "#/components/schemas/ReturnSnapshotItem" }
         reason: { $ref: "#/components/schemas/ReturnReason" }
         status: { type: string, enum: [submitted, approved, rejected] }
         revision: { type: integer, format: int64, minimum: 1 }

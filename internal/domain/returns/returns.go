@@ -37,10 +37,17 @@ type Address struct {
 	ID                 ids.UUID     `json:"id"`
 }
 
-// Item задаёт позицию заказа и количество к возврату.
+// Item задаёт выбранную покупателем позицию и количество к возврату.
 type Item struct {
 	ItemID   ids.ProductID `json:"itemId"`
 	Quantity int           `json:"quantity"`
+}
+
+// SnapshotItem хранит название и подпись варианта из исходного заказа магазина.
+type SnapshotItem struct {
+	Item
+	Name         string `json:"name,omitempty"`
+	VariantLabel string `json:"variantLabel,omitempty"`
 }
 
 // PickupPoint — выбранный пункт сдачи возврата.
@@ -86,16 +93,17 @@ type Dispute struct {
 // Snapshot — состояние заявки на конкретной ревизии магазина.
 type Snapshot struct {
 	Address
-	Items       []Item     `json:"items"`
-	Reason      string     `json:"reason"`
-	OrderID     string     `json:"orderId"`
-	Status      string     `json:"status"`
-	Revision    int64      `json:"revision"`
-	RequestedAt time.Time  `json:"requestedAt"`
-	DeadlineAt  time.Time  `json:"deadlineAt"`
-	CompletedAt *time.Time `json:"completedAt,omitempty"`
-	Decision    *Decision  `json:"decision,omitempty"`
-	Dispute     *Dispute   `json:"dispute,omitempty"`
+	Items       []SnapshotItem `json:"items"`
+	Reason      string         `json:"reason"`
+	OrderID     string         `json:"orderId"`
+	OrderNumber string         `json:"orderNumber,omitempty"`
+	Status      string         `json:"status"`
+	Revision    int64          `json:"revision"`
+	RequestedAt time.Time      `json:"requestedAt"`
+	DeadlineAt  time.Time      `json:"deadlineAt"`
+	CompletedAt *time.Time     `json:"completedAt,omitempty"`
+	Decision    *Decision      `json:"decision,omitempty"`
+	Dispute     *Dispute       `json:"dispute,omitempty"`
 }
 
 // Record связывает снимок с покупкой и полями подачи.
@@ -151,7 +159,7 @@ func ValidReason(reason string) bool {
 	return false
 }
 
-func validItems(items []Item) bool {
+func validItems(items []SnapshotItem) bool {
 	if len(items) == 0 || len(items) > MaxGroupItems {
 		return false
 	}
