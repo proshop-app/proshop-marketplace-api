@@ -93,6 +93,65 @@ func TestReturnsProjectionAndPagination(t *testing.T) {
 	testReturnPages(t, service, open)
 }
 
+func TestOperatorUpdatesReturnDisputes(t *testing.T) {
+	pool := testPool(t)
+	uow := postgres.NewUnitOfWork(pool)
+	purchase := seedCheckoutList(t, uow)[3].ID()
+	queries := postgres.NewReturnQueries(postgres.Single(pool))
+	clock := fake.NewClock(at(0))
+	service := appreturns.NewService(uow, queries, nil, nil, clock)
+	handler := operatorUpdatesHandler(postgres.NewOperatorUpdates(postgres.Single(pool)), clock)
+
+	address, err := queries.BuyerGroup(context.Background(), buyerA, purchase, "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address.ID = returnKey1
+	snapshot := returns.Snapshot{
+		Address:     address,
+		OrderID:     "o-t1",
+		Items:       []returns.SnapshotItem{{Item: returns.Item{ItemID: "p1", Quantity: 1}}},
+		Reason:      "defect",
+		Status:      "submitted",
+		RequestedAt: at(0),
+		DeadlineAt:  at(0).Add(10 * 24 * time.Hour),
+	}
+	open := &returns.Dispute{
+		Status:   "open",
+		Reason:   "rejection",
+		OpenedAt: at(1),
+	}
+	resolved := *open
+	resolved.Status = "resolved"
+	version := readUpdateSnapshot(t, handler).ReturnDisputes.Version
+	for _, step := range []struct {
+		name     string
+		revision int64
+		dispute  *returns.Dispute
+		changed  bool
+	}{
+		{name: "заявка без спора", revision: 1},
+		{name: "открытие", revision: 2, dispute: open, changed: true},
+		{name: "новая ревизия открытого спора", revision: 3, dispute: open},
+		{name: "закрытие", revision: 4, dispute: &resolved, changed: true},
+		{name: "запоздавшее открытие", revision: 2, dispute: open},
+		{name: "новая ревизия закрытого спора", revision: 5, dispute: &resolved},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			snapshot.Revision = step.revision
+			snapshot.Dispute = step.dispute
+			applyReturnTest(t, service, purchase, step.name, snapshot)
+			clock.Advance(5 * time.Second)
+
+			current := readUpdateSnapshot(t, handler).ReturnDisputes.Version
+			if (current != version) != step.changed {
+				t.Fatalf("версия очереди: было %d, стало %d, ожидается изменение %t", version, current, step.changed)
+			}
+			version = current
+		})
+	}
+}
+
 func submitReturnTest(t *testing.T, service *appreturns.Service, purchase ids.UUID) []appreturns.GroupResult {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

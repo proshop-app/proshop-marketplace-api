@@ -56,6 +56,11 @@ const (
         FROM generate_series(1, 100000) i`
 	seedUpdatePurges = `INSERT INTO marketplace_tenant_deletions (tenant_id, complete, updated_at)
         SELECT 'purged-' || i, true, now() - i * interval '1 second' FROM generate_series(1, 2000) i`
+	seedUpdateReturns = `INSERT INTO marketplace_returns
+	    (tenant_id, id, purchase_id, snapshot, revision, deadline_at, open_dispute, dispute_changed_at)
+	    SELECT 't1', md5(i::text)::uuid, $1, '{}', 1, now(), i % 10 = 0,
+	        CASE WHEN i % 10 = 0 THEN now() - i * interval '1 second' END
+	    FROM generate_series(1, 10000) i`
 )
 
 type countingOperatorUpdates struct {
@@ -117,7 +122,7 @@ func TestOperatorUpdatesRoute(t *testing.T) {
 	assertOperatorArrivals(t, handler, "participants", initial.ObservedAt, current.ObservedAt, 1)
 	assertOperatorArrivals(t, handler, "moderation", initial.ObservedAt, current.ObservedAt, 1)
 	assertOperatorArrivals(t, handler, "moderation", 1, initial.ObservedAt, 1)
-	badPath := operatorUpdatesPath + "/arrivals?section=unknown&after=1&through=2"
+	badPath := operatorUpdatesPath + "/arrivals?section=returnDisputes&after=1&through=2"
 	bad := getOperatorUpdates(handler, badPath, "operator-token")
 	if bad.Code != http.StatusBadRequest {
 		t.Fatal(bad.Code, bad.Body.String())
@@ -130,7 +135,14 @@ func TestOperatorUpdatesQueryPlan(t *testing.T) {
 	execUpdateSQL(t, pool, seedUpdateParticipants)
 	execUpdateSQL(t, pool, seedUpdateModeration)
 	execUpdateSQL(t, pool, seedUpdatePurges)
-	for _, table := range []string{"participants", "moderation_cases", "marketplace_tenant_deletions"} {
+	purchase := seedCheckoutList(t, postgres.NewUnitOfWork(pool))[3].ID()
+	execUpdateSQL(t, pool, seedUpdateReturns, purchase)
+	for _, table := range []string{
+		"participants",
+		"moderation_cases",
+		"marketplace_tenant_deletions",
+		"marketplace_returns",
+	} {
 		execUpdateSQL(t, pool, "VACUUM (ANALYZE) "+table)
 	}
 	plan := readUpdatePlan(t, pool, postgres.ExplainOperatorUpdates)
@@ -139,6 +151,7 @@ func TestOperatorUpdatesQueryPlan(t *testing.T) {
 		"Index Only Scan Backward using participants_updated_idx",
 		"Index Only Scan Backward using moderation_cases_updated_idx",
 		"Index Only Scan Backward using marketplace_tenant_deletions_updated_idx",
+		"Index Only Scan Backward using marketplace_returns_dispute_changed_idx",
 		"rows=95 loops=1",
 		"rows=99 loops=1",
 	} {

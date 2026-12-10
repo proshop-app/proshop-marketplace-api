@@ -36,8 +36,10 @@ const (
         WHERE marketplace_returns.purchase_id = EXCLUDED.purchase_id`
 
 	applyReturnSnapshot = `
-        INSERT INTO marketplace_returns (tenant_id, id, purchase_id, snapshot, revision, deadline_at, open_dispute)
-        SELECT g.tenant_id, $1, g.checkout_id, $2, $3, $4, $5
+        INSERT INTO marketplace_returns (
+            tenant_id, id, purchase_id, snapshot, revision, deadline_at, open_dispute, dispute_changed_at
+        )
+        SELECT g.tenant_id, $1, g.checkout_id, $2, $3, $4, $5, CASE WHEN $5 THEN clock_timestamp() END
         FROM checkout_groups g
         WHERE g.checkout_id = $6 AND g.tenant_id = $7 AND g.external_checkout_id = $8
           AND g.order_progress->>'OrderID' = $9
@@ -45,7 +47,9 @@ const (
         SET snapshot = EXCLUDED.snapshot,
             revision = EXCLUDED.revision,
             deadline_at = EXCLUDED.deadline_at,
-            open_dispute = EXCLUDED.open_dispute
+            open_dispute = EXCLUDED.open_dispute,
+            dispute_changed_at = CASE WHEN marketplace_returns.open_dispute <> EXCLUDED.open_dispute
+                THEN clock_timestamp() ELSE marketplace_returns.dispute_changed_at END
         WHERE marketplace_returns.purchase_id = EXCLUDED.purchase_id
           AND marketplace_returns.revision < EXCLUDED.revision`
 )

@@ -9034,12 +9034,19 @@ components:
           $ref: '#/components/schemas/ModerationCase'
     OperatorUpdates:
       type: object
-      required: [participants, moderation, observedAt]
+      required: [participants, moderation, returnDisputes, observedAt]
       properties:
         participants:
           $ref: '#/components/schemas/OperatorUpdateSection'
         moderation:
           $ref: '#/components/schemas/OperatorUpdateSection'
+        returnDisputes:
+          type: object
+          required: [version]
+          properties:
+            version:
+              type: string
+              description: Версия очереди открытых споров, десятичная строка. Меняется при открытии или закрытии спора.
         observedAt:
           type: string
           description: Время чтения снимка, микросекунды Unix в десятичной записи.

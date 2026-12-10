@@ -8,7 +8,7 @@ import (
 // OperatorList — список, для которого оператор запрашивает новые поступления.
 type OperatorList string
 
-// Списки, доступные в сводке оператора.
+// Списки, для которых сводка поддерживает подсчёт поступлений.
 const (
 	OperatorParticipants OperatorList = "participants"
 	OperatorModeration   OperatorList = "moderation"
@@ -20,11 +20,17 @@ type OperatorSection struct {
 	Waiting int64 `json:"waiting"`
 }
 
-// OperatorUpdates — согласованный снимок двух очередей.
+// OperatorVersion — версия очереди, для которой нужен только признак изменения.
+type OperatorVersion struct {
+	Version int64 `json:"version,string"`
+}
+
+// OperatorUpdates — согласованный снимок очередей оператора.
 type OperatorUpdates struct {
-	Participants OperatorSection `json:"participants"`
-	Moderation   OperatorSection `json:"moderation"`
-	ObservedAt   int64           `json:"observedAt,string"`
+	Participants   OperatorSection `json:"participants"`
+	Moderation     OperatorSection `json:"moderation"`
+	ReturnDisputes OperatorVersion `json:"returnDisputes"`
+	ObservedAt     int64           `json:"observedAt,string"`
 }
 
 // OperatorUpdatesReader читает согласованный снимок разделов оператора.
