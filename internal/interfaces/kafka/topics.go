@@ -9,6 +9,7 @@ const (
 	TopicProductProjected     = "catalog.product.projected"
 	TopicProductProjectedBulk = "catalog.product.projected.bulk"
 	TopicStockItemUpdated     = "stock.item.updated"
+	TopicReturnChanged        = "orders.return.marketplace-changed"
 	TopicOrderStatusChanged   = "orders.order.marketplace-status-changed"
 	TopicTenantCreated        = "platform.tenant.created"
 	TopicTenantUpdated        = "platform.tenant.updated"
@@ -34,7 +35,7 @@ var tenantTopics = []string{
 func SubscriptionTopics(prefix string, router *Router) (regular []string, bulk string) {
 	prefix = prefixOf(prefix)
 	for _, topic := range router.Topics() {
-		if topic != TopicProductProjectedBulk && topic != TopicOrderStatusChanged {
+		if topic != TopicProductProjectedBulk && topic != TopicOrderStatusChanged && topic != TopicReturnChanged {
 			regular = append(regular, prefix+topic)
 		}
 	}
@@ -43,3 +44,6 @@ func SubscriptionTopics(prefix string, router *Router) (regular []string, bulk s
 
 // OrderStatusTopic — топик статусов заказов с префиксом установки.
 func OrderStatusTopic(prefix string) string { return prefixOf(prefix) + TopicOrderStatusChanged }
+
+// ReturnTopic — топик снимков заявок с префиксом установки.
+func ReturnTopic(prefix string) string { return prefixOf(prefix) + TopicReturnChanged }

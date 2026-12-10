@@ -28,11 +28,22 @@ func (c *Client) newRequest(
 		}
 		body = bytes.NewReader(encoded)
 	}
-	endpoint := c.baseURL + "/api/v1/internal/marketplace"
+	endpoint := "/api/v1/internal/marketplace"
 	if tenant != "" {
 		endpoint += "/tenants/" + url.PathEscape(string(tenant))
 	}
-	request, err := http.NewRequestWithContext(ctx, method, endpoint+path, body)
+	request, err := c.platformRequest(ctx, method, endpoint+path, body)
+	if err != nil {
+		return nil, err
+	}
+	if payload != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	return request, nil
+}
+
+func (c *Client) platformRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
+	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
 	if err != nil {
 		return nil, fmt.Errorf("запрос к серверу: %w", err)
 	}
@@ -40,9 +51,6 @@ func (c *Client) newRequest(
 	request.Header.Set("Accept", "application/json")
 	if deadline, ok := ctx.Deadline(); ok {
 		request.Header.Set(HeaderDeadline, strconv.FormatInt(deadline.UnixMilli(), 10))
-	}
-	if payload != nil {
-		request.Header.Set("Content-Type", "application/json")
 	}
 	return request, nil
 }

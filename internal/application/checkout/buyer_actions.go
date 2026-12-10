@@ -39,22 +39,6 @@ func (s *Service) CancelPaidOrder(
 	return s.buyerAction(ctx, buyerID, id, tenant, checkout.Group.CancellationByBuyer, command)
 }
 
-// RequestReturn подаёт заявку на возврат полученного заказа; решение принимает магазин.
-func (s *Service) RequestReturn(
-	ctx context.Context,
-	buyerID, id ids.UUID,
-	tenant ids.TenantID,
-	reason checkout.ReturnReason,
-) (checkout.State, error) {
-	if !checkout.ValidReturnReason(reason) {
-		return checkout.State{}, checkout.ErrReturnReason
-	}
-	command := func(ctx context.Context, orderID string) (checkout.SellerOrder, error) {
-		return s.platform.RequestReturn(ctx, tenant, orderID, reason)
-	}
-	return s.buyerAction(ctx, buyerID, id, tenant, checkout.Group.ReturnByBuyer, command)
-}
-
 // buyerAction — команда магазину вне транзакции и её состояние тем же правилом, что событие.
 // Команда идемпотентна у магазина: потерянный ответ догонит событие или повтор покупателя.
 func (s *Service) buyerAction(
@@ -140,11 +124,8 @@ func (s *Service) allowAction(ctx context.Context, buyerID ids.UUID) error {
 
 // actionFailure отдаёт покупателю только отказы договора: ответ сервера магазина с адресами и телом — в журнал.
 func actionFailure(err error, id ids.UUID, tenant ids.TenantID) error {
-	switch {
-	case errors.Is(err, checkout.ErrOrderNotCancellable):
+	if errors.Is(err, checkout.ErrOrderNotCancellable) {
 		return checkout.ErrOrderNotCancellable
-	case errors.Is(err, checkout.ErrReturnUnavailable):
-		return checkout.ErrReturnUnavailable
 	}
 	slog.Warn(
 		"действие покупателя: магазин не подтвердил",

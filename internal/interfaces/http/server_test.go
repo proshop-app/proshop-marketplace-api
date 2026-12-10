@@ -26,6 +26,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	appoperator "github.com/proshop-app/proshop-marketplace/internal/application/operator"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
+	appreturns "github.com/proshop-app/proshop-marketplace/internal/application/returns"
 	apptaxonomy "github.com/proshop-app/proshop-marketplace/internal/application/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
@@ -160,6 +161,7 @@ func newEnv(t *testing.T, options ...func(*transport.Deps)) *env {
 			e.clock,
 			testCheckout,
 		),
+		Returns:        appreturns.NewService(e.store, e.store, nil, nil, e.clock),
 		OperatorToken:  token,
 		OperatorOrigin: "https://admin.example",
 		OperatorAuth: appoperator.NewAuth(

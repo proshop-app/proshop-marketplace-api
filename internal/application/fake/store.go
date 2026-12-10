@@ -13,11 +13,14 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
 type data struct {
+	returnSubmissions    map[returnSubmissionKey][]byte
+	returnSnapshots      map[returnIdentity]returns.Record
 	itemLinks            map[ids.OfferID]catalog.ItemCandidates
 	itemKeys             map[string]catalog.ItemCandidate
 	itemCodes            map[string]catalog.ItemCandidate
@@ -75,19 +78,21 @@ type Store struct {
 
 func (d *data) clone() *data {
 	return &data{
-		itemLinks:    maps.Clone(d.itemLinks),
-		itemKeys:     maps.Clone(d.itemKeys),
-		itemCodes:    maps.Clone(d.itemCodes),
-		itemRecords:  maps.Clone(d.itemRecords),
-		nextItem:     d.nextItem,
-		tenantPurges: maps.Clone(d.tenantPurges),
-		indexRebuild: d.indexRebuild,
-		indexCapture: d.indexCapture,
-		indexJournal: maps.Clone(d.indexJournal),
-		indexTenants: maps.Clone(d.indexTenants),
-		databaseNow:  d.databaseNow,
-		features:     d.features.clone(),
-		storeCards:   maps.Clone(d.storeCards),
+		returnSubmissions: maps.Clone(d.returnSubmissions),
+		returnSnapshots:   maps.Clone(d.returnSnapshots),
+		itemLinks:         maps.Clone(d.itemLinks),
+		itemKeys:          maps.Clone(d.itemKeys),
+		itemCodes:         maps.Clone(d.itemCodes),
+		itemRecords:       maps.Clone(d.itemRecords),
+		nextItem:          d.nextItem,
+		tenantPurges:      maps.Clone(d.tenantPurges),
+		indexRebuild:      d.indexRebuild,
+		indexCapture:      d.indexCapture,
+		indexJournal:      maps.Clone(d.indexJournal),
+		indexTenants:      maps.Clone(d.indexTenants),
+		databaseNow:       d.databaseNow,
+		features:          d.features.clone(),
+		storeCards:        maps.Clone(d.storeCards),
 		directory: storeDirectory{
 			revision: d.directory.revision,
 			changes:  maps.Clone(d.directory.changes),
@@ -128,6 +133,8 @@ func (d *data) clone() *data {
 // NewStore — пустое хранилище.
 func NewStore() *Store {
 	return &Store{data: &data{
+		returnSubmissions:    make(map[returnSubmissionKey][]byte),
+		returnSnapshots:      make(map[returnIdentity]returns.Record),
 		itemLinks:            map[ids.OfferID]catalog.ItemCandidates{},
 		itemKeys:             map[string]catalog.ItemCandidate{},
 		itemCodes:            map[string]catalog.ItemCandidate{},

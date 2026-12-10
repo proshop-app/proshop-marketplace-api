@@ -28,9 +28,7 @@ func (g *Group) recordProgress(order SellerOrder) {
 	if steps := knownSteps(order.Steps); len(steps) > 0 {
 		g.Steps = steps
 	}
-	if request := knownReturnRequest(order.ReturnRequest); request != nil {
-		g.ReturnRequest = request
-	}
+
 }
 
 // knownSteps оставляет шаги из словаря договора с настоящим временем.

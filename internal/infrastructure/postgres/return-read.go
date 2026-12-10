@@ -1,0 +1,136 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
+	"github.com/proshop-app/proshop-marketplace/pkg/ids"
+)
+
+const (
+	returnFields    = `r.purchase_id, r.snapshot, r.details`
+	buyerReturnPage = `
+        SELECT c.id, r.snapshot, r.details
+        FROM checkouts c
+        LEFT JOIN LATERAL (
+            SELECT snapshot, details, deadline_at, id, tenant_id
+            FROM marketplace_returns
+            WHERE purchase_id = c.id AND deadline_at IS NOT NULL`
+	buyerReturnPageEnd = `
+            ORDER BY deadline_at, id, tenant_id LIMIT $3
+        ) r ON true
+        WHERE c.id = $1 AND c.buyer_id = $2
+        ORDER BY r.deadline_at, r.id, r.tenant_id`
+	firstBuyerReturnPage = buyerReturnPage + buyerReturnPageEnd
+	nextBuyerReturnPage  = buyerReturnPage + `
+            AND (deadline_at, id, tenant_id) > ($4, $5, $6)` + buyerReturnPageEnd
+
+	disputePage      = `SELECT ` + returnFields + ` FROM marketplace_returns r WHERE r.open_dispute`
+	disputePageEnd   = ` ORDER BY r.deadline_at, r.id, r.tenant_id LIMIT $1`
+	firstDisputePage = disputePage + disputePageEnd
+	nextDisputePage  = disputePage + ` AND (r.deadline_at, r.id, r.tenant_id) > ($2, $3, $4)` + disputePageEnd
+
+	selectBuyerReturn = `
+        SELECT ` + returnFields + `
+        FROM marketplace_returns r
+        JOIN checkouts c ON c.id = r.purchase_id
+        WHERE r.tenant_id = $1 AND r.id = $2 AND c.id = $3 AND c.buyer_id = $4 AND r.revision > 0`
+	selectReturnDispute = `
+        SELECT ` + returnFields + `
+        FROM marketplace_returns r
+        WHERE r.tenant_id = $1 AND r.id = $2 AND r.snapshot->'dispute' IS NOT NULL`
+)
+
+// ReturnQueries читает проекцию из пула класса READ.
+type ReturnQueries struct {
+	pool *ClassPool
+}
+
+type returnScanner interface {
+	Scan(...any) error
+}
+
+// NewReturnQueries хранит пул, выделенный для чтения.
+func NewReturnQueries(pool *ClassPool) *ReturnQueries {
+	return &ReturnQueries{pool: pool}
+}
+
+// BuyerReturns читает страницу заявок только у владельца покупки.
+func (r *ReturnQueries) BuyerReturns(
+	ctx context.Context, buyer, purchase ids.UUID, cursor returns.Cursor, limit int,
+) ([]returns.Record, error) {
+	query, args := firstBuyerReturnPage, []any{purchase, buyer, limit}
+	if !cursor.Deadline.IsZero() {
+		query, args = nextBuyerReturnPage, append(args, cursor.Deadline, cursor.ID, cursor.TenantID)
+	}
+	items, err := r.page(ctx, query, args)
+	if err == nil && items == nil {
+		return nil, returns.ErrNotFound
+	}
+	return items, err
+}
+
+// BuyerReturn читает заявку по ключу и проверяет владельца.
+func (r *ReturnQueries) BuyerReturn(
+	ctx context.Context, buyer, purchase ids.UUID, tenant ids.TenantID, id ids.UUID,
+) (returns.Record, error) {
+	return readReturn(r.pool.pool.QueryRow(ctx, selectBuyerReturn, tenant, id, purchase, buyer))
+}
+
+// Disputes выбирает страницу по индексу открытых споров.
+func (r *ReturnQueries) Disputes(ctx context.Context, cursor returns.Cursor, limit int) ([]returns.Record, error) {
+	query, args := firstDisputePage, []any{limit}
+	if !cursor.Deadline.IsZero() {
+		query, args = nextDisputePage, append(args, cursor.Deadline, cursor.ID, cursor.TenantID)
+	}
+	return r.page(ctx, query, args)
+}
+
+// Dispute читает заявку, у которой есть спор.
+func (r *ReturnQueries) Dispute(ctx context.Context, tenant ids.TenantID, id ids.UUID) (returns.Record, error) {
+	return readReturn(r.pool.pool.QueryRow(ctx, selectReturnDispute, tenant, id))
+}
+
+func (r *ReturnQueries) page(ctx context.Context, query string, args []any) ([]returns.Record, error) {
+	rows, err := r.pool.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []returns.Record
+	for rows.Next() {
+		record, err := readReturn(rows)
+		if err != nil {
+			return nil, err
+		}
+		if record.ID == "" {
+			// LEFT JOIN оставляет строку покупки, даже если заявок на странице нет.
+			return []returns.Record{}, rows.Err()
+		}
+		items = append(items, record)
+	}
+	return items, rows.Err()
+}
+
+func readReturn(row returnScanner) (returns.Record, error) {
+	var result returns.Record
+	var snapshot, details []byte
+	var purchase string
+	err := row.Scan(&purchase, &snapshot, &details)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return result, returns.ErrNotFound
+	}
+	if err != nil || snapshot == nil {
+		return result, err
+	}
+	result.PurchaseID = ids.UUID(purchase)
+	if err := json.Unmarshal(snapshot, &result.Snapshot); err != nil {
+		return result, err
+	}
+	err = json.Unmarshal(details, &result.Details)
+	return result, err
+}

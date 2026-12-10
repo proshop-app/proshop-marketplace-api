@@ -29,12 +29,6 @@ type checkoutScenarios interface {
 	CancelView(ctx context.Context, buyerID, id ids.UUID) (appcheckout.ViewResult, error)
 	RemoveGroupView(ctx context.Context, buyerID, id ids.UUID, tenant ids.TenantID) (appcheckout.ViewResult, error)
 	CancelPaidOrderView(ctx context.Context, buyerID, id ids.UUID, tenant ids.TenantID) (appcheckout.ViewResult, error)
-	RequestReturnView(
-		ctx context.Context,
-		buyerID, id ids.UUID,
-		tenant ids.TenantID,
-		reason checkout.ReturnReason,
-	) (appcheckout.ViewResult, error)
 	PurchaseViews(
 		ctx context.Context,
 		buyerID, after ids.UUID,

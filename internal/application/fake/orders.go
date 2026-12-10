@@ -216,7 +216,6 @@ func (p *Platform) OrderStatuses(
 				OrderID:          order.OrderID,
 				Number:           order.Number,
 				Steps:            order.Steps,
-				ReturnRequest:    order.ReturnRequest,
 				Status:           order.Status,
 				Reason:           order.Reason,
 				Tracking:         order.Tracking,

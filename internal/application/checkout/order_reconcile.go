@@ -220,7 +220,6 @@ func (s *Service) resolveMismatch(
 		OrderID:          status.OrderID,
 		Number:           status.Number,
 		Steps:            status.Steps,
-		ReturnRequest:    status.ReturnRequest,
 		Status:           status.Status,
 		Reason:           status.Reason,
 		Tracking:         status.Tracking,

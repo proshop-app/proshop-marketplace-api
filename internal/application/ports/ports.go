@@ -33,6 +33,7 @@ type UnitOfWork interface {
 
 // Tx — хранилища, привязанные к одной транзакции.
 type Tx interface {
+	Returns() ReturnStore
 	CatalogItemLinks() CatalogItemLinks
 	TenantPurge() TenantPurge
 	OfferIndexWork() OfferIndexWork

@@ -42,6 +42,8 @@ func (t *tx) Challenges() buyer.ChallengeRepository { return challenges{t.data} 
 
 func (t *tx) Carts() cart.Repository { return carts{t.data} }
 
+func (t *tx) Returns() ports.ReturnStore { return returnStore{data: t.data} }
+
 func (t *tx) Checkouts() checkout.Repository { return checkouts{t.data} }
 
 func (t *tx) Taxonomy() taxonomy.Repository { return taxonomies{t.data} }

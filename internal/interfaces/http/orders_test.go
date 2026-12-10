@@ -164,11 +164,6 @@ func TestBuyerOrdersAndReturnTrustShopEvent(t *testing.T) {
 		http.StatusUnauthorized {
 		t.Fatalf("история пунктов только после входа: %+v", anonymous)
 	}
-	groupURL := path + "/groups/" + string(state.Groups[0].TenantID)
-	if r := e.session(t, http.MethodPost, groupURL+"/return-request", `{"reason":"not_fit"}`, cookie); r.status !=
-		http.StatusConflict {
-		t.Fatalf("заявка только по полученному заказу: %+v", r)
-	}
 	if r := e.session(t, http.MethodPost, paidURL, "", cookie); r.status != http.StatusConflict {
 		t.Fatalf("оплаченная группа не требует доплаты: %+v", r)
 	}
@@ -184,7 +179,7 @@ func TestPurchaseEndpointsRequireOwner(t *testing.T) {
 	for _, request := range []struct{ method, suffix, body string }{
 		{http.MethodGet, "", ""},
 		{http.MethodPost, "/groups/t1/cancel-order", ""},
-		{http.MethodPost, "/groups/t1/return-request", `{"reason":"not_fit"}`},
+		{http.MethodGet, "/returns", ""},
 		{http.MethodGet, "/return?status=paid", ""},
 		{http.MethodPost, "/orders", `{"contact":{"phone":"79251234567","name":"Покупатель"}}`},
 		{http.MethodPost, "/pay", ""},

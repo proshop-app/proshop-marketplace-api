@@ -10,6 +10,7 @@ import (
 
 type guardedPlatform interface {
 	ports.PlatformAPI
+	ports.SellerReturns
 	ports.PlatformServerGate
 }
 
@@ -51,5 +52,5 @@ func (s *server) buildPlatform(now ports.Clock) (ports.CitySuggestions, guardedP
 	platform.SetServerChanged(func() {
 		s.wake.NotifyLocal(ports.WorkHints{appcheckout.TaskCreateOrder: {}})
 	})
-	return upstream, platform
+	return upstream, platform.WithReturns(upstream)
 }

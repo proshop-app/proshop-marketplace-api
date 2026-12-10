@@ -60,6 +60,7 @@ type OrderItem struct {
 
 // CreateOrderRequest — сохранённая команда магазина с ключом группы.
 type CreateOrderRequest struct {
+	BuyerID            ids.UUID         `json:"buyerId"`
 	PaymentDueAt       time.Time        `json:"paymentDueAt"`
 	PromoCode          string           `json:"promoCode,omitempty"`
 	ExternalCheckoutID string           `json:"externalCheckoutId"`
@@ -100,13 +101,6 @@ type SellerOrders interface {
 	GetOrder(context.Context, ids.TenantID, string) (checkout.SellerOrder, error)
 	// CancelPaidOrder — отмена оплаченного заказа покупателем; идемпотентна у магазина.
 	CancelPaidOrder(ctx context.Context, tenantID ids.TenantID, orderID string) (checkout.SellerOrder, error)
-	// RequestReturn — заявка покупателя на возврат; повтор открытой заявки отвечает ею же.
-	RequestReturn(
-		ctx context.Context,
-		tenantID ids.TenantID,
-		orderID string,
-		reason checkout.ReturnReason,
-	) (checkout.SellerOrder, error)
 	// OrderStatuses — сверка пачкой: один запрос на страницу заказов магазина с причиной и отслеживанием.
 	OrderStatuses(ctx context.Context, tenantID ids.TenantID, orderIDs []string) ([]checkout.OrderStatus, error)
 }

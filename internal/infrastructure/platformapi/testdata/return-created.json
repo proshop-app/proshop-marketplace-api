@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "status": 201,
+  "data": {
+    "tenantId": "t1",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "checkoutId": "00000000-0000-4000-8000-000000000002:t1",
+    "groupId": "t1",
+    "orderId": "o1",
+    "buyerId": "00000000-0000-4000-8000-000000000003",
+    "channel": "marketplace",
+    "items": [{"itemId": "p1", "quantity": 1, "orderedQuantity": 2}],
+    "pickupPoint": {"id": "pv1", "address": "Адрес"},
+    "reason": "defect",
+    "status": "submitted",
+    "revision": 1,
+    "shippingPayer": "store",
+    "requestedAt": "2026-12-10T10:00:00Z",
+    "deadlineAt": "2026-12-20T10:00:00Z",
+    "photoIds": []
+  }
+}

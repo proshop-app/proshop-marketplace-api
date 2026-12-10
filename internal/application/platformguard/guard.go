@@ -41,6 +41,7 @@ type Config struct {
 // Client оборачивает порт, поэтому защита проверяется без HTTP и настоящего сервера.
 type Client struct {
 	upstream        ports.PlatformAPI
+	returns         ports.SellerReturns
 	cfg             Config
 	clock           ports.Clock
 	metrics         ports.PlatformMetrics

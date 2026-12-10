@@ -26,6 +26,7 @@ import (
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
 	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
+	appreturns "github.com/proshop-app/proshop-marketplace/internal/application/returns"
 	"github.com/proshop-app/proshop-marketplace/internal/application/searchfeedback"
 	appsynonyms "github.com/proshop-app/proshop-marketplace/internal/application/synonyms"
 	apptaxonomy "github.com/proshop-app/proshop-marketplace/internal/application/taxonomy"
@@ -60,6 +61,7 @@ type Deps struct {
 	Carts                  *appcart.Service
 	Directory              *appdelivery.Service
 	Checkouts              *appcheckout.Service
+	Returns                *appreturns.Service
 	Reference              *appreference.Service
 	CandidateIntake        *appreference.CandidateIntake
 	Synonyms               *appsynonyms.Service
@@ -126,6 +128,7 @@ func routes(deps Deps) []route {
 	result = append(result, operatorItemRoutes(deps, operator)...)
 	result = append(result, cartRoutes(deps, signedIn)...)
 	result = append(result, checkoutRoutes(deps, checkouts, signedIn, operator)...)
+	result = append(result, returnRoutes(deps, signedIn, operator)...)
 	result = append(result, paymentRoutes(checkouts, signedIn)...)
 	result = append(result, referenceRoutes(deps, operator, reader, machine)...)
 	return result

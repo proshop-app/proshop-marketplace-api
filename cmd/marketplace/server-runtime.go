@@ -207,6 +207,7 @@ func (s *server) httpServer() *http.Server {
 		Carts:                  s.app.carts,
 		Directory:              s.app.directory,
 		Checkouts:              s.app.checkouts,
+		Returns:                s.app.returns,
 		Reference:              s.app.reference,
 		CandidateIntake: appreference.NewCandidateIntake(
 			s.app.reference,

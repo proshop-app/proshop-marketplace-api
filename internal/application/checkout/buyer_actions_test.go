@@ -17,58 +17,51 @@ import (
 
 type deniedActions struct{}
 
-func TestBuyerActionsReturnCurrentPaymentViewIncludingRepeat(t *testing.T) {
-	for _, action := range []string{"cancel", "return"} {
-		t.Run(action, func(t *testing.T) {
-			e := setup(t)
-			ctx := context.Background()
-			purchase := confirmedPurchase(t, e)
-			created, err := beginAndExecute(ctx, e, buyerID, purchase.ID, orderContact)
-			if err != nil {
-				t.Fatal(err)
-			}
-			first, second := created.Groups[0], created.Groups[1]
-			e.store.SeedVerdict(moderation.VerdictState{
-				TenantID:  second.TenantID,
-				ProductID: "p1",
-				Status:    moderation.Pending,
-			})
-			if err := e.service.ConfirmPayment(ctx, buyerID, purchase.ID); err != nil {
-				t.Fatal(err)
-			}
-			command := func() (checkout.State, error) {
-				return e.service.CancelPaidOrder(ctx, buyerID, purchase.ID, first.TenantID)
-			}
-			if action == "return" {
-				e.platform.SetOrderStatus(first.OrderID, checkout.GroupDelivered, "")
-				if err := announceOrder(ctx, e, first.TenantID, purchase.ID, first.OrderID); err != nil {
-					t.Fatal(err)
-				}
-				command = func() (checkout.State, error) {
-					return e.service.RequestReturn(ctx, buyerID, purchase.ID, first.TenantID, checkout.ReturnDefective)
-				}
-			}
+func TestBuyerCancellationReturnsCurrentPaymentViewIncludingRepeat(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	purchase := confirmedPurchase(t, e)
+	created, err := beginAndExecute(ctx, e, buyerID, purchase.ID, orderContact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := created.Groups[0], created.Groups[1]
+	for _, group := range created.Groups {
+		requests := e.platform.OrderRequests(group.TenantID)
+		if len(requests) != 1 || requests[0].BuyerID != buyerID {
+			t.Fatalf("магазин должен получить ID владельца покупки: %+v", requests)
+		}
+	}
+	e.store.SeedVerdict(moderation.VerdictState{
+		TenantID:  second.TenantID,
+		ProductID: "p1",
+		Status:    moderation.Pending,
+	})
+	if err := e.service.ConfirmPayment(ctx, buyerID, purchase.ID); err != nil {
+		t.Fatal(err)
+	}
+	command := func() (checkout.State, error) {
+		return e.service.CancelPaidOrder(ctx, buyerID, purchase.ID, first.TenantID)
+	}
 
-			for _, hold := range []string{checkout.HoldModerationPending, checkout.HoldPaymentExpired} {
-				view, err := command()
-				if err != nil {
-					t.Fatal(err)
-				}
-				current, err := e.service.Get(ctx, buyerID, purchase.ID)
-				if err != nil || current.Groups[1].PaymentHold != hold || !reflect.DeepEqual(view, current) {
-					t.Fatalf(
-						"ожидался снимок GET с paymentHold=%s, получено %q, ошибка GET=%v",
-						hold,
-						view.Groups[1].PaymentHold,
-						err,
-					)
-				}
-				e.clock.Advance(checkout.PaymentWindow)
-			}
-			if e.platform.ActionCalls(first.TenantID) != 1 {
-				t.Fatal("повтор не должен отправлять команду магазину")
-			}
-		})
+	for _, hold := range []string{checkout.HoldModerationPending, checkout.HoldPaymentExpired} {
+		view, err := command()
+		if err != nil {
+			t.Fatal(err)
+		}
+		current, err := e.service.Get(ctx, buyerID, purchase.ID)
+		if err != nil || current.Groups[1].PaymentHold != hold || !reflect.DeepEqual(view, current) {
+			t.Fatalf(
+				"ожидался снимок GET с paymentHold=%s, получено %q, ошибка GET=%v",
+				hold,
+				view.Groups[1].PaymentHold,
+				err,
+			)
+		}
+		e.clock.Advance(checkout.PaymentWindow)
+	}
+	if e.platform.ActionCalls(first.TenantID) != 1 {
+		t.Fatal("повтор не должен отправлять команду магазину")
 	}
 }
 
@@ -187,54 +180,6 @@ func TestPaidCancellationTaskParksShopRefusal(t *testing.T) {
 	}
 	if groupStatuses(t, e, state.ID)[0] != checkout.GroupPaid {
 		t.Fatal("отклонённая отмена не меняет статус оплаченного заказа")
-	}
-}
-
-func TestBuyerRequestsReturnOnceAndSeesRejection(t *testing.T) {
-	e := setup(t)
-	ctx := context.Background()
-	state := paidPurchase(t, e)
-	first := state.Groups[0]
-	_, err := e.service.RequestReturn(ctx, buyerID, state.ID, first.TenantID, checkout.ReturnDefective)
-	if !errors.Is(err, checkout.ErrReturnUnavailable) {
-		t.Fatal("неполученный заказ не возвращают заявкой", err)
-	}
-	e.platform.SetOrderStatus(first.OrderID, checkout.GroupDelivered, "")
-	if err := announceOrder(ctx, e, first.TenantID, state.ID, first.OrderID); err != nil {
-		t.Fatal(err)
-	}
-	_, err = e.service.RequestReturn(ctx, buyerID, state.ID, first.TenantID, "unknown")
-	if !errors.Is(err, checkout.ErrReturnReason) {
-		t.Fatal("причина — только из словаря", err)
-	}
-	requested, err := e.service.RequestReturn(ctx, buyerID, state.ID, first.TenantID, checkout.ReturnDefective)
-	group := requested.Groups[0]
-	if err != nil || group.Status != checkout.GroupDelivered || group.ReturnRequest == nil {
-		t.Fatalf("заявка не меняет статус заказа: %+v %v", group, err)
-	}
-	calls := e.platform.ActionCalls(first.TenantID)
-	if _, err := e.service.RequestReturn(ctx, buyerID, state.ID, first.TenantID, checkout.ReturnNotFit); err != nil ||
-		e.platform.ActionCalls(first.TenantID) != calls {
-		t.Fatal("повтор открытой заявки не создаёт вторую", err)
-	}
-
-	order, err := e.platform.GetOrder(ctx, first.TenantID, first.OrderID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rejection := *order.ReturnRequest
-	rejection.Status, rejection.Comment = checkout.ReturnRejected, "Следов брака нет"
-	order.ReturnRequest, order.Revision = &rejection, order.Revision+1
-	if err := applyEvent(ctx, e, first.TenantID, state.ID, order); err != nil {
-		t.Fatal(err)
-	}
-	seen, err := e.service.Get(ctx, buyerID, state.ID)
-	if err != nil || seen.Groups[0].ReturnRequest.Comment != "Следов брака нет" {
-		t.Fatalf("покупатель видит объяснение магазина: %+v %v", seen.Groups[0].ReturnRequest, err)
-	}
-	_, err = e.service.RequestReturn(ctx, buyerID, state.ID, first.TenantID, checkout.ReturnDefective)
-	if !errors.Is(err, checkout.ErrReturnUnavailable) {
-		t.Fatal("решённую заявку повторно не подают", err)
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
 	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
+	appreturns "github.com/proshop-app/proshop-marketplace/internal/application/returns"
 	"github.com/proshop-app/proshop-marketplace/internal/application/searchfeedback"
 	appsynonyms "github.com/proshop-app/proshop-marketplace/internal/application/synonyms"
 	apptaxonomy "github.com/proshop-app/proshop-marketplace/internal/application/taxonomy"
@@ -214,6 +215,13 @@ func (s *server) buildBuyerServices(ctx context.Context, deps serviceDependencie
 	app.auth = auth
 	app.carts = carts
 	app.checkouts = checkouts
+	app.returns = appreturns.NewService(
+		uow,
+		postgres.NewReturnQueries(s.store.pools.Class(ports.DatabaseRead)),
+		deps.platform,
+		redis.NewLimiter(s.cache, keyPrefix),
+		now,
+	)
 	app.searchFeedback = feedback
 	app.searchBuyerKeys = searchBuyerKeys
 	app.creation = appcheckout.NewExecutor(
@@ -236,7 +244,8 @@ func (s *server) buildModerationServices(deps serviceDependencies, app *services
 	})
 	projector := appcatalog.NewProjector(uow, now, moderation, cfg.Images)
 	registry := appparticipant.NewRegistry(uow, now, identities)
-	replay := kafka.NewReplay(kafka.NewRouter(projector, registry).WithOrders(app.checkouts), cfg.Kafka.TopicPrefix)
+	router := kafka.NewRouter(projector, registry).WithOrders(app.checkouts).WithReturns(app.returns)
+	replay := kafka.NewReplay(router, cfg.Kafka.TopicPrefix)
 	events := messaging.NewEvents(uow, now, replay)
 	var operatorTokens ports.IdentityTokens
 	if cfg.Operator.Email != "" {

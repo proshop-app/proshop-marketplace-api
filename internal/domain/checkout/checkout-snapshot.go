@@ -18,7 +18,6 @@ func cloneState(state State) State {
 		g.Regions = append([]string(nil), g.Regions...)
 		g.Tracking = cloneTracking(g.Tracking)
 		g.Steps = append([]OrderStep(nil), g.Steps...)
-		g.ReturnRequest = cloneReturnRequest(g.ReturnRequest)
 		g.CurrentPrices = append([]PriceChange(nil), g.CurrentPrices...)
 		g.ReturnRemaining = append([]Line(nil), g.ReturnRemaining...)
 		for j := range g.ReturnRemaining {

@@ -35,10 +35,6 @@ var (
 	ErrInvalidContact = errs.New(errs.Invalid, "checkout.invalid_contact", "укажите имя и телефон покупателя")
 	// ErrOrderNotCancellable — магазин уже передал заказ или он не оплачен.
 	ErrOrderNotCancellable = errs.New(errs.Conflict, "checkout.order_not_cancellable", "заказ уже нельзя отменить")
-	// ErrReturnUnavailable — заказ не получен или заявка на возврат уже решена.
-	ErrReturnUnavailable = errs.New(errs.Conflict, "checkout.return_unavailable", "заявку на возврат подать нельзя")
-	// ErrReturnReason — причина вне словаря.
-	ErrReturnReason = errs.New(errs.Invalid, "checkout.return_reason", "выберите причину возврата")
 	// ErrOrderActionUnavailable — исход команды магазину неизвестен; подробности только в журнале.
 	ErrOrderActionUnavailable = errs.New(
 		errs.Unavailable,

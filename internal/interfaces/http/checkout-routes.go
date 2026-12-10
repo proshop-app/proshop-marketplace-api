@@ -32,12 +32,6 @@ func checkoutRoutes(deps Deps, checkouts *checkoutHandlers, signedIn, operator r
 			"/api/v1/checkout/{checkoutId}/groups/{tenantId}/cancel-order",
 			signedIn(checkouts.cancelGroupOrder),
 		},
-		{
-			checkoutRequest,
-			http.MethodPost,
-			"/api/v1/checkout/{checkoutId}/groups/{tenantId}/return-request",
-			signedIn(checkouts.requestReturn),
-		},
 		{readRequest, http.MethodGet, "/api/v1/orders", signedIn(checkouts.orders)},
 		{readRequest, http.MethodGet, "/api/v1/buyer/pickup-history", privateBuyer(signedIn(checkouts.pickupHistory))},
 		{backgroundRequest, http.MethodGet, "/api/v1/operator/checkouts", operator(checkouts.operatorList)},
