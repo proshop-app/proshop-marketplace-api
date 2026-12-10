@@ -84,6 +84,42 @@ func TestUploadMarketplaceReturnPhotoStreamsWithLength(t *testing.T) {
 	}
 }
 
+func TestMarketplaceReturnPhotoLinksContract(t *testing.T) {
+	path := returnPath + "/" + string(returnAddress.ID) + "/photos"
+	requests := make(chan string, 2)
+	response := fixture(t, "return-photo-links.json")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != path ||
+			r.Header.Get(platformapi.HeaderToken) != "service-token" {
+			t.Errorf("запрос к магазину: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		requests <- r.URL.RawQuery
+		_, _ = w.Write(response)
+	}))
+	defer srv.Close()
+	client := platformapi.New(platformapi.Config{BaseURL: srv.URL, Token: "service-token", Timeout: time.Second})
+	ctx := context.Background()
+	photos, err := client.BuyerReturnPhotoLinks(ctx, returnAddress, returnBuyer)
+	assertPhotoLinks(t, photos, err)
+	photos, err = client.ReturnPhotoLinks(ctx, returnAddress, "op@example.test")
+	assertPhotoLinks(t, photos, err)
+	if len(requests) != 2 || <-requests != "buyerId="+string(returnBuyer) ||
+		<-requests != "operatorId=op%40example.test" {
+		t.Fatal("магазин должен получить ровно один параметр с подтверждённым ID на каждый запрос")
+	}
+}
+
+func assertPhotoLinks(t *testing.T, photos []ports.ReturnPhotoLink, err error) {
+	t.Helper()
+	if err != nil || len(photos) != 1 || photos[0].PhotoID != "00000000-0000-4000-8000-000000000004" ||
+		photos[0].URL != "https://bucket.example/signed-photo" ||
+		!photos[0].ExpiresAt.Equal(time.Date(2026, 12, 10, 10, 5, 0, 0, time.UTC)) {
+		t.Fatalf("ссылки от магазина: %+v %v", photos, err)
+	}
+}
+
 func assertPhotoStream(t *testing.T, r *http.Request, seen chan struct{}) {
 	t.Helper()
 	path := returnPath + "/" + string(returnAddress.ID) + "/uploads"

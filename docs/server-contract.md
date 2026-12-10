@@ -453,13 +453,16 @@ DELIVERY_UNAVAILABLE; ненулевой `deliveryPrice` — 409 DELIVERY_CHANGE
 | POST /returns | `id,buyerId,items[{itemId,quantity}],reason,comment?,pickupPoint:{id,address},photoIds?` | 201, заявка |
 | POST /returns/{id}/uploads | `buyerId` в query, JPEG/PNG/WebP, Content-Length до 5 МиБ, бинарный поток | 201, `{id,expiresAt}` |
 | GET /returns/{id} | `operatorId` в query, заявка со спором | 200, карточка с журналом |
-| GET /returns/{id}/photos | `operatorId` в query, заявка со спором | 200, `[{photoId,url,expiresAt}]` |
+| GET /returns/{id}/photos | Ровно один из `buyerId` или `operatorId` в query | 200, `[{photoId,url,expiresAt}]` |
 | POST /returns/{id}/resolve | `{operatorId,outcome,comment}`, исход `approve\|uphold_rejection` | 200, карточка с журналом |
 
 `itemId` — `productId` в заказе магазина. У каждой команды стабильный UUID заявки,
 одинаковый для загрузки и повтора подачи. Магазин возвращает исходную заявку при повторе того же состава.
-Площадка передаёт только выбранные позиции своей группы. Выдача фото покупателю площадки
-служебным контрактом магазина не предусмотрена. Для оператора ссылки подписаны на пять минут.
+Площадка передаёт только выбранные позиции своей группы. Перед выдачей ссылок покупателю площадка
+проверяет владельца покупки и заявки по своей проекции, затем передаёт подтверждённый `buyerId`.
+Магазин выдаёт фото владельцу заявки и оператору по заявке с открытым или решённым спором.
+Оба параметра или отсутствие обоих дают 400 `REQUEST_QUERY_INVALID`. Чужой `buyerId` или запрос
+оператора по заявке без спора дают 404 `RETURN_NOT_FOUND`. Ссылки подписаны на пять минут.
 
 Топик `orders.return.marketplace-changed` несёт снимок версии 1, ключ `tenantId:id`.
 В снимке `tenantId,id,orderId,checkoutId,groupId,items,reason,requestedAt,deadlineAt,status,revision`,

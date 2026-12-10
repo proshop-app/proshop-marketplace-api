@@ -36,6 +36,18 @@ func (s *Service) uploadAddress(
 	return returnAddress(purchase, key, group), nil
 }
 
+// BuyerPhotos выдаёт ссылки владельцу заявки после адресной проверки в проекции.
+func (s *Service) BuyerPhotos(
+	ctx context.Context, buyer, purchase ids.UUID, tenant ids.TenantID, id ids.UUID,
+) ([]ports.ReturnPhotoLink, error) {
+	projected, err := s.Get(ctx, buyer, purchase, tenant, id)
+	if err != nil {
+		return nil, err
+	}
+	photos, err := s.shops.BuyerReturnPhotoLinks(ctx, projected.Address, buyer)
+	return photos, shopError(ctx, projected.Address, err)
+}
+
 func validateUpload(file ports.ReturnUpload) error {
 	if file.Size > returns.MaxPhotoBytes {
 		return returns.ErrPhotoSize

@@ -12,6 +12,7 @@ import (
 const (
 	buyerReturnsPath   = "/api/v1/checkout/{checkoutId}/returns"
 	buyerReturnPath    = buyerReturnsPath + "/{tenantId}/{returnId}"
+	buyerPhotoPath     = buyerReturnPath + "/photos"
 	buyerUploadPath    = buyerReturnsPath + "/uploads/{tenantId}"
 	returnDisputesPath = "/api/v1/operator/return-disputes"
 	returnDisputePath  = returnDisputesPath + "/{tenantId}/{returnId}"
@@ -26,6 +27,7 @@ func returnRoutes(deps Deps, operator routeGuard) []route {
 		{writeRequest, http.MethodPost, buyerReturnsPath, signedIn(h.submit)},
 		{readRequest, http.MethodGet, buyerReturnsPath, signedIn(h.list)},
 		{readRequest, http.MethodGet, buyerReturnPath, signedIn(h.get)},
+		{readRequest, http.MethodGet, buyerPhotoPath, signedIn(h.buyerPhotos)},
 		{writeRequest, http.MethodPost, buyerUploadPath, signedIn(h.upload)},
 		{readRequest, http.MethodGet, returnDisputesPath, operator(h.disputes)},
 		{readRequest, http.MethodGet, returnDisputePath, operator(h.dispute)},

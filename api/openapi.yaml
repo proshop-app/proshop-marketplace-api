@@ -3681,6 +3681,35 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /api/v1/checkout/{checkoutId}/returns/{tenantId}/{returnId}/photos:
+    get:
+      tags: [checkout]
+      summary: Получить временные ссылки на фото своей заявки
+      operationId: listPurchaseReturnPhotos
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      description: Заявка должна появиться в проекции покупателя. Ответ запрещено кэшировать.
+      parameters:
+        - { $ref: "#/components/parameters/CheckoutId" }
+        - { $ref: "#/components/parameters/ReturnTenant" }
+        - { $ref: "#/components/parameters/ReturnId" }
+      responses:
+        "200":
+          description: Временные ссылки магазина, пустой массив для заявки без фото
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: ["private, no-store"] }
+            Referrer-Policy:
+              schema: { type: string, enum: ["no-referrer"] }
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 5
+                items: { $ref: "#/components/schemas/ReturnPhotoLink" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/checkout/{checkoutId}/returns/uploads/{tenantId}:
     post:
       tags: [checkout]

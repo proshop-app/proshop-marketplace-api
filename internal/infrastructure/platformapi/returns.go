@@ -87,11 +87,24 @@ func (c *Client) ReturnDispute(
 	return card, err
 }
 
-// ReturnPhotoLinks получает временные ссылки у магазина.
+// ReturnPhotoLinks получает временные ссылки на фото спора для оператора.
 func (c *Client) ReturnPhotoLinks(
 	ctx context.Context, address returns.Address, operator string,
 ) ([]ports.ReturnPhotoLink, error) {
-	suffix := returnSuffix(address, "/photos", "operatorId", operator)
+	return c.returnPhotoLinks(ctx, address, "operatorId", operator)
+}
+
+// BuyerReturnPhotoLinks получает временные ссылки на фото владельца заявки.
+func (c *Client) BuyerReturnPhotoLinks(
+	ctx context.Context, address returns.Address, buyer ids.UUID,
+) ([]ports.ReturnPhotoLink, error) {
+	return c.returnPhotoLinks(ctx, address, "buyerId", string(buyer))
+}
+
+func (c *Client) returnPhotoLinks(
+	ctx context.Context, address returns.Address, viewerKey, viewerID string,
+) ([]ports.ReturnPhotoLink, error) {
+	suffix := returnSuffix(address, "/photos", viewerKey, viewerID)
 	return getReturn[[]ports.ReturnPhotoLink](ctx, c, address, suffix)
 }
 

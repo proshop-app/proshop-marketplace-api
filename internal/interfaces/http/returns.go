@@ -91,6 +91,22 @@ func (h returnHandlers) get(w http.ResponseWriter, r *http.Request) {
 	returnResponseJSON(w, r, http.StatusOK, record, err)
 }
 
+func (h returnHandlers) buyerPhotos(w http.ResponseWriter, r *http.Request) {
+	purchase, err := checkoutPathID(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	tenant, id, err := returnPathIDs(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	photos, err := h.service.BuyerPhotos(r.Context(), BuyerID(r.Context()), purchase, tenant, id)
+	returnResponseJSON(w, r, http.StatusOK, photos, err)
+}
+
 func returnSubmissionIDs(r *http.Request) (buyer, purchase, key ids.UUID, err error) {
 	purchase, err = checkoutPathID(r)
 	if err != nil {

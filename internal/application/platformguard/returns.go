@@ -54,6 +54,16 @@ func (c *Client) ReturnPhotoLinks(
 	return returnCall(ctx, c, address, "list_return_photo_links", load)
 }
 
+// BuyerReturnPhotoLinks проводит выдачу ссылок покупателю по квоте магазина.
+func (c *Client) BuyerReturnPhotoLinks(
+	ctx context.Context, address returns.Address, buyer ids.UUID,
+) ([]ports.ReturnPhotoLink, error) {
+	load := func(ctx context.Context) ([]ports.ReturnPhotoLink, error) {
+		return c.returns.BuyerReturnPhotoLinks(ctx, address, buyer)
+	}
+	return returnCall(ctx, c, address, "list_return_photo_links", load)
+}
+
 // ResolveReturn передаёт решение магазинам через общую защиту.
 func (c *Client) ResolveReturn(
 	ctx context.Context, address returns.Address, request ports.ResolveReturn,

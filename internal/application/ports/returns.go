@@ -81,5 +81,6 @@ type SellerReturns interface {
 	UploadReturnPhoto(context.Context, returns.Address, ids.UUID, ReturnUpload) (ReturnPhoto, error)
 	ReturnDispute(context.Context, returns.Address, string) (returns.Card, error)
 	ReturnPhotoLinks(context.Context, returns.Address, string) ([]ReturnPhotoLink, error)
+	BuyerReturnPhotoLinks(context.Context, returns.Address, ids.UUID) ([]ReturnPhotoLink, error)
 	ResolveReturn(context.Context, returns.Address, ResolveReturn) (returns.Card, error)
 }
