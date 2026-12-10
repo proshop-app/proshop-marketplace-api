@@ -87,8 +87,6 @@ type SellerOrder struct {
 	Number string
 	// Steps — путь заказа до текущего статуса; пусто — магазин его не прислал.
 	Steps []OrderStep
-	// ReturnRequest — заявка на возврат; nil — заявки нет.
-	ReturnRequest *ReturnRequest
 }
 
 // OrderStep — шаг заказа в ленте покупателя: статус и когда заказ в него пришёл.
@@ -103,7 +101,6 @@ type OrderStatus struct {
 	OrderID          string
 	Number           string
 	Steps            []OrderStep
-	ReturnRequest    *ReturnRequest
 	Status           GroupStatus
 	Reason           string
 	Tracking         *Tracking

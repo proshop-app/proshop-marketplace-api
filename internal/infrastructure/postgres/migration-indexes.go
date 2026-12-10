@@ -72,6 +72,7 @@ var retryableMigrationIndexes = map[int64][]string{
 	72: {"checkout_groups_stuck_idx"},
 	73: {"checkout_groups_deferred_idx"},
 	91: {"moderation_cases_updated_idx", "moderation_cases_opened_idx", "marketplace_tenant_deletions_updated_idx"},
+	97: {"marketplace_returns_dispute_changed_idx"},
 }
 
 var rollbackMigrationIndexes = map[int64][]string{

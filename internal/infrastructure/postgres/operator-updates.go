@@ -22,6 +22,8 @@ const (
 		COALESCE((extract(epoch FROM greatest(purge.updated_at, (SELECT updated_at FROM moderation_cases
 			ORDER BY updated_at DESC LIMIT 1))) * 1000000)::bigint, 0),
 		(SELECT count(id) FROM moderation_cases WHERE ` + moderationWaiting + `),
+		COALESCE((extract(epoch FROM (SELECT dispute_changed_at FROM marketplace_returns
+			WHERE dispute_changed_at IS NOT NULL ORDER BY dispute_changed_at DESC LIMIT 1)) * 1000000)::bigint, 0),
 		(extract(epoch FROM statement_timestamp()) * 1000000)::bigint
 	FROM purge`
 	countParticipantArrivals = `SELECT count(*) FROM participants WHERE created_at > $1 AND created_at <= $2`
@@ -38,7 +40,7 @@ func NewOperatorUpdates(pool *ClassPool) *OperatorUpdates {
 	return &OperatorUpdates{pool: pool.pool}
 }
 
-// ReadOperatorUpdates читает обе версии и счётчики в одном снимке PostgreSQL.
+// ReadOperatorUpdates читает версии и счётчики в одном снимке PostgreSQL.
 func (r *OperatorUpdates) ReadOperatorUpdates(ctx context.Context) (ports.OperatorUpdates, error) {
 	var result ports.OperatorUpdates
 	err := r.pool.QueryRow(ctx, selectOperatorUpdates).Scan(
@@ -46,6 +48,7 @@ func (r *OperatorUpdates) ReadOperatorUpdates(ctx context.Context) (ports.Operat
 		&result.Participants.Waiting,
 		&result.Moderation.Version,
 		&result.Moderation.Waiting,
+		&result.ReturnDisputes.Version,
 		&result.ObservedAt,
 	)
 	return result, err

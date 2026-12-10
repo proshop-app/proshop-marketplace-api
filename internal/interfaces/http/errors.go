@@ -29,6 +29,8 @@ var (
 var statusByCode = map[errs.Code]int{
 	errs.Forbidden:       http.StatusForbidden,
 	errs.Invalid:         http.StatusBadRequest,
+	errs.Unprocessable:   http.StatusUnprocessableEntity,
+	errs.PayloadTooLarge: http.StatusRequestEntityTooLarge,
 	errs.NotFound:        http.StatusNotFound,
 	errs.Conflict:        http.StatusConflict,
 	errs.Unauthorized:    http.StatusUnauthorized,
@@ -73,10 +75,7 @@ func writeErrorWithState(
 	code := errs.CodeOf(err)
 	status := statusByCode[code]
 
-	detail := errorDetail{Code: string(errs.Internal), Message: "внутренняя ошибка"}
-	if typed, ok := errs.As(err); ok && code != errs.Internal {
-		detail = errorDetail{Code: typed.Key(), Message: typed.Message()}
-	}
+	detail := publicError(err)
 
 	if status >= http.StatusInternalServerError {
 		loggerFrom(r.Context()).Error("http: запрос не выполнен", slog.Int("status", status), slog.Any("error", err))
@@ -103,4 +102,13 @@ func writeErrorWithState(
 		body.Weeks = capacity.Weeks
 	}
 	writeJSON(w, status, body)
+}
+
+func publicError(err error) errorDetail {
+	detail := errorDetail{Code: string(errs.Internal), Message: "внутренняя ошибка"}
+	if typed, ok := errs.As(err); ok && typed.Code() != errs.Internal {
+		detail = errorDetail{Code: typed.Key(), Message: typed.Message()}
+	}
+
+	return detail
 }

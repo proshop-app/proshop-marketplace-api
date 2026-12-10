@@ -2,7 +2,6 @@ package fake
 
 import (
 	"context"
-	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -26,30 +25,6 @@ func (p *Platform) CancelPaidOrder(
 		return nil
 	}
 	return p.actOnOrder(ctx, tenant, id, "cancel_paid_order", cancelOrder)
-}
-
-// RequestReturn моделирует единственную заявку по полученному заказу.
-func (p *Platform) RequestReturn(
-	ctx context.Context,
-	tenant ids.TenantID,
-	id string,
-	reason checkout.ReturnReason,
-) (checkout.SellerOrder, error) {
-	requestReturn := func(order *checkout.SellerOrder) error {
-		if order.Status != checkout.GroupDelivered {
-			return checkout.ErrReturnUnavailable
-		}
-		if order.ReturnRequest == nil {
-			order.ReturnRequest = &checkout.ReturnRequest{
-				Status:      checkout.ReturnRequested,
-				Reason:      reason,
-				RequestedAt: time.Date(2026, time.November, 28, 7, 14, 0, 0, time.UTC),
-			}
-			order.Revision++
-		}
-		return nil
-	}
-	return p.actOnOrder(ctx, tenant, id, "request_return", requestReturn)
 }
 
 // ActionCalls — сколько команд покупателя дошло до магазина.

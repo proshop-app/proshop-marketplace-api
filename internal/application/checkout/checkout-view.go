@@ -241,15 +241,3 @@ func (s *Service) CancelPaidOrderView(
 	state, err := s.CancelPaidOrder(ctx, buyerID, id, tenant)
 	return s.PrepareCheckoutView(ctx, buyerID, state, err)
 }
-
-// RequestReturnView запрашивает возврат заказа магазина и возвращает снимок покупки.
-func (s *Service) RequestReturnView(
-	ctx context.Context,
-	buyerID ids.UUID,
-	id ids.UUID,
-	tenant ids.TenantID,
-	reason checkout.ReturnReason,
-) (ViewResult, error) {
-	state, err := s.RequestReturn(ctx, buyerID, id, tenant, reason)
-	return s.PrepareCheckoutView(ctx, buyerID, state, err)
-}

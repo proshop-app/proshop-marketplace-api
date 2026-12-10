@@ -175,6 +175,8 @@ func (s *scope) Challenges() buyer.ChallengeRepository { return &Challenges{db: 
 
 func (s *scope) Carts() cart.Repository { return &Carts{db: s.db} }
 
+func (s *scope) Returns() ports.ReturnStore { return returnWrites{db: s.db} }
+
 func (s *scope) Checkouts() checkout.Repository { return &Checkouts{db: s.db} }
 
 func (s *scope) Taxonomy() taxonomy.Repository {

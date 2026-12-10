@@ -16,6 +16,7 @@ const (
 	orderProduct
 	orderTenant
 	orderOrder
+	orderReturn
 )
 
 // Вид входит в ключ: покупатель, товар и запись реестра не разделяют очередь случайно.
@@ -37,6 +38,8 @@ func messageKey(message kafkago.Message, prefix string) orderingKey {
 		key = signalKey(message)
 	case TopicOrderStatusChanged:
 		key = orderKey(message)
+	case TopicReturnChanged:
+		key = returnKey(message)
 	default:
 		if strings.HasPrefix(topic, "platform.tenant.") {
 			key = registryKey(message)

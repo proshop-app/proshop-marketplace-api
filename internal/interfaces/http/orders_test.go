@@ -2,6 +2,7 @@ package http_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -164,13 +165,24 @@ func TestBuyerOrdersAndReturnTrustShopEvent(t *testing.T) {
 		http.StatusUnauthorized {
 		t.Fatalf("история пунктов только после входа: %+v", anonymous)
 	}
-	groupURL := path + "/groups/" + string(state.Groups[0].TenantID)
-	if r := e.session(t, http.MethodPost, groupURL+"/return-request", `{"reason":"not_fit"}`, cookie); r.status !=
-		http.StatusConflict {
-		t.Fatalf("заявка только по полученному заказу: %+v", r)
-	}
 	if r := e.session(t, http.MethodPost, paidURL, "", cookie); r.status != http.StatusConflict {
 		t.Fatalf("оплаченная группа не требует доплаты: %+v", r)
+	}
+}
+
+func TestReturnsReadDoesNotLoadBuyerProfile(t *testing.T) {
+	e := newEnv(t)
+	cookie := e.login(t)
+	me := e.session(t, http.MethodGet, "/api/v1/me", "", cookie)
+	owner := ids.UUID(me.body["id"].(string))
+	purchase := ids.UUID("f0000000-0000-4000-8000-000000000004")
+	seedPurchase(t, e, owner, purchase)
+
+	e.store.FailCommit = errors.New("чтение профиля потребовало бы отдельную транзакцию")
+	page := e.session(t, http.MethodGet, "/api/v1/checkout/"+string(purchase)+"/returns", "", cookie)
+	items, ok := page.body["items"].([]any)
+	if page.status != http.StatusOK || !ok || len(items) != 0 {
+		t.Fatalf("пустой список заявок существующей покупки: %+v", page)
 	}
 }
 
@@ -184,7 +196,7 @@ func TestPurchaseEndpointsRequireOwner(t *testing.T) {
 	for _, request := range []struct{ method, suffix, body string }{
 		{http.MethodGet, "", ""},
 		{http.MethodPost, "/groups/t1/cancel-order", ""},
-		{http.MethodPost, "/groups/t1/return-request", `{"reason":"not_fit"}`},
+		{http.MethodGet, "/returns", ""},
 		{http.MethodGet, "/return?status=paid", ""},
 		{http.MethodPost, "/orders", `{"contact":{"phone":"79251234567","name":"Покупатель"}}`},
 		{http.MethodPost, "/pay", ""},

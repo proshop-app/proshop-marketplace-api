@@ -3613,41 +3613,225 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
-  /api/v1/checkout/{checkoutId}/groups/{tenantId}/return-request:
+  /api/v1/checkout/{checkoutId}/returns:
     post:
       tags: [checkout]
-      summary: Подать заявку на возврат заказа магазина
-      description: >-
-        Владелец покупки, одна заявка на полученный заказ. Решает магазин: согласие — статус returned,
-        отказ — returnRequest.status rejected с comment. Повтор открытой заявки безопасен;
-        иначе 409 checkout.return_unavailable.
-      operationId: requestCheckoutGroupReturn
+      summary: Подать заявки на возврат товаров покупки
+      operationId: submitPurchaseReturns
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      description: >-
+        Ответ содержит независимый результат по каждому магазину. Повтор требует исходного тела и ключа.
       parameters:
-        - { $ref: "#/components/parameters/MoneyUnit" }
-        - $ref: "#/components/parameters/CheckoutId"
-        - name: tenantId
-          in: path
-          required: true
-          schema: { type: string }
+        - { $ref: "#/components/parameters/CheckoutId" }
+        - { $ref: "#/components/parameters/ReturnKey" }
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [reason]
-              properties:
-                reason:
-                  type: string
-                  enum: [not_fit, defective, not_as_described, changed_mind]
+            schema: { $ref: "#/components/schemas/ReturnSubmission" }
       responses:
-        "200": { $ref: "#/components/responses/Checkout" }
+        "200":
+          description: Результат операции
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReturnSubmissionResult" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [checkout]
+      summary: Получить заявки по покупке
+      operationId: listPurchaseReturns
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/CheckoutId" }
+        - { $ref: "#/components/parameters/ReturnCursor" }
+        - { $ref: "#/components/parameters/ReturnLimit" }
+      responses:
+        "200":
+          description: Результат операции
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReturnPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/checkout/{checkoutId}/returns/{tenantId}/{returnId}:
+    get:
+      tags: [checkout]
+      summary: Получить карточку заявки покупателя
+      operationId: getPurchaseReturn
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/CheckoutId" }
+        - { $ref: "#/components/parameters/ReturnTenant" }
+        - { $ref: "#/components/parameters/ReturnId" }
+      responses:
+        "200":
+          description: Результат операции
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReturnRecord" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/checkout/{checkoutId}/returns/{tenantId}/{returnId}/photos:
+    get:
+      tags: [checkout]
+      summary: Получить временные ссылки на фото своей заявки
+      operationId: listPurchaseReturnPhotos
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      description: Заявка должна появиться в проекции покупателя. Ответ запрещено кэшировать.
+      parameters:
+        - { $ref: "#/components/parameters/CheckoutId" }
+        - { $ref: "#/components/parameters/ReturnTenant" }
+        - { $ref: "#/components/parameters/ReturnId" }
+      responses:
+        "200":
+          description: Временные ссылки магазина, пустой массив для заявки без фото
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: ["private, no-store"] }
+            Referrer-Policy:
+              schema: { type: string, enum: ["no-referrer"] }
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 5
+                items: { $ref: "#/components/schemas/ReturnPhotoLink" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/checkout/{checkoutId}/returns/uploads/{tenantId}:
+    post:
+      tags: [checkout]
+      summary: Загрузить фото для будущей заявки
+      operationId: uploadPurchaseReturnPhoto
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      description: >-
+        Тело запроса содержит байты одного фото, с Content-Length. Ключ совпадает с ключом будущей подачи.
+      parameters:
+        - { $ref: "#/components/parameters/CheckoutId" }
+        - { $ref: "#/components/parameters/ReturnTenant" }
+        - { $ref: "#/components/parameters/ReturnKey" }
+        - { $ref: "#/components/parameters/ReturnPhotoLength" }
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: Результат операции
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReturnPhoto" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/operator/return-disputes:
+    get:
+      tags: [operator]
+      summary: Получить очередь открытых споров о возврате
+      operationId: listReturnDisputes
+      security: [{ operatorSession: [] }, { operatorToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/ReturnCursor" }
+        - { $ref: "#/components/parameters/ReturnLimit" }
+      responses:
+        "200":
+          description: Результат операции
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReturnPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/operator/return-disputes/{tenantId}/{returnId}:
+    get:
+      tags: [operator]
+      summary: Получить карточку спора и журнал
+      operationId: getReturnDispute
+      security: [{ operatorSession: [] }, { operatorToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/ReturnTenant" }
+        - { $ref: "#/components/parameters/ReturnId" }
+      responses:
+        "200":
+          description: Результат операции
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReturnCase" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/operator/return-disputes/{tenantId}/{returnId}/photos:
+    get:
+      tags: [operator]
+      summary: Получить временные ссылки на фото спора
+      operationId: listReturnDisputePhotos
+      security: [{ operatorSession: [] }, { operatorToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/ReturnTenant" }
+        - { $ref: "#/components/parameters/ReturnId" }
+      responses:
+        "200":
+          description: Результат операции
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 5
+                items: { $ref: "#/components/schemas/ReturnPhotoLink" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/operator/return-disputes/{tenantId}/{returnId}/resolve:
+    post:
+      tags: [operator]
+      summary: Вынести решение по спору о возврате
+      operationId: resolveReturnDispute
+      security: [{ operatorSession: [] }, { operatorToken: [] }]
+      description: >-
+        Для браузерной сессии требуется штатная защита Origin и заголовок X-Requested-With.
+      parameters:
+        - { $ref: "#/components/parameters/ReturnTenant" }
+        - { $ref: "#/components/parameters/ReturnId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReturnResolutionInput" }
+      responses:
+        "200":
+          description: Результат операции
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReturnCase" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /api/v1/checkout/{checkoutId}/pay:
     post:
@@ -6375,6 +6559,34 @@ components:
         REFERENCE_READ_TOKEN — только чтение реестра (snapshot, resolve, entries);
         прав оператора площадки не даёт.
   parameters:
+    ReturnTenant:
+      name: tenantId
+      in: path
+      required: true
+      schema: { type: string }
+    ReturnId:
+      name: returnId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ReturnKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    ReturnPhotoLength:
+      name: Content-Length
+      in: header
+      required: true
+      schema: { type: integer, minimum: 12, maximum: 5242880 }
+    ReturnCursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+    ReturnLimit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
     MoneyUnit:
       name: X-Marketplace-Money-Unit
       in: header
@@ -6486,6 +6698,176 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Participant" }
   schemas:
+    ReturnItem:
+      type: object
+      required: [itemId, quantity]
+      properties:
+        itemId: { type: string, description: productId в заказе данного продавца }
+        quantity: { type: integer, minimum: 1 }
+    ReturnSnapshotItem:
+      allOf:
+        - { $ref: "#/components/schemas/ReturnItem" }
+        - type: object
+          properties:
+            name: { type: string, description: Название товара из заказа. Может отсутствовать в старом снимке. }
+            variantLabel: { type: string, description: Подпись варианта товара из заказа при наличии }
+    ReturnReason:
+      type: string
+      enum: [no_reason, not_suitable, defect, wrong_item, other]
+    ReturnPickupPoint:
+      type: object
+      required: [id, address]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 128 }
+        address: { type: string, minLength: 1, maxLength: 300 }
+    ReturnSubmission:
+      type: object
+      description: До 100 выбранных строк на всю покупку.
+      required: [groups, reason, pickupPoint]
+      properties:
+        groups:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [tenantId, items]
+            properties:
+              tenantId: { type: string }
+              items:
+                type: array
+                minItems: 1
+                maxItems: 100
+                items: { $ref: "#/components/schemas/ReturnItem" }
+              photoIds:
+                type: array
+                maxItems: 5
+                items: { type: string, format: uuid }
+        reason: { $ref: "#/components/schemas/ReturnReason" }
+        comment: { type: string, maxLength: 1000 }
+        pickupPoint: { $ref: "#/components/schemas/ReturnPickupPoint" }
+    ReturnSubmissionResult:
+      type: object
+      required: [groups]
+      properties:
+        groups:
+          type: array
+          items:
+            type: object
+            required: [tenantId, id]
+            properties:
+              tenantId: { type: string }
+              id: { type: string, format: uuid }
+              return: { $ref: "#/components/schemas/ReturnRecord" }
+              error:
+                type: object
+                required: [code, message]
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+            oneOf:
+              - required: [return]
+              - required: [error]
+    ReturnDecision:
+      type: object
+      required: [at, actor]
+      properties:
+        at: { type: string, format: date-time }
+        comment: { type: string }
+        actor:
+          type: object
+          required: [kind]
+          properties:
+            kind: { type: string, enum: [buyer, store, operator, system] }
+            id: { type: string }
+    ReturnResolutionInput:
+      type: object
+      required: [outcome, comment]
+      properties:
+        outcome: { type: string, enum: [approve, uphold_rejection] }
+        comment: { type: string, minLength: 1, maxLength: 1000 }
+    ReturnDispute:
+      type: object
+      required: [status, reason, openedAt]
+      properties:
+        status: { type: string, enum: [open, resolved] }
+        reason: { type: string, enum: [rejection, silence] }
+        openedAt: { type: string, format: date-time }
+        resolution:
+          allOf:
+            - { $ref: "#/components/schemas/ReturnDecision" }
+            - type: object
+              required: [outcome]
+              properties:
+                outcome: { type: string, enum: [approve, uphold_rejection] }
+    ReturnRecord:
+      type: object
+      required: [id, tenantId, purchaseId, checkoutId, groupId, orderId, items, reason, status,
+        revision, requestedAt, deadlineAt]
+      properties:
+        id: { type: string, format: uuid }
+        tenantId: { type: string }
+        purchaseId: { type: string, format: uuid }
+        checkoutId: { type: string, description: Ключ оформления заказа на сервере продавца }
+        groupId: { type: string }
+        orderId: { type: string }
+        orderNumber: { type: string, description: Видимый номер заказа продавца. Может отсутствовать в старом снимке. }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ReturnSnapshotItem" }
+        reason: { $ref: "#/components/schemas/ReturnReason" }
+        status: { type: string, enum: [submitted, approved, rejected] }
+        revision: { type: integer, format: int64, minimum: 1 }
+        requestedAt: { type: string, format: date-time }
+        deadlineAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
+        decision: { $ref: "#/components/schemas/ReturnDecision" }
+        dispute: { $ref: "#/components/schemas/ReturnDispute" }
+        comment: { type: string }
+        pickupPoint: { $ref: "#/components/schemas/ReturnPickupPoint" }
+        photoIds:
+          type: array
+          maxItems: 5
+          items: { type: string, format: uuid }
+    ReturnPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/ReturnRecord" }
+        nextCursor: { type: string }
+    ReturnCase:
+      allOf:
+        - { $ref: "#/components/schemas/ReturnRecord" }
+        - type: object
+          required: [journal]
+          properties:
+            journal:
+              type: array
+              items:
+                allOf:
+                  - { $ref: "#/components/schemas/ReturnDecision" }
+                  - type: object
+                    required: [action]
+                    properties:
+                      action:
+                        type: string
+                        enum: [submitted, approved, rejected, dispute_opened, dispute_resolved, completed]
+    ReturnPhoto:
+      type: object
+      required: [id, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        expiresAt: { type: string, format: date-time }
+    ReturnPhotoLink:
+      type: object
+      required: [photoId, url, expiresAt]
+      properties:
+        photoId: { type: string, format: uuid }
+        url: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
     CatalogItemConflict:
       type: object
       required:
@@ -8652,12 +9034,19 @@ components:
           $ref: '#/components/schemas/ModerationCase'
     OperatorUpdates:
       type: object
-      required: [participants, moderation, observedAt]
+      required: [participants, moderation, returnDisputes, observedAt]
       properties:
         participants:
           $ref: '#/components/schemas/OperatorUpdateSection'
         moderation:
           $ref: '#/components/schemas/OperatorUpdateSection'
+        returnDisputes:
+          type: object
+          required: [version]
+          properties:
+            version:
+              type: string
+              description: Версия очереди открытых споров, десятичная строка. Меняется при открытии или закрытии спора.
         observedAt:
           type: string
           description: Время чтения снимка, микросекунды Unix в десятичной записи.
@@ -10058,27 +10447,6 @@ components:
               at:
                 type: string
                 format: date-time
-        returnRequest:
-          type: [object, 'null']
-          description: Заявка покупателя на возврат; согласие магазина — статус returned.
-          required: [status, reason, requestedAt]
-          properties:
-            status:
-              type: string
-              enum: [requested, rejected]
-            reason:
-              type: string
-              enum: [not_fit, defective, not_as_described, changed_mind]
-            requestedAt:
-              type: string
-              format: date-time
-            resolvedAt:
-              type: string
-              format: date-time
-            comment:
-              type: string
-              maxLength: 500
-              description: Объяснение отказа магазина.
         expiresAt:
           type: string
           format: date-time
@@ -10963,27 +11331,6 @@ components:
               at:
                 type: string
                 format: date-time
-        returnRequest:
-          type: [object, 'null']
-          description: Заявка покупателя на возврат; согласие магазина — статус returned.
-          required: [status, reason, requestedAt]
-          properties:
-            status:
-              type: string
-              enum: [requested, rejected]
-            reason:
-              type: string
-              enum: [not_fit, defective, not_as_described, changed_mind]
-            requestedAt:
-              type: string
-              format: date-time
-            resolvedAt:
-              type: string
-              format: date-time
-            comment:
-              type: string
-              maxLength: 500
-              description: Объяснение отказа магазина.
         expiresAt:
           type: string
           format: date-time

@@ -23,16 +23,6 @@ func (c *Client) CancelPaidOrder(
 	return c.buyerAction(ctx, tenant, id, "/cancel", struct{}{})
 }
 
-// RequestReturn подаёт заявку покупателя на возврат.
-func (c *Client) RequestReturn(
-	ctx context.Context,
-	tenant ids.TenantID,
-	id string,
-	reason checkout.ReturnReason,
-) (checkout.SellerOrder, error) {
-	return c.buyerAction(ctx, tenant, id, "/return-request", map[string]string{"reason": string(reason)})
-}
-
 func (c *Client) buyerAction(
 	ctx context.Context,
 	tenant ids.TenantID,
@@ -57,13 +47,9 @@ func actionRefusal(method, path string, tenant ids.TenantID, reply *http.Respons
 		return ErrInvalidResponse
 	}
 	var body errorJSON
-	if reply.StatusCode == http.StatusConflict && json.Unmarshal(raw, &body) == nil {
-		switch body.Code {
-		case "ORDER_NOT_CANCELLABLE":
-			return checkout.ErrOrderNotCancellable
-		case "ORDER_RETURN_UNAVAILABLE":
-			return checkout.ErrReturnUnavailable
-		}
+	if reply.StatusCode == http.StatusConflict && json.Unmarshal(raw, &body) == nil &&
+		body.Code == "ORDER_NOT_CANCELLABLE" {
+		return checkout.ErrOrderNotCancellable
 	}
 	replay := *reply
 	replay.Body = io.NopCloser(bytes.NewReader(raw))

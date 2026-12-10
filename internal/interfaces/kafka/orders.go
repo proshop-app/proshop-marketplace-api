@@ -24,18 +24,17 @@ type Orders interface {
 }
 
 type orderStatusEvent struct {
-	PaymentHeldUntil   time.Time               `json:"paymentHeldUntil"`
-	Version            int                     `json:"version"`
-	TenantID           string                  `json:"tenantId"`
-	ExternalCheckoutID string                  `json:"externalCheckoutId"`
-	OrderID            string                  `json:"orderId"`
-	Status             checkout.GroupStatus    `json:"status"`
-	Revision           int64                   `json:"revision"`
-	Reason             string                  `json:"reason"`
-	Number             string                  `json:"number"`
-	Steps              []checkout.OrderStep    `json:"steps"`
-	ReturnRequest      *checkout.ReturnRequest `json:"returnRequest"`
-	Tracking           *orderTracking          `json:"tracking"`
+	PaymentHeldUntil   time.Time            `json:"paymentHeldUntil"`
+	Version            int                  `json:"version"`
+	TenantID           string               `json:"tenantId"`
+	ExternalCheckoutID string               `json:"externalCheckoutId"`
+	OrderID            string               `json:"orderId"`
+	Status             checkout.GroupStatus `json:"status"`
+	Revision           int64                `json:"revision"`
+	Reason             string               `json:"reason"`
+	Number             string               `json:"number"`
+	Steps              []checkout.OrderStep `json:"steps"`
+	Tracking           *orderTracking       `json:"tracking"`
 }
 
 type orderTracking struct {
@@ -84,7 +83,6 @@ func orderStatusChanged(ctx context.Context, orders Orders, envelope Envelope) e
 			Revision:         event.Revision,
 			Number:           event.Number,
 			Steps:            event.Steps,
-			ReturnRequest:    event.ReturnRequest,
 			Tracking:         event.Tracking.domain(),
 		},
 	})

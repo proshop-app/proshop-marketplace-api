@@ -14,6 +14,10 @@ type Code string
 const (
 	// Invalid — входные данные нарушают правило; повтор с теми же данными не поможет.
 	Invalid Code = "invalid"
+	// Unprocessable — корректный формат запроса со значениями вне допустимого набора.
+	Unprocessable Code = "unprocessable"
+	// PayloadTooLarge — тело превышает установленный предел.
+	PayloadTooLarge Code = "payload_too_large"
 	// NotFound — сущности нет.
 	NotFound Code = "not_found"
 	// Conflict — состояние изменилось или нарушает уникальность; можно перечитать и повторить.

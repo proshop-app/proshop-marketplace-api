@@ -23,6 +23,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
 	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
+	appreturns "github.com/proshop-app/proshop-marketplace/internal/application/returns"
 	"github.com/proshop-app/proshop-marketplace/internal/application/searchfeedback"
 	appsynonyms "github.com/proshop-app/proshop-marketplace/internal/application/synonyms"
 	apptaxonomy "github.com/proshop-app/proshop-marketplace/internal/application/taxonomy"
@@ -79,6 +80,7 @@ type services struct {
 	carts             *appcart.Service
 	directory         *appdelivery.Service
 	checkouts         *appcheckout.Service
+	returns           *appreturns.Service
 	searchFeedback    *searchfeedback.Feedback
 	searchBuyerKeys   *searchfeedback.BuyerKeys
 	dispatcher        *messaging.Dispatcher
