@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,6 +25,27 @@ const (
 type returnShopStub struct {
 	ports.SellerReturns
 	first chan struct{}
+}
+
+func TestReturnUploadReadsOwnerWithoutTransaction(t *testing.T) {
+	pool := testPool(t)
+	uow := postgres.NewUnitOfWork(pool)
+	purchase := seedCheckoutList(t, uow)[3].ID()
+	service := appreturns.NewService(nil, postgres.NewReturnQueries(postgres.Single(pool)), &returnShopStub{}, nil, nil)
+	body := "image-prefix"
+	file := ports.ReturnUpload{
+		Body:        strings.NewReader(body),
+		Size:        int64(len(body)),
+		ContentType: "image/webp",
+	}
+	ctx := context.Background()
+	photo, err := service.Upload(ctx, buyerA, purchase, returnKey1, "t1", file)
+	if err != nil || photo.ID == "" {
+		t.Fatalf("фото владельца: %+v %v", photo, err)
+	}
+	if _, err := service.Upload(ctx, buyerB, purchase, returnKey1, "t1", file); !errors.Is(err, returns.ErrNotFound) {
+		t.Fatalf("чужая покупка: %v", err)
+	}
 }
 
 func TestReturnsProjectionAndPagination(t *testing.T) {
@@ -123,6 +145,15 @@ func (shop *returnShopStub) CreateReturn(
 		},
 		Details: input.Details,
 	}, nil
+}
+
+func (*returnShopStub) UploadReturnPhoto(
+	_ context.Context, address returns.Address, buyer ids.UUID, _ ports.ReturnUpload,
+) (ports.ReturnPhoto, error) {
+	if address.GroupID != "t1" || address.TenantID != "t1" || address.ExternalCheckoutID == "" || buyer != buyerA {
+		return ports.ReturnPhoto{}, returns.ErrNotFound
+	}
+	return ports.ReturnPhoto{ID: address.ID}, nil
 }
 
 func applyReturnTest(

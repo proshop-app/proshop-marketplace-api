@@ -13,13 +13,8 @@ import (
 )
 
 const (
-	selectReturnGroups = `
-        SELECT g.tenant_id, g.external_checkout_id
-        FROM checkouts c
-        JOIN checkout_groups g ON g.checkout_id = c.id
-        WHERE c.id = $1 AND c.buyer_id = $2 AND g.tenant_id = ANY($3::text[])
-          AND coalesce(g.order_progress->>'OrderID', '') <> ''
-          AND g.order_progress->>'Abandoned' IS DISTINCT FROM 'true'
+	selectReturnGroups = selectOwnedReturnGroup + `
+        AND g.tenant_id = ANY($3::text[])
         ORDER BY g.tenant_id`
 
 	insertReturnSubmission = `

@@ -66,6 +66,22 @@ func (r returnStore) Apply(_ context.Context, purchase ids.UUID, snapshot return
 	return nil
 }
 
+// BuyerGroup читает одну группу с созданным заказом у владельца покупки.
+func (s *Store) BuyerGroup(
+	ctx context.Context, buyer, purchase ids.UUID, tenant ids.TenantID,
+) (returns.Address, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	groups, err := (returnStore{data: s.data}).Groups(ctx, buyer, purchase, []ids.TenantID{tenant})
+	if err != nil {
+		return returns.Address{}, err
+	}
+	if len(groups) != 1 {
+		return returns.Address{}, returns.ErrNotFound
+	}
+	return groups[0], nil
+}
+
 // BuyerReturns возвращает страницу заявок владельца из памяти.
 func (s *Store) BuyerReturns(
 	_ context.Context, buyer, purchase ids.UUID, cursor returns.Cursor, limit int,

@@ -30,8 +30,9 @@ type ReturnStore interface {
 	Apply(context.Context, ids.UUID, returns.Snapshot) error
 }
 
-// ReturnReader читает локальную проекцию возвратов.
+// ReturnReader читает группы покупки и локальную проекцию возвратов.
 type ReturnReader interface {
+	BuyerGroup(context.Context, ids.UUID, ids.UUID, ids.TenantID) (returns.Address, error)
 	BuyerReturns(context.Context, ids.UUID, ids.UUID, returns.Cursor, int) ([]returns.Record, error)
 	BuyerReturn(context.Context, ids.UUID, ids.UUID, ids.TenantID, ids.UUID) (returns.Record, error)
 	Disputes(context.Context, returns.Cursor, int) ([]returns.Record, error)

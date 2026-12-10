@@ -29,19 +29,11 @@ func (s *Service) Upload(
 func (s *Service) uploadAddress(
 	ctx context.Context, buyer, purchase, key ids.UUID, tenant ids.TenantID,
 ) (returns.Address, error) {
-	var address returns.Address
-	err := s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		groups, err := tx.Returns().Groups(ctx, buyer, purchase, []ids.TenantID{tenant})
-		if err != nil {
-			return err
-		}
-		if len(groups) != 1 {
-			return returns.ErrNotFound
-		}
-		address = returnAddress(purchase, key, groups[0])
-		return nil
-	})
-	return address, err
+	group, err := s.reader.BuyerGroup(ctx, buyer, purchase, tenant)
+	if err != nil {
+		return returns.Address{}, err
+	}
+	return returnAddress(purchase, key, group), nil
 }
 
 func validateUpload(file ports.ReturnUpload) error {

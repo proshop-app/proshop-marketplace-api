@@ -34,6 +34,15 @@ const (
 	firstDisputePage = disputePage + disputePageEnd
 	nextDisputePage  = disputePage + ` AND (r.deadline_at, r.id, r.tenant_id) > ($2, $3, $4)` + disputePageEnd
 
+	selectOwnedReturnGroup = `
+        SELECT g.tenant_id, g.external_checkout_id
+        FROM checkouts c
+        JOIN checkout_groups g ON g.checkout_id = c.id
+        WHERE c.id = $1 AND c.buyer_id = $2
+          AND coalesce(g.order_progress->>'OrderID', '') <> ''
+          AND g.order_progress->>'Abandoned' IS DISTINCT FROM 'true'`
+	selectBuyerReturnGroup = selectOwnedReturnGroup + ` AND g.tenant_id = $3`
+
 	selectBuyerReturn = `
         SELECT ` + returnFields + `
         FROM marketplace_returns r
@@ -57,6 +66,22 @@ type returnScanner interface {
 // NewReturnQueries хранит пул, выделенный для чтения.
 func NewReturnQueries(pool *ClassPool) *ReturnQueries {
 	return &ReturnQueries{pool: pool}
+}
+
+// BuyerGroup читает одну группу с созданным заказом у владельца покупки.
+func (r *ReturnQueries) BuyerGroup(
+	ctx context.Context, buyer, purchase ids.UUID, tenant ids.TenantID,
+) (returns.Address, error) {
+	var address returns.Address
+	row := r.pool.pool.QueryRow(ctx, selectBuyerReturnGroup, purchase, buyer, tenant)
+	if err := row.Scan(&address.TenantID, &address.ExternalCheckoutID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return returns.Address{}, returns.ErrNotFound
+		}
+		return returns.Address{}, err
+	}
+	address.GroupID = string(address.TenantID)
+	return address, nil
 }
 
 // BuyerReturns читает страницу заявок только у владельца покупки.
