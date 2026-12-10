@@ -39,7 +39,8 @@ func (s *Service) Resolve(
 	ctx context.Context, tenant ids.TenantID, id ids.UUID, decision ports.ResolveReturn,
 ) (returns.Card, error) {
 	decision.Comment = strings.TrimSpace(decision.Comment)
-	if !within(decision.Comment, 1000) || (decision.Outcome != "approve" && decision.Outcome != "uphold_rejection") {
+	if !within(decision.Comment, returns.MaxCommentUnits) ||
+		(decision.Outcome != "approve" && decision.Outcome != "uphold_rejection") {
 		return returns.Card{}, returns.ErrInput
 	}
 	projected, err := s.reader.Dispute(ctx, tenant, id)

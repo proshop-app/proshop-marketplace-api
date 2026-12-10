@@ -57,7 +57,7 @@ func pageInput(after, size string) (returns.Cursor, int, error) {
 
 func decodeCursor(cursor string) (returns.Cursor, error) {
 	var value returns.Cursor
-	if len(cursor) > 512 {
+	if len(cursor) > returns.MaxCursorBytes {
 		return value, returns.ErrPage
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)

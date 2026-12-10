@@ -7,11 +7,26 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-// Пределы страниц и фотографий по договору возвратов.
+// Пределы страниц, вложений и полей по договору возвратов.
 const (
 	DefaultLimit  = 20
 	MaxLimit      = 50
 	MaxPhotoBytes = 5 << 20
+
+	// MaxCommentUnits совпадает с пределом магазина для заявки и решения оператора в единицах UTF-16.
+	MaxCommentUnits = 1000
+	// MaxPickupIDUnits ограничивает идентификатор пункта до размера, принимаемого магазином.
+	MaxPickupIDUnits = 128
+	// MaxPickupAddressUnits ограничивает адрес пункта до размера, принимаемого магазином.
+	MaxPickupAddressUnits = 300
+	// MaxGroupItems ограничивает размер команды продавцу и снимка заявки по договору магазина.
+	MaxGroupItems = 100
+	// MaxGroupPhotos ограничивает число приватных вложений, которые магазин закрепляет за одной заявкой.
+	MaxGroupPhotos = 5
+	// MaxCursorBytes вмещает дату и оба идентификатора с запасом и ограничивает вход перед декодированием.
+	MaxCursorBytes = 512
+	// MinPhotoBytes оставляет место для самой длинной из проверяемых магазином сигнатур (RIFF/WebP).
+	MinPhotoBytes = 12
 )
 
 // Address связывает заявку с исходной командой создания заказа магазина.
@@ -137,7 +152,7 @@ func ValidReason(reason string) bool {
 }
 
 func validItems(items []Item) bool {
-	if len(items) == 0 || len(items) > 100 {
+	if len(items) == 0 || len(items) > MaxGroupItems {
 		return false
 	}
 	seen := make(map[ids.ProductID]struct{}, len(items))

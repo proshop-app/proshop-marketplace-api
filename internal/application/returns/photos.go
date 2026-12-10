@@ -40,7 +40,7 @@ func validateUpload(file ports.ReturnUpload) error {
 	if file.Size > returns.MaxPhotoBytes {
 		return returns.ErrPhotoSize
 	}
-	if file.Size < 12 || file.Body == nil {
+	if file.Size < returns.MinPhotoBytes || file.Body == nil {
 		return returns.ErrPhoto
 	}
 	switch file.ContentType {

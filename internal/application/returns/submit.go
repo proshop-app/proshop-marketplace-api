@@ -215,8 +215,9 @@ func (input *Submission) normalize() error {
 	input.PickupPoint.ID = strings.TrimSpace(input.PickupPoint.ID)
 	input.PickupPoint.Address = strings.TrimSpace(input.PickupPoint.Address)
 	if !returns.ValidReason(input.Reason) || len(input.Groups) == 0 || len(input.Groups) > cart.MaxLines ||
-		len(utf16.Encode([]rune(input.Comment))) > 1000 ||
-		!within(input.PickupPoint.ID, 128) || !within(input.PickupPoint.Address, 300) {
+		len(utf16.Encode([]rune(input.Comment))) > returns.MaxCommentUnits ||
+		!within(input.PickupPoint.ID, returns.MaxPickupIDUnits) ||
+		!within(input.PickupPoint.Address, returns.MaxPickupAddressUnits) {
 		return returns.ErrInput
 	}
 	input.Groups = slices.Clone(input.Groups)
@@ -240,7 +241,7 @@ func (input *Submission) normalize() error {
 }
 
 func (selection *Selection) normalize() error {
-	if len(selection.Items) == 0 || len(selection.Items) > 100 {
+	if len(selection.Items) == 0 || len(selection.Items) > returns.MaxGroupItems {
 		return returns.ErrItems
 	}
 	selection.Items = slices.Clone(selection.Items)
@@ -252,7 +253,7 @@ func (selection *Selection) normalize() error {
 			return returns.ErrItems
 		}
 	}
-	if len(selection.PhotoIDs) > 5 {
+	if len(selection.PhotoIDs) > returns.MaxGroupPhotos {
 		return returns.ErrPhoto
 	}
 	selection.PhotoIDs = slices.Clone(selection.PhotoIDs)
