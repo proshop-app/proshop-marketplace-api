@@ -3,6 +3,8 @@
 package ids
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"regexp"
 	"strings"
 
@@ -94,4 +96,13 @@ func ParseUUID(value string) (UUID, error) {
 	}
 
 	return UUID(value), nil
+}
+
+// UUIDFromSHA256 строит детерминированный UUID версии 8 по строке с префиксом назначения.
+func UUIDFromSHA256(value string) UUID {
+	digest := sha256.Sum256([]byte(value))
+	digest[6] = digest[6]&0x0f | 0x80 // Версия 8 для пользовательского алгоритма.
+	digest[8] = digest[8]&0x3f | 0x80 // Вариант RFC 9562.
+	encoded := hex.EncodeToString(digest[:16])
+	return UUID(encoded[:8] + "-" + encoded[8:12] + "-" + encoded[12:16] + "-" + encoded[16:20] + "-" + encoded[20:])
 }

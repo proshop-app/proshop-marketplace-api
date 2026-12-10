@@ -67,3 +67,18 @@ func TestParseUUID(t *testing.T) {
 		}
 	}
 }
+
+func TestUUIDFromSHA256(t *testing.T) {
+	const seed = "marketplace-return:00000000-0000-4000-8000-000000000002:10000000-0000-4000-8000-000000000001:"
+	const want ids.UUID = "4d023229-dabe-8996-b104-00c19ba43f85"
+	got := ids.UUIDFromSHA256(seed + "t1")
+	if _, err := ids.ParseUUID(string(got)); err != nil {
+		t.Fatal(err)
+	}
+	if got != want || ids.UUIDFromSHA256(seed+"t1") != got {
+		t.Fatalf("UUID %q, ожидался стабильный %q", got, want)
+	}
+	if ids.UUIDFromSHA256(seed+"t2") == got {
+		t.Fatal("UUID должен зависеть от магазина")
+	}
+}

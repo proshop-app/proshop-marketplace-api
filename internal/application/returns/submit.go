@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -195,18 +194,8 @@ func shopError(ctx context.Context, address returns.Address, err error) error {
 
 func returnAddress(purchase, key ids.UUID, address returns.Address) returns.Address {
 	// UUID зависит от ключа, покупки и магазина. Загрузка и все повторы используют тот же ID.
-	digest := sha256.Sum256([]byte("marketplace-return:" + string(purchase) + ":" + string(key) + ":" +
-		string(address.TenantID)))
-	digest[6] = digest[6]&0x0f | 0x80
-	digest[8] = digest[8]&0x3f | 0x80
-	address.ID = ids.UUID(fmt.Sprintf(
-		"%x-%x-%x-%x-%x",
-		digest[:4],
-		digest[4:6],
-		digest[6:8],
-		digest[8:10],
-		digest[10:16],
-	))
+	seed := "marketplace-return:" + string(purchase) + ":" + string(key) + ":" + string(address.TenantID)
+	address.ID = ids.UUIDFromSHA256(seed)
 	return address
 }
 
