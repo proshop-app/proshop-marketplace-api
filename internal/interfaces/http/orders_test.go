@@ -2,6 +2,7 @@ package http_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -166,6 +167,22 @@ func TestBuyerOrdersAndReturnTrustShopEvent(t *testing.T) {
 	}
 	if r := e.session(t, http.MethodPost, paidURL, "", cookie); r.status != http.StatusConflict {
 		t.Fatalf("оплаченная группа не требует доплаты: %+v", r)
+	}
+}
+
+func TestReturnsReadDoesNotLoadBuyerProfile(t *testing.T) {
+	e := newEnv(t)
+	cookie := e.login(t)
+	me := e.session(t, http.MethodGet, "/api/v1/me", "", cookie)
+	owner := ids.UUID(me.body["id"].(string))
+	purchase := ids.UUID("f0000000-0000-4000-8000-000000000004")
+	seedPurchase(t, e, owner, purchase)
+
+	e.store.FailCommit = errors.New("чтение профиля потребовало бы отдельную транзакцию")
+	page := e.session(t, http.MethodGet, "/api/v1/checkout/"+string(purchase)+"/returns", "", cookie)
+	items, ok := page.body["items"].([]any)
+	if page.status != http.StatusOK || !ok || len(items) != 0 {
+		t.Fatalf("пустой список заявок существующей покупки: %+v", page)
 	}
 }
 

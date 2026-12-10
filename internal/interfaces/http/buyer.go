@@ -236,19 +236,27 @@ func (h *authHandlers) smsruWebhook(w http.ResponseWriter, r *http.Request) {
 // __Host-mp_session или заголовок Authorization: Bearer (серверный рендер
 // витрины пересылает сессию заголовком).
 func buyerOnly(auth *appbuyer.Auth, next http.HandlerFunc) http.HandlerFunc {
+	current := func(ctx context.Context, token string) (ids.UUID, error) {
+		session, err := auth.Authenticate(ctx, token)
+		return session.BuyerID, err
+	}
+	return buyerGuard(current, next)
+}
+
+func buyerGuard(
+	current func(context.Context, string) (ids.UUID, error), next http.HandlerFunc,
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !allowBuyerMutation(w, r) {
 			return
 		}
 
-		session, err := auth.Authenticate(r.Context(), sessionToken(r))
+		id, err := current(r.Context(), sessionToken(r))
 		if err != nil {
 			writeError(w, r, err)
-
 			return
 		}
-
-		next(w, withBuyer(r, session.BuyerID))
+		next(w, withBuyer(r, id))
 	}
 }
 

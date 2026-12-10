@@ -128,7 +128,7 @@ func routes(deps Deps) []route {
 	result = append(result, operatorItemRoutes(deps, operator)...)
 	result = append(result, cartRoutes(deps, signedIn)...)
 	result = append(result, checkoutRoutes(deps, checkouts, signedIn, operator)...)
-	result = append(result, returnRoutes(deps, signedIn, operator)...)
+	result = append(result, returnRoutes(deps, operator)...)
 	result = append(result, paymentRoutes(checkouts, signedIn)...)
 	result = append(result, referenceRoutes(deps, operator, reader, machine)...)
 	return result
