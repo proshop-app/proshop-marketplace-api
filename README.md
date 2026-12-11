@@ -744,6 +744,11 @@ uno-reference-data. Пакет содержит данные репозитор�
 | `revenueKopecks` | `revenueRubles` |
 | `revenueByDay[].kopecks` | `revenueByDay[].rubles` |
 
+Возвраты денег используют отдельные поля в целых копейках: `amountMinor`, `goodsMinor`,
+`outboundMinor`, а в сводке `pendingKnownMinor`, `succeededMinor`, `failedKnownMinor`.
+Детали оператора также включают `assignedMinor`, `reservedMinor` и `paidLineMinor`.
+Ноль означает известную нулевую сумму. Отсутствующее значение означает, что сумма пока неизвестна.
+
 Общие имена `price`, `basePrice`, `amount`, `total`, `cost`, `discount` сохранены.
 Поля внутренних размещений и доступности, включая `weeklyPriceKopecks`/`totalKopecks`,
 не переименовываются и сохраняют копейки; OpenAPI отделяет их `Internal*` схемами там,

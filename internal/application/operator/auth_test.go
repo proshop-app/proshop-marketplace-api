@@ -42,6 +42,7 @@ func TestFailedCleanupIsObservable(t *testing.T) {
 			}
 			auth := appoperator.NewAuth(
 				tokens,
+				nil,
 				fake.NewLimiter(),
 				fake.Passwords{},
 				&fake.IDs{},
@@ -82,7 +83,7 @@ func TestSessionRotationExpiryRevocationAndRole(t *testing.T) {
 		PasswordHash: "fake:secret",
 		SessionTTL:   time.Hour,
 	}
-	auth := appoperator.NewAuth(tokens, fake.NewLimiter(), fake.Passwords{}, &fake.IDs{}, clock, cfg)
+	auth := appoperator.NewAuth(tokens, nil, fake.NewLimiter(), fake.Passwords{}, &fake.IDs{}, clock, cfg)
 	if _, _, err := auth.Login(ctx, cfg.Principal.Email, "bad", "ip", ""); !errors.Is(err, operator.ErrUnauthorized) {
 		t.Fatal(err)
 	}
@@ -109,7 +110,7 @@ func TestSessionRotationExpiryRevocationAndRole(t *testing.T) {
 		t.Fatal("silent profile", err)
 	}
 	cfg.PasswordHash = "fake:new-secret"
-	changed := appoperator.NewAuth(tokens, fake.NewLimiter(), fake.Passwords{}, &fake.IDs{}, clock, cfg)
+	changed := appoperator.NewAuth(tokens, nil, fake.NewLimiter(), fake.Passwords{}, &fake.IDs{}, clock, cfg)
 	if _, err := changed.Current(ctx, renewed.Token); !errors.Is(err, operator.ErrUnauthorized) {
 		t.Fatal("смена пароля отзывает старый local subject", err)
 	}
@@ -123,7 +124,7 @@ func TestSessionRotationExpiryRevocationAndRole(t *testing.T) {
 		t.Fatal("JWT после выхода действует до exp", err)
 	}
 	cfg.Principal.Role = "viewer"
-	wrongRole := appoperator.NewAuth(tokens, fake.NewLimiter(), fake.Passwords{}, &fake.IDs{}, clock, cfg)
+	wrongRole := appoperator.NewAuth(tokens, nil, fake.NewLimiter(), fake.Passwords{}, &fake.IDs{}, clock, cfg)
 	_, _, err = wrongRole.Login(ctx, cfg.Principal.Email, "new-secret", "ip", "")
 	if !errors.Is(err, operator.ErrForbidden) {
 		t.Fatal("роль", err)
@@ -133,6 +134,7 @@ func TestSessionRotationExpiryRevocationAndRole(t *testing.T) {
 func TestLoginLimits(t *testing.T) {
 	auth := appoperator.NewAuth(
 		fake.NewIdentityTokens(fake.NewClock(time.Now())),
+		nil,
 		fake.NewLimiter(),
 		fake.Passwords{},
 		&fake.IDs{},

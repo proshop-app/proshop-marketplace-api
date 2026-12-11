@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
@@ -102,7 +103,7 @@ func (s *Service) ConfirmPayment(ctx context.Context, buyerID, id ids.UUID) erro
 		ctx,
 		buyerID,
 		id,
-		nil,
+		captureRefundShares(attempt.orders),
 		func(current *checkout.Checkout, now time.Time) error {
 			for _, group := range current.Groups() {
 				attempt.previous[group.TenantID] = group.PaymentPending
@@ -158,7 +159,9 @@ func (s *Service) finishPayment(
 		finishCtx,
 		buyerID,
 		id,
-		nil,
+		func(ctx context.Context, tx ports.Tx, current *checkout.Checkout) error {
+			return tx.MoneyRefunds().Confirm(ctx, current.ID(), attempt.result.Paid, s.clock.Now().UTC())
+		},
 		func(current *checkout.Checkout, now time.Time) error {
 			return current.FinishPayment(attempt.token, attempt.result, now)
 		},

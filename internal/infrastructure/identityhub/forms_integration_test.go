@@ -102,6 +102,7 @@ func TestBrowserForms(t *testing.T) {
 	)
 	operators := appoperator.NewAuth(
 		operatorTokens,
+		nil,
 		fake.NewLimiter(),
 		fake.Passwords{},
 		random.IDs{},

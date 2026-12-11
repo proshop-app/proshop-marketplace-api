@@ -14,7 +14,7 @@ type guardedPlatform interface {
 	ports.PlatformServerGate
 }
 
-func (s *server) buildPlatform(now ports.Clock) (ports.CitySuggestions, guardedPlatform) {
+func (s *server) buildPlatform(now ports.Clock) (*platformapi.Client, guardedPlatform) {
 	cfg := s.cfg
 	upstream := platformapi.New(platformapi.Config{
 		BaseURL: cfg.Platform.URL,

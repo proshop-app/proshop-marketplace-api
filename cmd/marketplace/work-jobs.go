@@ -31,6 +31,9 @@ func (s *server) workJobs() []jobs.Loop {
 	background := postgres.NewTaskQueue(s.store.pools.Class(ports.DatabaseBackground))
 	orders := postgres.NewTaskQueue(s.store.pools.Class(ports.DatabaseOrders))
 	creation := jobs.NewCreationRunner(s.app.creation, s.logger, outbox.RecordOutcome, now)
+	refunds := jobs.NewCreationRunner(s.app.refundWorker, s.logger, outbox.RecordOutcome, now)
+	refundKinds := s.app.refundWorker.WorkKinds()
+	refundWatch := s.wake.Watch(func(kind string) bool { return slices.Contains(refundKinds, kind) })
 	creationKinds := s.app.creation.WorkKinds()
 	creationWatch := s.wake.Watch(func(kind string) bool { return slices.Contains(creationKinds, kind) })
 	excluded := s.app.dispatcher.WorkRequest().ExcludeKinds
@@ -61,6 +64,9 @@ func (s *server) workJobs() []jobs.Loop {
 		).WithSchedule(s.shortSchedules, indexWatch).Run},
 		{Name: "checkout-creation", Run: func(ctx context.Context) error {
 			return creation.Run(ctx, orders, creationWatch)
+		}},
+		{Name: "money-refunds", Run: func(ctx context.Context) error {
+			return refunds.Run(ctx, background, refundWatch)
 		}},
 		{Name: "outbox", Run: func(ctx context.Context) error {
 			return outbox.RunIndependent(ctx, indexLane, background, outboxWatch)

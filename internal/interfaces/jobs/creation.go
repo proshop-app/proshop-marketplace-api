@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"time"
 
-	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 )
@@ -15,9 +14,18 @@ import (
 // успевает уйти в магазин с соседней, а не истекает в ожидании общей сверки в 30 с.
 const creationRecovery = 5 * time.Second
 
+// OutboxExecutor выделяет независимые полосы и сообщает об освобождении слотов.
+type OutboxExecutor interface {
+	Refill(context.Context, string) (int, bool, error)
+	WorkKinds() []string
+	WorkRequest(string) (ports.ClaimRequest, time.Time)
+	Results() <-chan ports.TaskResult
+	Wait()
+}
+
 // CreationRunner пополняет пул после каждого результата, независимо от других задач outbox.
 type CreationRunner struct {
-	executor *appcheckout.Executor
+	executor OutboxExecutor
 	logger   *slog.Logger
 	clock    ports.Clock
 	record   func(messaging.Outcome)
@@ -33,7 +41,7 @@ type creationCycle struct {
 
 // NewCreationRunner подключает пул к жизненному циклу процесса.
 func NewCreationRunner(
-	executor *appcheckout.Executor,
+	executor OutboxExecutor,
 	logger *slog.Logger,
 	record func(messaging.Outcome),
 	clock ports.Clock,
@@ -94,7 +102,7 @@ func (c *creationCycle) onSignal(ctx context.Context, hints ports.WorkHints) {
 	}
 }
 
-func (c *creationCycle) onResult(result appcheckout.TaskResult) {
+func (c *creationCycle) onResult(result ports.TaskResult) {
 	c.runner.record(messaging.Outcome{
 		Task:          result.Task,
 		Err:           result.Err,

@@ -26,6 +26,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	appoperator "github.com/proshop-app/proshop-marketplace/internal/application/operator"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	appreturns "github.com/proshop-app/proshop-marketplace/internal/application/returns"
 	apptaxonomy "github.com/proshop-app/proshop-marketplace/internal/application/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
@@ -115,6 +116,18 @@ func newCatalogEnv() *env {
 	return e
 }
 
+func testOperatorAuth(clock ports.Clock, ids ports.IDs, sessions ports.OperatorSessionReader) *appoperator.Auth {
+	return appoperator.NewAuth(
+		fake.NewIdentityTokens(clock, time.Hour),
+		sessions,
+		fake.NewLimiter(),
+		fake.Passwords{},
+		ids,
+		clock,
+		testOperator,
+	)
+}
+
 func newEnv(t *testing.T, options ...func(*transport.Deps)) *env {
 	t.Helper()
 	e := newCatalogEnv()
@@ -164,15 +177,8 @@ func newEnv(t *testing.T, options ...func(*transport.Deps)) *env {
 		Returns:        appreturns.NewService(e.store, e.store, nil, nil, e.clock),
 		OperatorToken:  token,
 		OperatorOrigin: "https://admin.example",
-		OperatorAuth: appoperator.NewAuth(
-			fake.NewIdentityTokens(e.clock, time.Hour),
-			fake.NewLimiter(),
-			fake.Passwords{},
-			identities,
-			e.clock,
-			testOperator,
-		),
-		Events: messaging.NewEvents(e.store, e.clock, &fake.Replay{}),
+		OperatorAuth:   testOperatorAuth(e.clock, identities, nil),
+		Events:         messaging.NewEvents(e.store, e.clock, &fake.Replay{}),
 		Checks: []transport.Check{
 			{
 				Name:  "postgres",

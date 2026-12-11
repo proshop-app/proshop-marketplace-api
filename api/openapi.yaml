@@ -6,7 +6,8 @@ info:
     API федеративного маркетплейса для витрины (Nuxt 4) и панели оператора
     (Vue 3). Публичные денежные поля и priceMin/priceMax — JSON-числа рублей с максимум двумя
     знаками после точки, от 0 до 9999999999999.99. Внутренние /api/v1/internal и межсервисные
-    контракты сохраняют целые копейки. Публичный ответ /api/v1 содержит заголовок
+    контракты сохраняют целые копейки. Новые поля денежных возвратов с суффиксом Minor передают целые копейки.
+    Публичный ответ /api/v1 содержит заголовок
     X-Marketplace-Money-Unit: RUB; денежные маршруты требуют его также в запросе,
     иначе 409 api.money_unit_required до выполнения операции. Время — RFC 3339 в UTC. Ошибка —
     `{"error": {"code": "<ключ>", "message": "<текст>"}}`; код ответа
@@ -3869,6 +3870,98 @@ paths:
         "422": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /api/v1/operator/money-refunds:
+    get:
+      tags: [operator]
+      operationId: listMoneyRefunds
+      summary: Получить страницу денежных возвратов
+      description: По умолчанию выдаёт окончательные отказы, сверку и просроченное ожидание.
+      security: [{ operatorSession: [] }, { operatorToken: [] }]
+      parameters:
+        - name: state
+          in: query
+          schema: { type: string, enum: [all, pending, succeeded, failed, not_required] }
+        - name: tenantId
+          in: query
+          schema: { type: string }
+        - name: after
+          in: query
+          schema: { type: string, maxLength: 120 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 25 }
+      responses:
+        "200":
+          description: Страница возвратов
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MoneyRefundPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/operator/money-refunds/{id}:
+    get:
+      tags: [operator]
+      operationId: getMoneyRefund
+      summary: Получить карточку денежного возврата и страницу попыток
+      security: [{ operatorSession: [] }, { operatorToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/MoneyRefundId" }
+        - name: attemptsBefore
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: attemptsLimit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 20 }
+      responses:
+        "200":
+          description: Карточка возврата
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MoneyRefundOperatorDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/operator/money-refunds/{id}/retry:
+    post:
+      tags: [operator]
+      operationId: retryMoneyRefund
+      summary: Поставить в очередь повтор после окончательного отказа
+      description: Требует живой именной сессии, Origin и X-Requested-With со значением KvazarOperator.
+      security: [{ operatorSession: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/MoneyRefundId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [commandId, expectedVersion]
+              properties:
+                commandId: { type: string, format: uuid }
+                expectedVersion: { type: integer, format: int64, minimum: 1 }
+      responses:
+        "202":
+          description: Сохранённая команда
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [commandId, refundId, expectedVersion, version, acceptedAt]
+                properties:
+                  commandId: { type: string, format: uuid }
+                  refundId: { type: string, format: uuid }
+                  expectedVersion: { type: integer, format: int64 }
+                  version: { type: integer, format: int64 }
+                  acceptedAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/operator/return-disputes:
     get:
       tags: [operator]
@@ -6683,6 +6776,11 @@ components:
         REFERENCE_READ_TOKEN — только чтение реестра (snapshot, resolve, entries);
         прав оператора площадки не даёт.
   parameters:
+    MoneyRefundId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     ReturnTenant:
       name: tenantId
       in: path
@@ -7010,6 +7108,204 @@ components:
           minItems: 1
           maxItems: 100
           items: { $ref: "#/components/schemas/ReturnReceiptItem" }
+    RefundMinor:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Целые копейки RUB.
+    MoneyRefund:
+      type: object
+      required: [id, state, currency, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string, enum: [pending, succeeded, failed, not_required] }
+        currency: { type: string, const: RUB }
+        mode: { type: string, const: test }
+        updatedAt: { type: string, format: date-time }
+        amountMinor: { $ref: "#/components/schemas/RefundMinor" }
+        succeededAt: { type: string, format: date-time }
+        reasonCode: { type: string, enum: [PAYMENT_UNAVAILABLE, REVIEW_REQUIRED, PROVIDER_DECLINED] }
+    MoneyRefundDetail:
+      allOf:
+        - { $ref: "#/components/schemas/MoneyRefund" }
+        - type: object
+          properties:
+            goodsMinor: { $ref: "#/components/schemas/RefundMinor" }
+            outboundMinor: { $ref: "#/components/schemas/RefundMinor" }
+    MoneyRefundSummary:
+      type: object
+      required: [currency, pendingCount, pendingKnownMinor, pendingUnknownCount, succeededMinor,
+                 failedCount, failedKnownMinor, failedUnknownCount, notRequiredCount, updatedAt]
+      properties:
+        currency: { type: string, const: RUB }
+        mode: { type: string, const: test }
+        pendingCount: { type: integer, minimum: 0 }
+        pendingKnownMinor: { $ref: "#/components/schemas/RefundMinor" }
+        pendingUnknownCount: { type: integer, minimum: 0 }
+        succeededMinor: { $ref: "#/components/schemas/RefundMinor" }
+        failedCount: { type: integer, minimum: 0 }
+        failedKnownMinor: { $ref: "#/components/schemas/RefundMinor" }
+        failedUnknownCount: { type: integer, minimum: 0 }
+        notRequiredCount: { type: integer, minimum: 0 }
+        updatedAt: { type: string, format: date-time }
+    MoneyRefundStage:
+      type: string
+      enum: [checking_payment, queued, sending, provider_processing, reconciling]
+    MoneyRefundDelivery:
+      type: string
+      enum: [pending, applied, review]
+    MoneyRefundReceiptStatus:
+      type: string
+      enum: [pending, succeeded, failed]
+    MoneyRefundPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/MoneyRefundDetail" }
+              - type: object
+                required: [purchaseId, tenantId, orderId, kind, basisId, version, projectionDeliveryState]
+                properties:
+                  purchaseId: { type: string, format: uuid }
+                  tenantId: { type: string }
+                  orderId: { type: string }
+                  kind: { type: string, enum: [receipt, unclaimed] }
+                  basisId: { type: string }
+                  version: { type: integer, format: int64 }
+                  stage: { $ref: "#/components/schemas/MoneyRefundStage" }
+                  failureCode: { type: string }
+                  receiptStatus: { $ref: "#/components/schemas/MoneyRefundReceiptStatus" }
+                  projectionDeliveryState: { $ref: "#/components/schemas/MoneyRefundDelivery" }
+        nextCursor: { type: string }
+    MoneyRefundOperatorDetail:
+      type: object
+      required: [id, fact, source, currency, state, version, createdAt, updatedAt, attemptNo,
+                 share, paymentConfirmed, canRetry, projectionDeliveryState]
+      properties:
+        id: { type: string, format: uuid }
+        fact: { $ref: "#/components/schemas/MoneyRefundFact" }
+        source:
+          type: object
+          required: [eventId]
+          properties:
+            eventId: { type: string }
+            revision: { type: integer, format: int64 }
+        currency: { type: string, const: RUB }
+        mode: { type: string, const: test }
+        state: { type: string, enum: [pending, succeeded, failed, not_required] }
+        stage: { $ref: "#/components/schemas/MoneyRefundStage" }
+        failureCode: { type: string }
+        version: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        nextCheckAt: { type: string, format: date-time }
+        succeededAt: { type: string, format: date-time }
+        calculation:
+          type: object
+          required: [version, goodsMinor, outboundMinor, amountMinor]
+          properties:
+            version: { type: integer }
+            goodsMinor: { $ref: "#/components/schemas/RefundMinor" }
+            outboundMinor: { $ref: "#/components/schemas/RefundMinor" }
+            amountMinor: { $ref: "#/components/schemas/RefundMinor" }
+            ranges:
+              type: array
+              maxItems: 100
+              items:
+                type: object
+                required: [itemId, start, end, amountMinor]
+                properties:
+                  itemId: { type: string }
+                  start: { type: integer }
+                  end: { type: integer }
+                  amountMinor: { $ref: "#/components/schemas/RefundMinor" }
+        attemptNo: { type: integer, minimum: 0 }
+        share:
+          type: object
+          required: [assignedMinor, reservedMinor, succeededMinor, summary, blocked]
+          properties:
+            assignedMinor: { $ref: "#/components/schemas/RefundMinor" }
+            reservedMinor: { $ref: "#/components/schemas/RefundMinor" }
+            succeededMinor: { $ref: "#/components/schemas/RefundMinor" }
+            summary: { $ref: "#/components/schemas/MoneyRefundSummary" }
+            blocked: { type: boolean }
+            kind: { type: string, enum: [receipt, unclaimed] }
+            accepted:
+              type: object
+              additionalProperties: { type: integer }
+        payment:
+          type: object
+          properties:
+            purchaseId: { type: string, format: uuid }
+            tenantId: { type: string }
+            groupId: { type: string }
+            orderId: { type: string }
+            externalCheckoutId: { type: string }
+            amountMinor: { $ref: "#/components/schemas/RefundMinor" }
+            outboundMinor: { $ref: "#/components/schemas/RefundMinor" }
+            lines:
+              type: array
+              items:
+                type: object
+                properties:
+                  itemId: { type: string }
+                  quantity: { type: integer }
+                  paidLineMinor: { $ref: "#/components/schemas/RefundMinor" }
+        paymentId: { type: string, format: uuid }
+        paymentConfirmed: { type: boolean }
+        canRetry: { type: boolean }
+        receiptStatus: { $ref: "#/components/schemas/MoneyRefundReceiptStatus" }
+        projectionDeliveryState: { $ref: "#/components/schemas/MoneyRefundDelivery" }
+        projectionDeliveryError:
+          type: string
+          description: Последняя ошибка доставки текущей версии проекции продавцу.
+        attempts:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [attemptNo, requestDigest, state, startedAt]
+            properties:
+              attemptNo: { type: integer }
+              requestDigest: { type: string }
+              providerRefundId: { type: string }
+              state: { type: string }
+              startedAt: { type: string, format: date-time }
+              checkedAt: { type: string, format: date-time }
+              lastError:
+                type: string
+                description: Последняя ошибка вызова кассы в рамках этой попытки.
+        attemptsBefore: { type: integer }
+    MoneyRefundFact:
+      type: object
+      required: [purchaseId, tenantId, groupId, orderId, externalCheckoutId, kind, basisId, at]
+      properties:
+        purchaseId: { type: string, format: uuid }
+        tenantId: { type: string }
+        groupId: { type: string }
+        orderId: { type: string }
+        externalCheckoutId: { type: string }
+        kind: { type: string, enum: [receipt, unclaimed] }
+        basisId: { type: string }
+        at: { type: string, format: date-time }
+        confirmedBy: { type: string }
+        confirmedAt: { type: string, format: date-time }
+        outboundShipmentId: { type: string }
+        carrier: { type: string }
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [itemId, quantity, acceptedQuantity]
+            properties:
+              itemId: { type: string }
+              quantity: { type: integer }
+              acceptedQuantity: { type: integer }
     ReturnRecord:
       allOf:
         - { $ref: "#/components/schemas/ReturnOverview" }
@@ -7024,12 +7320,14 @@ components:
                 state: { type: string, enum: [idle, pending, uncertain, failed, registered] }
             shipment: { $ref: "#/components/schemas/ReturnShipment" }
             receipt: { $ref: "#/components/schemas/ReturnReceipt" }
+            moneyRefund: { $ref: "#/components/schemas/MoneyRefundDetail" }
     ReturnSummary:
       allOf:
         - { $ref: "#/components/schemas/ReturnOverview" }
         - type: object
           properties:
             shipmentStatus: { $ref: "#/components/schemas/ReturnShipmentStatus" }
+            moneyRefund: { $ref: "#/components/schemas/MoneyRefund" }
     ReturnPage:
       type: object
       required: [items]
@@ -9247,7 +9545,7 @@ components:
           $ref: '#/components/schemas/ModerationCase'
     OperatorUpdates:
       type: object
-      required: [participants, moderation, returnDisputes, observedAt]
+      required: [participants, moderation, returnDisputes, moneyRefunds, observedAt]
       properties:
         participants:
           $ref: '#/components/schemas/OperatorUpdateSection'
@@ -9260,6 +9558,9 @@ components:
             version:
               type: string
               description: Версия очереди открытых споров, десятичная строка. Меняется при открытии или закрытии спора.
+        moneyRefunds:
+          description: Версия очереди и число окончательных отказов.
+          $ref: '#/components/schemas/OperatorUpdateSection'
         observedAt:
           type: string
           description: Время чтения снимка, микросекунды Unix в десятичной записи.
@@ -10612,6 +10913,8 @@ components:
         - discount
         - total
       properties:
+        moneyRefundSummary: { $ref: "#/components/schemas/MoneyRefundSummary" }
+        unclaimedMoneyRefund: { $ref: "#/components/schemas/MoneyRefund" }
         creationStatus:
           type: string
           enum: [creating, created, unconfirmed, rejected]
