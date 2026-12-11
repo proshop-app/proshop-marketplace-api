@@ -140,8 +140,8 @@ domain ← application ← interfaces, infrastructure        сборка гра
 - Паника не роняет процесс. `errs.Guard` превращает её в `runtime.panic`
   класса `internal`; стек — только в журнале, в базе — текст ошибки. Перехват —
   одно место на вид исполнителя: `kafka.Consumer.handle` (повторы, затем
-  отравленные), `messaging.Dispatcher.handle` и `checkout.Executor.execute`
-  (повтор, затем карантин задачи), `jobs.Supervisor` (фоновый цикл продолжает
+  отравленные), `messaging.Dispatcher.handle` и `taskexecutor.Executor.handle`
+  (полосы оформления и денежных возвратов, повтор, затем карантин задачи), `jobs.Supervisor` (фоновый цикл продолжает
   после паузы). Горутина — только через `pkg/safego`: `Go` без ожидающих, `Run`
   с итогом (finish закрывает канал или рейс и при панике); тела errgroup и
   `singleflight.DoChan` — `safego.Guard`/`GuardValue`. Паника горутины — журнал со

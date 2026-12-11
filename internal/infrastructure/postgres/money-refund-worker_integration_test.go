@@ -11,6 +11,7 @@ import (
 	apprefund "github.com/proshop-app/proshop-marketplace/internal/application/moneyrefund"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moneyrefund"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/random"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
@@ -28,6 +29,23 @@ type faultCash struct {
 	call   int
 	failAt int
 	loseAt int
+}
+
+type stopAfterCash struct {
+	ports.RefundCash
+	stop   context.CancelFunc
+	result moneyrefund.CashResult
+}
+
+func (c *stopAfterCash) CreateShareRefund(
+	ctx context.Context, request moneyrefund.CashRequest,
+) (moneyrefund.CashResult, error) {
+	result, err := c.RefundCash.CreateShareRefund(ctx, request)
+	if err == nil {
+		c.result = result
+		c.stop()
+	}
+	return result, err
 }
 
 func (c stalledCash) CreateShareRefund(
@@ -174,6 +192,41 @@ func TestMoneyRefundRetryCommandAndLostCashReply(t *testing.T) {
 	}
 }
 
+func TestMoneyRefundRestartsAfterCashAnswerBeforeCommit(t *testing.T) {
+	ctx := context.Background()
+	b := newRefundBench(t)
+	purchase, orders := b.paidPurchase(t, 117)
+	fact := unclaimedFact(purchase, "t1", orders["t1"])
+	if err := b.refunds.ApplyFact(ctx, "orders:0:117", fact); err != nil {
+		t.Fatal(err)
+	}
+	running, stop := context.WithCancel(ctx)
+	defer stop()
+	cash := &stopAfterCash{RefundCash: b.cash, stop: stop}
+	service := apprefund.NewService(b.uow, b.clock, random.IDs{}, cash, b.seller, b.queries)
+	task := b.claimRefund(t, time.Minute)
+	err := service.Execute(running, task)
+	if !errors.Is(err, context.Canceled) || cash.result.State != moneyrefund.Succeeded {
+		t.Fatalf("остановка после сохранённого ответа кассы: %+v, %v", cash.result, err)
+	}
+
+	id := cash.result.RefundID
+	detail, err := b.refunds.Detail(ctx, id, "", "")
+	if err != nil || detail.Stage != moneyrefund.Sending || detail.Share.Reserved.Kopecks() != 10000 ||
+		len(detail.Attempts) != 1 || detail.Attempts[0].ProviderID != "" {
+		t.Fatalf("ответ попал в операцию до перезапуска: %+v, %v", detail, err)
+	}
+	b.clock.Advance(time.Minute + time.Second)
+	b.cash = postgres.NewTestRefundCash(postgres.Single(b.pool), b.clock)
+	b.refunds = apprefund.NewService(b.uow, b.clock, random.IDs{}, b.cash, b.seller, b.queries)
+	b.execute(t, apprefund.TaskExecute)
+	detail, err = b.refunds.Detail(ctx, id, "", "")
+	if err != nil || detail.State != moneyrefund.Succeeded || detail.Share.Succeeded.Kopecks() != 10000 ||
+		len(detail.Attempts) != 1 || detail.Attempts[0].ProviderID != cash.result.ID {
+		t.Fatalf("повтор потерянного результата с тем же ключом: %+v, %v", detail, err)
+	}
+}
+
 func TestMoneyRefundWaitsForConfirmedShare(t *testing.T) {
 	ctx := context.Background()
 	b := newRefundBench(t)
@@ -262,11 +315,57 @@ func TestMoneyRefundFencesExpiredLease(t *testing.T) {
 	}
 }
 
+func TestMoneyRefundProjectionFencesLeaseAndVersion(t *testing.T) {
+	ctx := context.Background()
+	b := newRefundBench(t)
+	purchase, orders := b.paidPurchase(t, 118)
+	fact := unclaimedFact(purchase, "t1", orders["t1"])
+	if err := b.refunds.ApplyFact(ctx, "orders:0:118", fact); err != nil {
+		t.Fatal(err)
+	}
+
+	first := b.claimMoneyTask(t, apprefund.TaskProjection, time.Second)
+	complete, err := b.refunds.Project(ctx, first)
+	if err != nil || complete == nil {
+		t.Fatalf("не отправилась первая проекция: %v", err)
+	}
+	b.clock.Advance(2 * time.Second)
+	second := b.claimMoneyTask(t, apprefund.TaskProjection, time.Minute)
+	if err := complete(ctx); !errors.Is(err, ports.ErrTaskClaimConflict) {
+		t.Fatalf("первая аренда завершила чужую: %v", err)
+	}
+	complete, err = b.refunds.Project(ctx, second)
+	if err != nil || complete == nil {
+		t.Fatalf("не отправился повтор проекции: %v", err)
+	}
+
+	b.execute(t, apprefund.TaskExecute)
+	if err := complete(ctx); err != nil {
+		t.Fatal(err)
+	}
+	projection := b.seller.projections[0]
+	id := projection.Refund.MoneyRefund.ID
+	work, err := b.queries.Detail(ctx, id)
+	if err != nil || work.Operation.State != moneyrefund.Succeeded || work.Operation.Delivery != moneyrefund.Pending {
+		t.Fatalf("устаревшая проекция отметила новую версию: %+v, %v", work.Operation, err)
+	}
+	b.execute(t, apprefund.TaskProjection)
+	work, err = b.queries.Detail(ctx, id)
+	if err != nil || work.Operation.Delivery != "applied" || len(b.seller.projections) != 3 {
+		t.Fatalf("новая версия не доставлена: %+v, %v", work.Operation, err)
+	}
+}
+
 func (b *refundBench) claimRefund(t *testing.T, lease time.Duration) ports.Task {
+	t.Helper()
+	return b.claimMoneyTask(t, apprefund.TaskExecute, lease)
+}
+
+func (b *refundBench) claimMoneyTask(t *testing.T, kind string, lease time.Duration) ports.Task {
 	t.Helper()
 	now := b.clock.Now()
 	claimed, err := b.queue.Claim(context.Background(), ports.ClaimRequest{
-		Kinds:      []string{apprefund.TaskExecute},
+		Kinds:      []string{kind},
 		Limit:      1,
 		PerTenant:  1,
 		Now:        now,

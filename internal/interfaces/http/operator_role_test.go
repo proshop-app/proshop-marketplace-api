@@ -28,6 +28,7 @@ func TestEveryOperatorRouteChecksServerRole(t *testing.T) {
 
 	auth := appoperator.NewAuth(
 		tokens,
+		nil,
 		fake.NewLimiter(),
 		fake.Passwords{},
 		&fake.IDs{},

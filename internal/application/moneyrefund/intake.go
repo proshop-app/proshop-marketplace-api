@@ -99,54 +99,23 @@ func (s *Service) Admit(
 		return s.repeatFact(ctx, tx, work, digest)
 	}
 	now := s.clock.Now().UTC()
-	o := moneyrefund.NewOperation(s.ids.NewUUID(), fact, digest, now)
-	o.Source = source
-	reserve(&work.Share, &o, now)
+	o := moneyrefund.NewOperation(s.ids.NewUUID(), fact, source, digest, now)
+	work.Share.AwaitPayment(&o, now, paymentWait)
 	return saveTransition(ctx, tx, work.Share, moneyrefund.Operation{}, o, now)
 }
 
 func (s *Service) repeatFact(ctx context.Context, tx ports.Tx, work ports.RefundWork, digest string) error {
-	before := work.Operation
-	if before.Digest == digest || before.Failure == moneyrefund.BasisConflict {
+	before, next := work.Operation, work.Operation
+	if !work.Share.ResolveRepeatedFact(&next, digest) {
 		return nil
 	}
-	work.Share.Blocked = true
-	o := before
-	o.Failure = moneyrefund.BasisConflict
-	if o.State == moneyrefund.Pending {
-		o.Defer(moneyrefund.Reconciling, moneyrefund.BasisConflict, nil)
-	}
-	return saveTransition(ctx, tx, work.Share, before, o, s.clock.Now().UTC())
-}
-
-func reserve(share *moneyrefund.Share, o *moneyrefund.Operation, now time.Time) {
-	switch {
-	case share.Blocked:
-		o.Defer(moneyrefund.Reconciling, moneyrefund.BasisConflict, nil)
-	case share.Payment == nil:
-		o.Defer(moneyrefund.Reconciling, moneyrefund.PaymentUnavailable, nil)
-	case share.Payment.Address != o.Fact.Address:
-		share.Blocked = true
-		o.Defer(moneyrefund.Reconciling, moneyrefund.BasisConflict, nil)
-	case share.Confirmed:
-		if err := share.Reserve(o); err != nil {
-			share.Blocked = true
-			o.Defer(moneyrefund.Reconciling, moneyrefund.BasisConflict, nil)
-		}
-	case !now.Before(o.CreatedAt.Add(paymentWait)):
-		o.Defer(moneyrefund.Reconciling, moneyrefund.PaymentUnconfirmed, nil)
-	default:
-		next := o.CreatedAt.Add(paymentWait)
-		o.Defer(moneyrefund.CheckingPayment, "", &next)
-	}
+	return saveTransition(ctx, tx, work.Share, before, next, s.clock.Now().UTC())
 }
 
 func saveTransition(
 	ctx context.Context, tx ports.Tx, share moneyrefund.Share, before, o moneyrefund.Operation, now time.Time,
 ) error {
-	o.Advance(now)
-	share.Version++
-	if err := share.UpdateSummary(before, o); err != nil {
+	if err := share.UpdateProjection(before, &o, now); err != nil {
 		return err
 	}
 	store := tx.MoneyRefunds()

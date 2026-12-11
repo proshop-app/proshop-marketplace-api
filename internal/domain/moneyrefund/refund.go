@@ -125,6 +125,7 @@ type Source struct {
 
 // Operation представляет обязательство по одному денежному основанию.
 type Operation struct {
+	originState   string
 	Source        Source       `json:"source"`
 	ID            ids.UUID     `json:"id"`
 	Fact          Fact         `json:"fact"`
@@ -178,9 +179,10 @@ type Summary struct {
 }
 
 // NewOperation создаёт обязательство до подтверждения и резерва суммы.
-func NewOperation(id ids.UUID, fact Fact, digest string, now time.Time) Operation {
+func NewOperation(id ids.UUID, fact Fact, source Source, digest string, now time.Time) Operation {
 	return Operation{
 		ID:        id,
+		Source:    source,
 		Fact:      fact,
 		Digest:    digest,
 		State:     Pending,
@@ -216,13 +218,32 @@ func (o Operation) Public() Detail {
 	return result
 }
 
-// Defer сохраняет стадию, причину и срок следующей работы.
-func (o *Operation) Defer(stage, reason string, until *time.Time) {
-	o.Stage, o.Failure, o.NextCheckAt = stage, reason, until
+// MarkSaved запоминает состояние, из которого разрешено условное обновление.
+func (o *Operation) MarkSaved() {
+	o.originState = o.State
 }
 
-// Advance повышает версию денежной проекции.
-func (o *Operation) Advance(now time.Time) {
+// OriginState возвращает состояние прочитанной версии.
+func (o Operation) OriginState() string {
+	return o.originState
+}
+
+func (o *Operation) deferWork(stage, reason string, until *time.Time) bool {
+	if o.Stage == stage && o.Failure == reason && sameDeadline(o.NextCheckAt, until) {
+		return false
+	}
+	o.Stage, o.Failure, o.NextCheckAt = stage, reason, until
+	return true
+}
+
+func sameDeadline(left, right *time.Time) bool {
+	if left == nil || right == nil {
+		return left == right
+	}
+	return left.Equal(*right)
+}
+
+func (o *Operation) advance(now time.Time) {
 	o.Version++
 	o.UpdatedAt = now
 	o.Delivery = Pending

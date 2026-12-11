@@ -268,6 +268,7 @@ func (s *server) buildModerationServices(deps serviceDependencies, app *services
 	}
 	operatorAuth := appoperator.NewAuth(
 		operatorTokens,
+		redis.NewIdentityRefreshes(s.cache, keyPrefix+cfg.Identity.OperatorClientID+":"),
 		redis.NewLimiter(s.cache, keyPrefix),
 		password.Verifier{},
 		identities,
@@ -282,7 +283,7 @@ func (s *server) buildModerationServices(deps serviceDependencies, app *services
 			PasswordHash: cfg.Operator.PasswordHash,
 			SessionTTL:   cfg.Operator.SessionTTL,
 		},
-	).WithSessionReader(redis.NewIdentityRefreshes(s.cache, keyPrefix+cfg.Identity.OperatorClientID+":"))
+	)
 
 	app.moderationMetrics = moderationMetrics
 	app.moderation = moderation

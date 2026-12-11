@@ -17,7 +17,7 @@ const (
         LEFT JOIN money_refunds mr ON mr.purchase_id = c.id AND mr.tenant_id = r.tenant_id
           AND mr.kind = 'receipt' AND mr.basis_id = r.id::text AND mr.order_id = r.snapshot->>'orderId'`
 	buyerReturnPage = `
-        SELECT c.id, r.snapshot, r.details, mr.buyer_view
+        SELECT c.id, r.snapshot, r.details, ` + buyerRefundView + `
         FROM checkouts c
         LEFT JOIN LATERAL (
             SELECT snapshot, details, deadline_at, id, tenant_id
@@ -47,7 +47,7 @@ const (
 	selectBuyerReturnGroup = selectOwnedReturnGroup + ` AND g.tenant_id = $3`
 
 	selectBuyerReturn = `
-        SELECT ` + returnFields + `, mr.buyer_view
+        SELECT ` + returnFields + `, ` + buyerRefundView + `
         FROM marketplace_returns r
         JOIN checkouts c ON c.id = r.purchase_id` + joinBuyerRefund + `
         WHERE r.tenant_id = $1 AND r.id = $2 AND c.id = $3 AND c.buyer_id = $4 AND r.revision > 0`

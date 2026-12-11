@@ -27,6 +27,7 @@ import (
 	appreturns "github.com/proshop-app/proshop-marketplace/internal/application/returns"
 	"github.com/proshop-app/proshop-marketplace/internal/application/searchfeedback"
 	appsynonyms "github.com/proshop-app/proshop-marketplace/internal/application/synonyms"
+	"github.com/proshop-app/proshop-marketplace/internal/application/taskexecutor"
 	apptaxonomy "github.com/proshop-app/proshop-marketplace/internal/application/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/internal/config"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
@@ -59,7 +60,7 @@ var searchLaneKinds = []string{
 // services — сценарии приложения процесса.
 type services struct {
 	moneyRefunds   *apprefund.Service
-	refundWorker   *apprefund.Worker
+	refundWorker   *taskexecutor.Executor
 	itemOperator   *catalogitem.Operator
 	itemProjection *appcatalog.ItemProjection
 	cities         *appbuyer.Cities

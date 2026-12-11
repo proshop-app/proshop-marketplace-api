@@ -42,101 +42,72 @@ func (s *Service) begin(ctx context.Context, id ids.UUID, tenant ids.TenantID) (
 		if err != nil {
 			return err
 		}
-		o := current.Operation
-		if o.Fact.TenantID != tenant || o.State != moneyrefund.Pending {
+		if current.Operation.Fact.TenantID != tenant {
 			return nil
 		}
-		now := s.clock.Now().UTC()
-		if o.NextCheckAt != nil && now.Before(*o.NextCheckAt) && !paymentReady(current) {
-			return nil
-		}
-		return s.startWork(ctx, tx, current, &work, now)
+		work, err = startWork(ctx, tx, current, s.clock.Now().UTC())
+		return err
 	})
 	return work, err
 }
 
-func (s *Service) startWork(
-	ctx context.Context, tx ports.Tx, current ports.RefundWork, started *ports.RefundWork, now time.Time,
-) error {
-	o := current.Operation
-	switch o.Stage {
-	case moneyrefund.Reconciling:
-		if !paymentReady(current) {
-			return nil
+func startWork(
+	ctx context.Context, tx ports.Tx, work ports.RefundWork, now time.Time,
+) (ports.RefundWork, error) {
+	before, next := work.Operation, work.Operation
+	if next.PaymentDue(work.Share, now) {
+		return ports.RefundWork{}, waitForPayment(ctx, tx, work, now)
+	}
+	if !next.DispatchDue(now) {
+		return ports.RefundWork{}, nil
+	}
+	if next.StopSending(work.Share, work.Attempt, now, safeReplayWindow) {
+		return ports.RefundWork{}, saveTransition(ctx, tx, work.Share, before, next, now)
+	}
+	return saveSending(ctx, tx.MoneyRefunds(), work, now)
+}
+
+func saveSending(
+	ctx context.Context, store ports.MoneyRefundStore, work ports.RefundWork, now time.Time,
+) (ports.RefundWork, error) {
+	next := work.Operation
+	if next.NeedsAttempt() {
+		attempt, err := saveNewAttempt(ctx, store, work, now)
+		if err != nil {
+			return ports.RefundWork{}, err
 		}
-		fallthrough
-	case moneyrefund.CheckingPayment:
-		reserve(&current.Share, &o, now)
-		return saveTransition(ctx, tx, current.Share, current.Operation, o, now)
-	case moneyrefund.Queued, moneyrefund.Sending, moneyrefund.Processing:
-	default:
+		work.Attempt = attempt
+	}
+	if err := next.MarkSending(work.Attempt); err != nil {
+		return ports.RefundWork{}, err
+	}
+	if err := store.SaveOperation(ctx, next); err != nil {
+		return ports.RefundWork{}, err
+	}
+	work.Operation = next
+	return work, nil
+}
+
+func waitForPayment(ctx context.Context, tx ports.Tx, work ports.RefundWork, now time.Time) error {
+	before, next := work.Operation, work.Operation
+	if !work.Share.AwaitPayment(&next, now, paymentWait) {
 		return nil
 	}
-
-	if current.Share.Blocked && current.Attempt.ProviderID == "" {
-		o.Defer(moneyrefund.Reconciling, moneyrefund.BasisConflict, nil)
-		return saveTransition(ctx, tx, current.Share, current.Operation, o, now)
-	}
-	if o.Stage == moneyrefund.Queued {
-		attempt, err := newAttempt(current, now)
-		if err != nil {
-			return err
-		}
-		current.Attempt = attempt
-		o.Attempt = attempt.Number
-		if err := tx.MoneyRefunds().SaveAttempt(ctx, o.ID, attempt); err != nil {
-			return err
-		}
-	}
-
-	if current.Attempt.Key == "" {
-		return moneyrefund.ErrConflict
-	}
-	if !now.Before(current.Attempt.StartedAt.Add(safeReplayWindow)) {
-		o.Defer(moneyrefund.Reconciling, moneyrefund.ReviewRequired, nil)
-		return saveTransition(ctx, tx, current.Share, current.Operation, o, now)
-	}
-	o.Defer(moneyrefund.Sending, "", nil)
-	o.Version++
-	if err := tx.MoneyRefunds().SaveOperation(ctx, o); err != nil {
-		return err
-	}
-	current.Operation = o
-	*started = current
-	return nil
+	return saveTransition(ctx, tx, work.Share, before, next, now)
 }
 
-func paymentReady(work ports.RefundWork) bool {
-	o := work.Operation
-	waiting := o.Stage == moneyrefund.CheckingPayment || o.Failure == moneyrefund.PaymentUnconfirmed
-	return work.Share.Confirmed && waiting
-}
-
-func newAttempt(work ports.RefundWork, now time.Time) (moneyrefund.Attempt, error) {
-	o := work.Operation
-	n := o.Attempt + 1
-	key := string(o.ID) + ":" + strconv.Itoa(n)
-	request := moneyrefund.CashRequest{
-		Address:     o.Fact.Address,
-		RefundID:    o.ID,
-		AttemptKey:  key,
-		Account:     moneyrefund.Test,
-		Currency:    moneyrefund.RUB,
-		Calculation: *o.Calculation,
-		ShareAmount: work.Share.Payment.Amount,
-	}
-	digest, err := fingerprint(request)
+func saveNewAttempt(
+	ctx context.Context, store ports.MoneyRefundStore, work ports.RefundWork, now time.Time,
+) (moneyrefund.Attempt, error) {
+	attempt, err := work.Operation.NewAttempt(work.Share, now)
 	if err != nil {
-		return moneyrefund.Attempt{}, err
+		return attempt, err
 	}
-	return moneyrefund.Attempt{
-		Number:    n,
-		Key:       key,
-		Digest:    digest,
-		Request:   request,
-		State:     moneyrefund.Sending,
-		StartedAt: now,
-	}, nil
+	attempt.Digest, err = fingerprint(attempt.Request)
+	if err != nil {
+		return attempt, err
+	}
+	return attempt, store.SaveAttempt(ctx, work.Operation.ID, attempt)
 }
 
 func (s *Service) callCash(ctx context.Context, attempt moneyrefund.Attempt) moneyrefund.CashResult {
@@ -169,8 +140,9 @@ func (s *Service) finish(ctx context.Context, started ports.RefundWork, result m
 			return nil
 		}
 		now := s.clock.Now().UTC()
-		next, err := applyCash(&work, result, now)
-		if err != nil {
+		next := before
+		check := nextProviderCheck(now, work.Attempt.StartedAt)
+		if err := work.Share.ApplyCash(&next, &work.Attempt, result, now, check); err != nil {
 			return err
 		}
 		if err := tx.MoneyRefunds().SaveAttempt(ctx, next.ID, work.Attempt); err != nil {
@@ -178,41 +150,6 @@ func (s *Service) finish(ctx context.Context, started ports.RefundWork, result m
 		}
 		return saveTransition(ctx, tx, work.Share, before, next, now)
 	})
-}
-
-func applyCash(work *ports.RefundWork, result moneyrefund.CashResult, now time.Time) (moneyrefund.Operation, error) {
-	o := work.Operation
-	a := &work.Attempt
-	a.Result, a.State, a.CheckedAt = result, result.State, &now
-	if result.State == moneyrefund.Unknown {
-		next := nextProviderCheck(now, a.StartedAt)
-		o.Defer(moneyrefund.Processing, "", &next)
-		return o, nil
-	}
-	if !result.Matches(a.Request) || (a.ProviderID != "" && result.ID != a.ProviderID) {
-		o.Defer(moneyrefund.Reconciling, moneyrefund.ReviewRequired, nil)
-		return o, nil
-	}
-
-	a.ProviderID = result.ID
-	o.ReceiptStatus = result.ReceiptStatus
-	switch result.State {
-	case moneyrefund.Processing:
-		next := nextProviderCheck(now, a.StartedAt)
-		o.Defer(moneyrefund.Processing, "", &next)
-	case moneyrefund.Succeeded:
-		at := result.At.UTC()
-		o.SucceededAt = &at
-		err := work.Share.Finalize(&o, moneyrefund.Succeeded)
-		return o, err
-	case moneyrefund.Failed:
-		o.Failure = moneyrefund.ProviderDeclined
-		err := work.Share.Finalize(&o, moneyrefund.Failed)
-		return o, err
-	default:
-		o.Defer(moneyrefund.Reconciling, moneyrefund.ReviewRequired, nil)
-	}
-	return o, nil
 }
 
 func nextProviderCheck(now, started time.Time) time.Time {

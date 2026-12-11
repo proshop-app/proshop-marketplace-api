@@ -7,7 +7,7 @@ import (
 
 // Reserve закрепляет диапазоны единиц и доставку за одним обязательством.
 func (s *Share) Reserve(o *Operation) error {
-	if s.Blocked || (s.Kind != "" && s.Kind != o.Fact.Kind) {
+	if s.Payment == nil || s.Blocked || (s.Kind != "" && s.Kind != o.Fact.Kind) {
 		return ErrBasis
 	}
 	calculation, err := s.calculate(o.Fact)
@@ -26,10 +26,11 @@ func (s *Share) Reserve(o *Operation) error {
 	s.bind(o.Fact.Kind, calculation)
 	o.Calculation = &calculation
 	if calculation.Amount.IsZero() {
-		o.State, o.Stage = NotRequired, ""
+		o.State = NotRequired
+		o.deferWork("", "", nil)
 		return nil
 	}
-	o.Stage = Queued
+	o.deferWork(Queued, "", nil)
 	return nil
 }
 
@@ -119,7 +120,7 @@ func (s *Share) Finalize(o *Operation, state string) error {
 
 // Retry повторно резервирует ту же сумму в прежнем обязательстве.
 func (s *Share) Retry(o *Operation) error {
-	if !o.CanRetry(*s) {
+	if !o.CanRetry(*s) || o.Calculation == nil {
 		return ErrConflict
 	}
 	reserved, err := s.Reserved.Add(o.Calculation.Amount)

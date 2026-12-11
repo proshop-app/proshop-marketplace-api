@@ -162,6 +162,11 @@ func (b *orderEventBench) paidPurchase(t *testing.T, n int) (ids.UUID, map[ids.T
 
 func (b *orderEventBench) orderedPurchase(t *testing.T, n int) *checkout.Checkout {
 	t.Helper()
+	return b.orderedPurchaseWithQuantity(t, n, 1)
+}
+
+func (b *orderEventBench) orderedPurchaseWithQuantity(t *testing.T, n, quantity int) *checkout.Checkout {
+	t.Helper()
 	ctx := context.Background()
 	lines := make([]checkout.Line, 0, len(orderEventShops))
 	quotes := map[ids.TenantID]delivery.Quote{}
@@ -169,7 +174,7 @@ func (b *orderEventBench) orderedPurchase(t *testing.T, n int) *checkout.Checkou
 		lines = append(lines, checkout.Line{
 			Offer:    ids.OfferID{Tenant: tenant, Product: "p1"},
 			Name:     "Товар",
-			Quantity: 1,
+			Quantity: quantity,
 			Price:    money.FromKopecks(10000),
 		})
 		quotes[tenant] = delivery.Quote{Status: delivery.QuoteAvailable, ExpiresAt: b.clock.Now().Add(time.Hour)}
@@ -190,13 +195,14 @@ func (b *orderEventBench) orderedPurchase(t *testing.T, n int) *checkout.Checkou
 		t.Fatal(err)
 	}
 	for _, group := range c.Groups() {
+		item := ports.OrderItem{ProductID: "p1", Quantity: quantity, Price: money.FromKopecks(10000)}
 		order, err := b.platform.CreateOrder(ctx, group.TenantID, ports.CreateOrderRequest{
 			PaymentDueAt:       group.ExpiresAt,
 			Carrier:            string(c.Delivery().Carrier),
 			PickupPointCode:    c.Delivery().PickupPointCode,
 			ExternalCheckoutID: group.ExternalCheckoutID,
 			GroupID:            group.TenantID,
-			Items:              []ports.OrderItem{{ProductID: "p1", Quantity: 1, Price: group.Goods}},
+			Items:              []ports.OrderItem{item},
 		})
 		if err != nil {
 			t.Fatal(err)

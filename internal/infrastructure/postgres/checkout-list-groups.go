@@ -27,7 +27,7 @@ const selectCheckoutListGroups = `
         ), '[]') ELSE g.lines END,
         g.goods, g.quote_status, g.quote_reason, g.delivery_cost, g.min_days, g.max_days,
         g.quote_expires_at, g.order_progress, g.tracking, g.next_work_at, g.work_deferred_at IS NOT NULL,
-        s.ledger->'summary', mr.buyer_view
+        ` + refundSummaryView + `, ` + buyerRefundView + `
 	FROM unnest($1::uuid[], $2::bigint[]) AS selected (id, version)
 	JOIN checkouts c ON c.id = selected.id AND c.version = selected.version
 	LEFT JOIN LATERAL (

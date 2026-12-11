@@ -13,34 +13,29 @@ import (
 )
 
 const (
-	moneyRefundPage = `
-		SELECT operation - 'calculation' - 'fact' - 'source' AS operation, buyer_view,
-		       purchase_id, tenant_id, order_id, kind, basis_id, delivery
-		FROM money_refunds
-		WHERE true`
+	moneyRefundPage       = `SELECT ` + refundOperationFields + ` FROM money_refunds mr WHERE true`
 	moneyRefundWithTenant = ` AND tenant_id = $1`
 	moneyRefundNoTenant   = ` AND $1::text IS NULL`
 	moneyRefundWithCursor = ` AND (updated_at,id) < ($2::timestamptz,$3::uuid)`
 	moneyRefundNoCursor   = ` AND $2::timestamptz IS NULL AND $3::uuid IS NULL`
 	moneyRefundAttention  = `
+		AND (state = 'failed' OR stage IN ('reconciling','checking_payment','sending','provider_processing','queued'))
 		AND (state = 'failed' OR stage = 'reconciling'
-		    OR (stage IN ('checking_payment','sending','provider_processing','queued')
-		        AND coalesce(next_check_at, updated_at) < statement_timestamp() - interval '1 minute'))`
+		    OR coalesce(next_check_at, updated_at) < statement_timestamp() - interval '1 minute')`
 	moneyRefundByState      = ` AND state = $5`
 	moneyRefundPageEnd      = ` ORDER BY updated_at DESC,id DESC LIMIT $4`
 	selectMoneyRefundDetail = `
-		SELECT s.payment, s.confirmed, s.version, s.ledger, o.operation, o.digest, o.delivery, NULL::jsonb
-		FROM money_refunds o JOIN money_refund_shares s USING (purchase_id, tenant_id)
-		WHERE o.id = $1`
+		SELECT ` + refundShareFields + `, ` + refundOperationFields + `, ` + refundOperationDetails + `
+		FROM money_refunds mr JOIN money_refund_shares s USING (purchase_id, tenant_id)
+		WHERE mr.id = $1`
 	selectMoneyRefundProjection = `
-		SELECT o.purchase_id, o.tenant_id, o.order_id, o.kind, o.basis_id, o.stage, o.version,
-		       o.operation->'fact'->>'externalCheckoutId', o.operation->>'failureCode',
-		       o.operation->>'receiptStatus', o.buyer_view, o.delivery, s.version, s.confirmed, s.ledger->'summary'
-		FROM money_refunds o JOIN money_refund_shares s USING (purchase_id, tenant_id)
-		WHERE o.id = $1`
-
+		SELECT mr.purchase_id, mr.tenant_id, mr.order_id, mr.kind, mr.basis_id, mr.stage, mr.version,
+		       mr.external_checkout_id, mr.failure_code, mr.receipt_status, ` + buyerRefundView + `,
+		       mr.delivery, s.version, s.confirmed, ` + refundSummaryView + `
+		FROM money_refunds mr JOIN money_refund_shares s USING (purchase_id, tenant_id)
+		WHERE mr.id = $1`
 	listMoneyRefundAttempts = `
-		SELECT attempt FROM money_refund_attempts
+		SELECT ` + refundAttemptFields + ` FROM money_refund_attempts a
 		WHERE refund_id = $1 AND ($2 = 0 OR attempt_no < $2)
 		ORDER BY attempt_no DESC LIMIT $3`
 )
@@ -102,30 +97,11 @@ func refundPageQuery(f ports.RefundFilter) (string, []any) {
 }
 
 func readRefundPageItem(row returnScanner) (moneyrefund.Operation, error) {
-	var o moneyrefund.Operation
-	var fact moneyrefund.Fact
-	var raw, view []byte
-	var delivery string
-	err := row.Scan(&raw, &view, &fact.PurchaseID, &fact.TenantID, &fact.OrderID, &fact.Kind, &fact.BasisID, &delivery)
-	if err != nil {
-		return o, err
+	var item refundOperationRow
+	if err := row.Scan(item.targets()...); err != nil {
+		return moneyrefund.Operation{}, err
 	}
-	if err := json.Unmarshal(raw, &o); err != nil {
-		return o, err
-	}
-	var public moneyrefund.Detail
-	if err := json.Unmarshal(view, &public); err != nil {
-		return o, err
-	}
-	o.Fact, o.Delivery = fact, delivery
-	if public.Amount != nil && public.Goods != nil && public.Outbound != nil {
-		o.Calculation = &moneyrefund.Calculation{
-			Goods:    *public.Goods,
-			Outbound: *public.Outbound,
-			Amount:   *public.Amount,
-		}
-	}
-	return o, nil
+	return item.decode(), nil
 }
 
 // Detail возвращает адресную карточку и ограниченную историю попыток.
@@ -146,12 +122,12 @@ func (r *RefundQueries) Attempts(ctx context.Context, id ids.UUID, before, limit
 	defer rows.Close()
 	items := make([]moneyrefund.Attempt, 0, limit)
 	for rows.Next() {
-		var item moneyrefund.Attempt
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
+		var stored refundAttemptRow
+		if err := rows.Scan(stored.targets()...); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(raw, &item); err != nil {
+		item, err := stored.decode()
+		if err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -165,7 +141,6 @@ func (r *RefundQueries) Projection(ctx context.Context, id ids.UUID) (ports.Refu
 	var result ports.RefundProjection
 	var view, summary []byte
 	var confirmed bool
-	var failure, receipt *string
 	a, p := &result.Address, &result.Value
 	o := &p.Refund.MoneyRefund
 	err := row.Scan(
@@ -177,8 +152,8 @@ func (r *RefundQueries) Projection(ctx context.Context, id ids.UUID) (ports.Refu
 		&o.Stage,
 		&o.Version,
 		&a.ExternalCheckoutID,
-		&failure,
-		&receipt,
+		&o.Failure,
+		&o.ReceiptStatus,
 		&view,
 		&result.Delivery,
 		&p.GroupVersion,
@@ -202,7 +177,6 @@ func (r *RefundQueries) Projection(ctx context.Context, id ids.UUID) (ports.Refu
 	if confirmed {
 		p.PaymentID = a.PurchaseID
 	}
-	o.Failure, o.ReceiptStatus = refundString(failure), refundString(receipt)
 	return result, nil
 }
 

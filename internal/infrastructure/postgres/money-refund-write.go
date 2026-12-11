@@ -19,34 +19,39 @@ const (
 		INSERT INTO marketplace_payments (id, currency, mode) VALUES ($1, 'RUB', 'test')
 		ON CONFLICT DO NOTHING`
 	captureMoneyShares = `
-		INSERT INTO money_refund_shares (purchase_id, tenant_id, order_id, payment_id, payment)
-		SELECT $1, value->>'tenantId', value->>'orderId', $1, value
+		INSERT INTO money_refund_shares (
+			purchase_id, tenant_id, order_id, payment_id, external_checkout_id, amount, outbound, paid_lines
+		)
+		SELECT $1, value->>'tenantId', value->>'orderId', $1, value->>'externalCheckoutId',
+		       (value->>'amountMinor')::bigint, (value->>'outboundMinor')::bigint, value->'lines'
 		FROM jsonb_array_elements($2::jsonb)
 		ORDER BY value->>'tenantId'
 		ON CONFLICT (purchase_id, tenant_id) DO NOTHING`
 	confirmMoneyShares = `
 		WITH candidates AS MATERIALIZED (
-			SELECT s.purchase_id, s.tenant_id
+			SELECT s.purchase_id, s.tenant_id, s.version
 			FROM money_refund_shares s JOIN jsonb_each_text($2::jsonb) p ON p.key = s.tenant_id
-			WHERE s.purchase_id = $1 AND s.order_id = p.value AND s.payment IS NOT NULL AND NOT s.confirmed
+			WHERE s.purchase_id = $1 AND s.order_id = p.value AND s.payment_id IS NOT NULL AND NOT s.confirmed
 			ORDER BY s.tenant_id
 			FOR NO KEY UPDATE OF s
 		), confirmed AS (
 			UPDATE money_refund_shares s
-			SET confirmed = true
+			SET confirmed = true,
+			    version = s.version + 1
 			FROM candidates c
-			WHERE s.purchase_id = c.purchase_id AND s.tenant_id = c.tenant_id
+			WHERE s.purchase_id = c.purchase_id AND s.tenant_id = c.tenant_id AND s.version = c.version
 			RETURNING s.purchase_id, s.tenant_id
 		), scheduled AS (
 			INSERT INTO outbox (kind, tenant_id, dedup_key, payload, next_at, created_at)
 			SELECT $4::text, o.tenant_id, $4 || ':' || o.id, to_jsonb(o.id), $3, $3
 			FROM confirmed c JOIN money_refunds o USING (purchase_id, tenant_id)
-			WHERE o.state = 'pending' AND (o.stage = 'checking_payment'
-			    OR (o.stage = 'reconciling' AND o.operation->>'failureCode' = 'PAYMENT_UNCONFIRMED'))
+			WHERE o.state = 'pending' AND o.stage IN ('checking_payment', 'reconciling')
+			  AND (o.stage = 'checking_payment' OR o.failure_code = 'PAYMENT_UNCONFIRMED')
 			ORDER BY o.tenant_id, o.id
 			` + mergePendingTasks + `
 			RETURNING id
-		) SELECT EXISTS (SELECT 1 FROM scheduled)`
+		) SELECT EXISTS (SELECT 1 FROM scheduled),
+			(SELECT count(*) FROM candidates) = (SELECT count(*) FROM confirmed)`
 	markMoneyRefundFact = `
 		INSERT INTO processed_events (id, processed_at, money_refund_digest) VALUES ($1, $2, $3)
 		ON CONFLICT DO NOTHING`
@@ -60,31 +65,52 @@ const (
 		WITH s AS MATERIALIZED (
 			SELECT * FROM money_refund_shares WHERE purchase_id = $1 AND tenant_id = $2 FOR NO KEY UPDATE
 		)
-		SELECT s.payment, s.confirmed, s.version, s.ledger, o.operation, o.digest, o.delivery, NULL::jsonb
-		FROM s LEFT JOIN money_refunds o
-		ON o.purchase_id = s.purchase_id AND o.tenant_id = s.tenant_id AND o.kind = $3 AND o.basis_id = $4`
+		SELECT ` + refundShareFields + `, ` + refundOperationFields + `, ` + refundOperationDetails + `
+		FROM s LEFT JOIN money_refunds mr
+		ON mr.purchase_id = s.purchase_id AND mr.tenant_id = s.tenant_id AND mr.kind = $3 AND mr.basis_id = $4`
 	lockMoneyShareForOperation = `
 		WITH s AS MATERIALIZED (
-			SELECT s.* FROM money_refund_shares s JOIN money_refunds o USING (purchase_id, tenant_id)
-			WHERE o.id = $1 FOR NO KEY UPDATE OF s
+			SELECT s.* FROM money_refund_shares s JOIN money_refunds mr USING (purchase_id, tenant_id)
+			WHERE mr.id = $1 FOR NO KEY UPDATE OF s
 		)
-		SELECT s.payment, s.confirmed, s.version, s.ledger, o.operation, o.digest, o.delivery, a.attempt
-		FROM s JOIN money_refunds o USING (purchase_id, tenant_id)
-		LEFT JOIN money_refund_attempts a ON a.refund_id = o.id AND a.attempt_no = (o.operation->>'attemptNo')::int
-		WHERE o.id = $1 FOR UPDATE OF o`
-	insertMoneyShare = `
-		INSERT INTO money_refund_shares (purchase_id, tenant_id, order_id, version, ledger)
-		VALUES ($1, $2, $3, 1, $4) ON CONFLICT DO NOTHING`
+		SELECT ` + refundShareFields + `, ` + refundOperationFields + `, ` + refundOperationDetails + `,
+		       ` + refundAttemptFields + `
+		FROM s JOIN money_refunds mr USING (purchase_id, tenant_id)
+		LEFT JOIN money_refund_attempts a ON a.refund_id = mr.id AND a.attempt_no = mr.attempt_no
+		WHERE mr.id = $1 FOR UPDATE OF mr`
 	updateMoneyShare = `
 		UPDATE money_refund_shares
 		SET version = version + 1,
-		    ledger = $4
+		    blocked = $4,
+		    kind = $5,
+		    accepted = $6,
+		    assigned = $7,
+		    reserved = $8,
+		    succeeded = $9,
+		    pending_count = $10,
+		    pending_known = $11,
+		    pending_unknown_count = $12,
+		    failed_count = $13,
+		    failed_known = $14,
+		    failed_unknown_count = $15,
+		    not_required_count = $16,
+		    summary_at = $17
 		WHERE purchase_id = $1 AND tenant_id = $2 AND version = $3`
+	insertMoneyShare = `
+		INSERT INTO money_refund_shares (
+			purchase_id, tenant_id, order_id, version, blocked, kind, accepted, assigned, reserved, succeeded,
+			pending_count, pending_known, pending_unknown_count, failed_count, failed_known, failed_unknown_count,
+			not_required_count, summary_at
+		) VALUES ($1,$2,$3,1,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT DO NOTHING`
 	insertMoneyRefund = `
 		INSERT INTO money_refunds (
-			id, purchase_id, tenant_id, order_id, kind, basis_id, digest, state, stage,
-			version, next_check_at, updated_at, operation, buyer_view
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT DO NOTHING`
+			id, state, stage, version, next_check_at, updated_at, failure_code, receipt_status, succeeded_at,
+			attempt_no, calculation_version, amount, goods, outbound, ranges,
+			purchase_id, tenant_id, order_id, kind, basis_id, digest, created_at, external_checkout_id,
+			fact_at, accepted_items, confirmed_by, confirmed_at, outbound_shipment_id, carrier, event_id,
+			source_revision
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,
+		          $25,$26,$27,$28,$29,$30,$31) ON CONFLICT DO NOTHING`
 	updateMoneyRefund = `
 		UPDATE money_refunds
 		SET state = $2,
@@ -92,21 +118,50 @@ const (
 		    version = $4,
 		    next_check_at = $5,
 		    updated_at = $6,
-		    operation = $7,
-		    buyer_view = $8,
+		    failure_code = $7,
+		    receipt_status = $8,
+		    succeeded_at = $9,
+		    attempt_no = $10,
+		    calculation_version = $11,
+		    amount = $12,
+		    goods = $13,
+		    outbound = $14,
+		    ranges = $15,
 		    delivery = 'pending',
 		    failure_changed_at = CASE WHEN (state = 'failed') <> ($2 = 'failed')
 		        THEN clock_timestamp() ELSE failure_changed_at END
-		WHERE id = $1 AND version = $4 - 1`
+		WHERE id = $1 AND state = $16 AND version = $4 - 1`
 	saveMoneyAttempt = `
-		INSERT INTO money_refund_attempts (refund_id, attempt_no, attempt_key, provider_id, attempt)
-		VALUES ($1,$2,$3,nullif($4,''),$5)
+		INSERT INTO money_refund_attempts (
+		    refund_id, attempt_no, attempt_key, provider_id, request_digest,
+		    state, started_at, checked_at, request, result
+		) VALUES ($1,$2,$3,nullif($4,''),$5,$6,$7,$8,$9,$10)
 		ON CONFLICT (refund_id, attempt_no) DO UPDATE
 		SET provider_id = EXCLUDED.provider_id,
-		    attempt = EXCLUDED.attempt
+		    state = EXCLUDED.state,
+		    checked_at = EXCLUDED.checked_at,
+		    result = EXCLUDED.result
 		WHERE money_refund_attempts.attempt_key = EXCLUDED.attempt_key`
-	markMoneyRefundDelivery = `UPDATE money_refunds SET delivery = $3 WHERE id = $1 AND version = $2`
-	selectMoneyRetry        = `
+	// Сначала фиксируем адресную версию операции, затем удаляем только нашу аренду.
+	// Такой порядок совпадает с сохранением операции и постановкой проекции.
+	completeMoneyRefundDelivery = `
+		WITH locked AS MATERIALIZED (
+			SELECT id FROM money_refunds WHERE id = $3 AND version = $4 FOR NO KEY UPDATE
+		), scope AS MATERIALIZED (
+			SELECT coalesce((SELECT id FROM locked), $3::uuid) AS id,
+			       EXISTS (SELECT 1 FROM locked) AS matched
+		), done AS (
+			DELETE FROM outbox t USING scope s
+			WHERE t.id = $1 AND t.attempts = $2 AND t.attempts > 0 AND t.failed_at IS NULL
+			  AND t.kind = $6 AND t.payload = to_jsonb(s.id)
+			RETURNING s.id, s.matched
+		), marked AS (
+			UPDATE money_refunds mr
+			SET delivery = $5
+			FROM done d WHERE d.matched AND mr.id = d.id AND mr.version = $4
+		)
+		SELECT EXISTS (SELECT 1 FROM done)`
+	selectMoneyRetry = `
 		SELECT refund_id, expected_version, actor, accepted_version, accepted_at
 		FROM money_refund_commands WHERE id = $1`
 	insertMoneyRetry = `
@@ -117,12 +172,6 @@ const (
 type refundWrites struct {
 	db   *gorm.DB
 	wake func(string, time.Time)
-}
-
-type storedAttempt struct {
-	moneyrefund.Attempt
-	Request moneyrefund.CashRequest `json:"request"`
-	Result  moneyrefund.CashResult  `json:"result"`
 }
 
 func (r refundWrites) Capture(ctx context.Context, id ids.UUID, shares []moneyrefund.Payment) error {
@@ -150,9 +199,12 @@ func (r refundWrites) Confirm(
 	if err != nil {
 		return err
 	}
-	var scheduled bool
+	var scheduled, matched bool
 	query := rawSQL(ctx, r.db, confirmMoneyShares, id, string(raw), now, ports.TaskExecuteMoneyRefund)
-	err = query.Row().Scan(&scheduled)
+	err = query.Row().Scan(&scheduled, &matched)
+	if err == nil && !matched {
+		return moneyrefund.ErrConflict
+	}
 	if err == nil && scheduled && r.wake != nil {
 		r.wake(ports.TaskExecuteMoneyRefund, now)
 	}
@@ -190,50 +242,32 @@ func (r refundWrites) ForFact(ctx context.Context, f moneyrefund.Fact) (ports.Re
 
 func (r refundWrites) ForOperation(ctx context.Context, id ids.UUID) (ports.RefundWork, error) {
 	row := rawSQL(ctx, r.db, lockMoneyShareForOperation, id).Row()
-	item, err := readMoneyRefundWork(row)
+	var attempt refundAttemptRow
+	item, err := readMoneyRefundWork(row, attempt.targets()...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, moneyrefund.ErrNotFound
+	}
+	if err == nil {
+		item.Attempt, err = attempt.decode()
 	}
 	return item, err
 }
 
-func readMoneyRefundWork(row returnScanner) (ports.RefundWork, error) {
+func readMoneyRefundWork(row returnScanner, extra ...any) (ports.RefundWork, error) {
 	var item ports.RefundWork
-	var payment, ledger, operation, attempt []byte
-	var digest, delivery *string
-	err := row.Scan(
-		&payment,
-		&item.Share.Confirmed,
-		&item.Share.Version,
-		&ledger,
-		&operation,
-		&digest,
-		&delivery,
-		&attempt,
-	)
+	var share refundShareRow
+	var detail refundDetailRow
+	targets := append(share.targets(), detail.targets()...)
+	if err := row.Scan(append(targets, extra...)...); err != nil {
+		return item, err
+	}
+	var err error
+	item.Share, err = share.decode()
 	if err != nil {
 		return item, err
 	}
-	if err := json.Unmarshal(ledger, &item.Share); err != nil {
-		return item, err
-	}
-	if err := decodeOptionalJSON(payment, &item.Share.Payment); err != nil {
-		return item, err
-	}
-	if digest == nil {
-		return item, nil
-	}
-	if err := json.Unmarshal(operation, &item.Operation); err != nil {
-		return item, err
-	}
-	item.Operation.Digest, item.Operation.Delivery = *digest, *delivery
-	var saved storedAttempt
-	if err := decodeOptionalJSON(attempt, &saved); err != nil {
-		return item, err
-	}
-	item.Attempt = saved.Attempt
-	item.Attempt.Request, item.Attempt.Result, item.Attempt.Key = saved.Request, saved.Result, saved.Request.AttemptKey
-	return item, nil
+	item.Operation, err = detail.decode()
+	return item, err
 }
 
 func decodeOptionalJSON(raw []byte, target any) error {
@@ -244,60 +278,129 @@ func decodeOptionalJSON(raw []byte, target any) error {
 }
 
 func (r refundWrites) SaveShare(ctx context.Context, a moneyrefund.Address, s moneyrefund.Share) error {
-	raw, err := json.Marshal(s)
+	accepted, err := json.Marshal(s.Accepted)
 	if err != nil {
 		return err
 	}
+	query := updateMoneyShare
+	key := any(s.Version - 1)
 	if s.Version == 1 && s.Payment == nil {
-		return r.writeOne(ctx, insertMoneyShare, a.PurchaseID, a.TenantID, a.OrderID, string(raw))
+		query, key = insertMoneyShare, a.OrderID
 	}
-	return r.writeOne(ctx, updateMoneyShare, a.PurchaseID, a.TenantID, s.Version-1, string(raw))
+	args := []any{
+		a.PurchaseID,
+		a.TenantID,
+		key,
+		s.Blocked,
+		s.Kind,
+		string(accepted),
+		s.Assigned.Kopecks(),
+		s.Reserved.Kopecks(),
+		s.Succeeded.Kopecks(),
+		s.Summary.PendingCount,
+		s.Summary.PendingKnown.Kopecks(),
+		s.Summary.PendingUnknownCount,
+		s.Summary.FailedCount,
+		s.Summary.FailedKnown.Kopecks(),
+		s.Summary.FailedUnknownCount,
+		s.Summary.NotRequiredCount,
+		s.Summary.UpdatedAt,
+	}
+	return r.writeOne(ctx, query, args...)
 }
 
 func (r refundWrites) SaveOperation(ctx context.Context, o moneyrefund.Operation) error {
-	raw, err := json.Marshal(o)
+	calculation, err := refundCalculationArgs(o.Calculation)
 	if err != nil {
 		return err
 	}
-	public, err := json.Marshal(o.Public())
+	args := []any{
+		o.ID,
+		o.State,
+		o.Stage,
+		o.Version,
+		o.NextCheckAt,
+		o.UpdatedAt,
+		o.Failure,
+		o.ReceiptStatus,
+		o.SucceededAt,
+		o.Attempt,
+	}
+	args = append(args, calculation...)
+	if o.Version != 1 {
+		return r.writeOne(ctx, updateMoneyRefund, append(args, o.OriginState())...)
+	}
+	f := o.Fact
+	items, err := json.Marshal(f.Items)
 	if err != nil {
 		return err
 	}
-	if o.Version == 1 {
-		f := o.Fact
-		args := []any{
-			o.ID,
-			f.PurchaseID,
-			f.TenantID,
-			f.OrderID,
-			f.Kind,
-			f.BasisID,
-			o.Digest,
-			o.State,
-			o.Stage,
-			o.Version,
-			o.NextCheckAt,
-			o.UpdatedAt,
-			string(raw),
-			string(public),
-		}
-		return r.writeOne(ctx, insertMoneyRefund, args...)
+	args = append(
+		args,
+		f.PurchaseID,
+		f.TenantID,
+		f.OrderID,
+		f.Kind,
+		f.BasisID,
+		o.Digest,
+		o.CreatedAt,
+		f.ExternalCheckoutID,
+		f.At,
+		string(items),
+		f.ConfirmedBy,
+		f.ConfirmedAt,
+		f.OutboundShipmentID,
+		f.Carrier,
+		o.Source.EventID,
+		o.Source.Revision,
+	)
+	return r.writeOne(ctx, insertMoneyRefund, args...)
+}
+
+func refundCalculationArgs(c *moneyrefund.Calculation) ([]any, error) {
+	if c == nil {
+		return []any{nil, nil, nil, nil, nil}, nil
 	}
-	args := []any{o.ID, o.State, o.Stage, o.Version, o.NextCheckAt, o.UpdatedAt, string(raw), string(public)}
-	return r.writeOne(ctx, updateMoneyRefund, args...)
+	ranges, err := json.Marshal(c.Ranges)
+	return []any{c.Version, c.Amount.Kopecks(), c.Goods.Kopecks(), c.Outbound.Kopecks(), string(ranges)}, err
 }
 
 func (r refundWrites) SaveAttempt(ctx context.Context, id ids.UUID, a moneyrefund.Attempt) error {
-	raw, err := json.Marshal(storedAttempt{Attempt: a, Request: a.Request, Result: a.Result})
+	request, err := json.Marshal(a.Request)
 	if err != nil {
 		return err
 	}
-	return r.writeOne(ctx, saveMoneyAttempt, id, a.Number, a.Key, a.ProviderID, string(raw))
+	result, err := json.Marshal(a.Result)
+	if err != nil {
+		return err
+	}
+	args := []any{
+		id,
+		a.Number,
+		a.Key,
+		a.ProviderID,
+		a.Digest,
+		a.State,
+		a.StartedAt,
+		a.CheckedAt,
+		string(request),
+		string(result),
+	}
+	return r.writeOne(ctx, saveMoneyAttempt, args...)
 }
 
-func (r refundWrites) MarkDelivery(ctx context.Context, id ids.UUID, version int64, state string) error {
-	_, err := execSQL(ctx, r.db, markMoneyRefundDelivery, id, version, state)
-	return err
+func (r refundWrites) CompleteDelivery(
+	ctx context.Context, task ports.Task, id ids.UUID, version int64, state string,
+) error {
+	var done bool
+	args := []any{task.ID, task.Attempts, id, version, state, ports.TaskProjectMoneyRefund}
+	if err := rawSQL(ctx, r.db, completeMoneyRefundDelivery, args...).Row().Scan(&done); err != nil {
+		return err
+	}
+	if !done {
+		return ports.ErrTaskClaimConflict
+	}
+	return nil
 }
 
 func (r refundWrites) RetryCommand(ctx context.Context, id ids.UUID) (ports.RefundCommand, error) {

@@ -5,8 +5,11 @@ package postgres_test
 import (
 	"context"
 	"errors"
+
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	apprefund "github.com/proshop-app/proshop-marketplace/internal/application/moneyrefund"
@@ -80,17 +83,22 @@ func TestMoneyRefundSQLAndBuyerJoins(t *testing.T) {
 
 	newEvent := event
 	newEvent.EventID = "refund:0:2"
-	newEvent.Snapshot.Revision--
+	newEvent.Snapshot.Revision++
 	b.counter.reset()
 	if err := b.returns.ApplyEvent(ctx, newEvent); err != nil {
 		t.Fatal(err)
 	}
 	assertRefundSQL(t, b, "basis-duplicate", 4)
 
+	page, err := b.refunds.List(ctx, "all", "t1", "", "")
+	if err != nil || len(page.Items) != 1 || page.Items[0].Version != 1 ||
+		page.Items[0].Amount == nil || page.Items[0].Amount.Kopecks() != 10000 {
+		t.Fatalf("повтор основания создал или изменил операцию: %+v, %v", page, err)
+	}
 	b.execute(t, apprefund.TaskExecute)
 	assertRefundSQL(t, b, "execute-with-stub", 14)
 	b.execute(t, apprefund.TaskProjection)
-	assertRefundSQL(t, b, "projection", 4)
+	assertRefundSQL(t, b, "projection", 3)
 	if len(b.seller.projections) != 1 || b.seller.projections[0].Refund.MoneyRefund.State != moneyrefund.Succeeded {
 		t.Fatalf("проекция продавцу: %+v", b.seller.projections)
 	}
@@ -174,28 +182,27 @@ func (b *refundBench) execute(t *testing.T, kind string) {
 	t.Helper()
 	ctx := context.Background()
 	b.counter.reset()
-	now := b.clock.Now()
-	batch, err := b.queue.Claim(ctx, ports.ClaimRequest{
-		Kinds:      []string{kind},
-		Limit:      1,
-		PerTenant:  1,
-		Now:        now,
-		LeaseUntil: now.Add(time.Minute),
-	})
-	if err != nil || len(batch.Tasks) != 1 {
-		t.Fatalf("аренда %s: %+v, %v", kind, batch, err)
-	}
-	task := batch.Tasks[0]
+	task := b.claimMoneyTask(t, kind, time.Minute)
+	var err error
 	switch kind {
 	case apprefund.TaskExecute:
 		err = b.refunds.Execute(ctx, task)
 	case apprefund.TaskProjection:
-		err = b.refunds.Project(ctx, task)
+		complete, err := b.refunds.Project(ctx, task)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if complete != nil {
+			if err := complete(ctx); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.queue.Complete(ctx, task.ID, task.Attempts, now); err != nil {
+	if err := b.queue.Complete(ctx, task.ID, task.Attempts, b.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -203,14 +210,18 @@ func (b *refundBench) execute(t *testing.T, kind string) {
 func TestMoneyRefundOldPaymentAndUnclaimed(t *testing.T) {
 	ctx := context.Background()
 	b := newRefundBench(t)
-	oldCheckout := b.orderedPurchase(t, 93)
-	old := oldCheckout.ID()
-	oldEvent := refundEvent(t, b, old, "t1", oldCheckout.Groups()[0].OrderID)
+	old, oldOrders := b.paidPurchase(t, 93)
+	// У оплаченной до этой версии покупки не было строки платежа и сохранённых долей.
+	if _, err := b.pool.Exec(ctx, "DELETE FROM marketplace_payments WHERE id = $1", old); err != nil {
+		t.Fatal(err)
+	}
+	oldEvent := refundEvent(t, b, old, "t1", oldOrders["t1"])
 	if err := b.returns.ApplyEvent(ctx, oldEvent); err != nil {
 		t.Fatal(err)
 	}
 	card, err := b.returns.Get(ctx, buyerA, old, "t1", oldEvent.Snapshot.ID)
-	if err != nil || card.MoneyRefund == nil || card.MoneyRefund.Reason != moneyrefund.PaymentUnavailable {
+	if err != nil || card.MoneyRefund == nil || card.MoneyRefund.Reason != moneyrefund.PaymentUnavailable ||
+		card.MoneyRefund.Amount != nil {
 		t.Fatalf("старая оплата: %+v, %v", card.MoneyRefund, err)
 	}
 	purchase, orders := b.paidPurchase(t, 91)
@@ -319,6 +330,120 @@ func TestMoneyRefundConflictingFactsKeepSingleObligation(t *testing.T) {
 		detail, err := b.refunds.Detail(ctx, item.ID, "", "")
 		if err != nil || !detail.Share.Blocked || detail.Stage != moneyrefund.Reconciling || detail.Attempt > 0 {
 			t.Fatalf("противоречие должно остановить отправку: %+v, %v", detail, err)
+		}
+	}
+}
+
+func TestMoneyRefundTwoReceiptsPayDeliveryOnce(t *testing.T) {
+	ctx := context.Background()
+	b := newRefundBench(t)
+	c := b.orderedPurchaseWithQuantity(t, 115, 2)
+	group := c.Groups()[0]
+	first := refundEvent(t, b, c.ID(), group.TenantID, group.OrderID)
+	second := refundEvent(t, b, c.ID(), group.TenantID, group.OrderID)
+	second.Snapshot.ID, second.EventID = returnKey2, "refund:0:115"
+	captureShareWithDelivery(t, b, first)
+
+	start, done := make(chan struct{}), make(chan error, 2)
+	for _, event := range []appreturns.Event{first, second} {
+		safego.Go("refund.test-partial-receipt", func() {
+			<-start
+			done <- b.returns.ApplyEvent(ctx, event)
+		})
+	}
+	close(start)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.execute(t, apprefund.TaskExecute)
+	b.execute(t, apprefund.TaskExecute)
+
+	page, err := b.refunds.List(ctx, moneyrefund.Succeeded, string(group.TenantID), "", "")
+	if err != nil || len(page.Items) != 2 {
+		t.Fatalf("итог двух приёмок: %+v, %v", page, err)
+	}
+	firstSum, secondSum := page.Items[0], page.Items[1]
+	if firstSum.Outbound == nil || secondSum.Outbound == nil || firstSum.Amount == nil || secondSum.Amount == nil ||
+		firstSum.Outbound.Kopecks()+secondSum.Outbound.Kopecks() != 1250 ||
+		(firstSum.Outbound.IsZero() == secondSum.Outbound.IsZero()) ||
+		firstSum.Amount.Kopecks()+secondSum.Amount.Kopecks() != 21250 {
+		t.Fatalf("доставка должна пройти один раз: %+v, %+v", firstSum.Detail, secondSum.Detail)
+	}
+
+	detail, err := b.refunds.Detail(ctx, firstSum.ID, "", "")
+	if err != nil || detail.Share.Succeeded.Kopecks() != 21250 || !detail.Share.Reserved.IsZero() ||
+		detail.Share.Accepted["p1"] != 2 {
+		t.Fatalf("итог доли: %+v, %v", detail.Share, err)
+	}
+}
+
+func captureShareWithDelivery(t *testing.T, b *refundBench, event appreturns.Event) {
+	t.Helper()
+	s := event.Snapshot
+	payment := moneyrefund.Payment{
+		Address: moneyrefund.Address{
+			PurchaseID:         event.PurchaseID,
+			TenantID:           s.TenantID,
+			GroupID:            s.GroupID,
+			OrderID:            s.OrderID,
+			ExternalCheckoutID: s.ExternalCheckoutID,
+		},
+		Amount:   money.FromKopecks(21250),
+		Outbound: money.FromKopecks(1250),
+		Lines:    []moneyrefund.PaidLine{{ItemID: "p1", Quantity: 2, Paid: money.FromKopecks(20000)}},
+	}
+	err := b.uow.Do(context.Background(), func(ctx context.Context, tx ports.Tx) error {
+		store := tx.MoneyRefunds()
+		if err := store.Capture(ctx, event.PurchaseID, []moneyrefund.Payment{payment}); err != nil {
+			return err
+		}
+		return store.Confirm(ctx, event.PurchaseID, map[ids.TenantID]string{s.TenantID: s.OrderID}, b.clock.Now())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMoneyRefundShareChecksAndVersion(t *testing.T) {
+	ctx := context.Background()
+	b := newRefundBench(t)
+	purchase, orders := b.paidPurchase(t, 116)
+	fact := unclaimedFact(purchase, "t1", orders["t1"])
+	var stale moneyrefund.Share
+	err := b.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		work, err := tx.MoneyRefunds().ForFact(ctx, fact)
+		stale = work.Share
+		stale.Version++
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.refunds.ApplyFact(ctx, "orders:0:116", fact); err != nil {
+		t.Fatal(err)
+	}
+	err = b.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		return tx.MoneyRefunds().SaveShare(ctx, fact.Address, stale)
+	})
+	if !errors.Is(err, moneyrefund.ErrConflict) {
+		t.Fatalf("устаревшая версия доли: %v", err)
+	}
+
+	const update = `UPDATE money_refund_shares SET assigned = $3, reserved = $4, succeeded = $5
+		WHERE purchase_id = $1 AND tenant_id = $2`
+	cases := [][3]int64{
+		{10001, 0, 0},
+		{10000, -1, 0},
+		{10000, 0, -1},
+		{10000, 5000, 5001},
+	}
+	for _, values := range cases {
+		_, err := b.pool.Exec(ctx, update, purchase, "t1", values[0], values[1], values[2])
+		var failure *pgconn.PgError
+		if !errors.As(err, &failure) || failure.Code != "23514" {
+			t.Fatalf("PostgreSQL принял недопустимые суммы %v: %v", values, err)
 		}
 	}
 }

@@ -188,6 +188,6 @@ func identityEnv(t *testing.T, tokens ports.IdentityTokens, options ...func(*tra
 	t.Helper()
 	return newEnv(t, append(options, func(deps *transport.Deps) {
 		deps.Auth = appbuyer.NewAuth(nil, nil, tokens, nil, nil, nil, testBuyerAuth)
-		deps.OperatorAuth = appoperator.NewAuth(tokens, nil, nil, nil, nil, testOperator)
+		deps.OperatorAuth = appoperator.NewAuth(tokens, nil, nil, nil, nil, nil, testOperator)
 	})...)
 }

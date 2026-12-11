@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	transport "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
 )
 
@@ -23,7 +24,7 @@ func TestMoneyRefundRetryRequiresLiveNamedSession(t *testing.T) {
 	const origin = "https://admin.example"
 	current := &liveRefundSession{}
 	e := newEnv(t, func(deps *transport.Deps) {
-		deps.OperatorAuth.WithSessionReader(current)
+		deps.OperatorAuth = testOperatorAuth(fake.NewClock(t0), &fake.IDs{}, current)
 	})
 	credentials := `{"email":"op@example.test","password":"password"}`
 	login := operatorCall(t, e, http.MethodPost, sessionPath, credentials, "", origin)

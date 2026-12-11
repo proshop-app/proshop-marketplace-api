@@ -1,9 +1,19 @@
 package moneyrefund
 
-import "github.com/proshop-app/proshop-marketplace/pkg/money"
+import (
+	"time"
 
-// UpdateSummary переносит вклад операции между состояниями без чтения других операций.
-func (s *Share) UpdateSummary(before, current Operation) error {
+	"github.com/proshop-app/proshop-marketplace/pkg/money"
+)
+
+// UpdateProjection поднимает версии и переносит вклад операции без чтения других операций.
+func (s *Share) UpdateProjection(before Operation, current *Operation, now time.Time) error {
+	current.advance(now)
+	s.Version++
+	return s.updateSummary(before, *current)
+}
+
+func (s *Share) updateSummary(before, current Operation) error {
 	s.Summary.Currency = RUB
 	if s.Confirmed {
 		s.Summary.Mode = Test

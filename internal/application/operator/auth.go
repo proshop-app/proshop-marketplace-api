@@ -35,6 +35,7 @@ type Auth struct {
 // NewAuth собирает вход через порты, без зависимости от Redis и Argon2.
 func NewAuth(
 	tokens ports.IdentityTokens,
+	sessions ports.OperatorSessionReader,
 	limiter ports.RateLimiter,
 	passwords ports.PasswordVerifier,
 	ids ports.IDs,
@@ -43,6 +44,7 @@ func NewAuth(
 ) *Auth {
 	return &Auth{
 		tokens:    tokens,
+		sessions:  sessions,
 		limiter:   limiter,
 		passwords: passwords,
 		ids:       ids,
@@ -52,15 +54,9 @@ func NewAuth(
 	}
 }
 
-// WithSessionReader добавляет проверку отзыва сессии для денежных команд.
-func (a *Auth) WithSessionReader(sessions ports.OperatorSessionReader) *Auth {
-	a.sessions = sessions
-	return a
-}
-
 // RequireLive проверяет живую сессию уже аутентифицированного оператора.
 func (a *Auth) RequireLive(ctx context.Context, key string) error {
-	if a == nil || a.sessions == nil || key == "" {
+	if a.sessions == nil || key == "" {
 		return operator.ErrUnauthorized
 	}
 	active, err := a.sessions.Active(ctx, identity.HashToken(key), credentialSubject(a.cfg))
@@ -128,7 +124,7 @@ func (a *Auth) Login(
 
 // Current проверяет срок, отзыв конфигурацией и актуальную роль на каждом запросе.
 func (a *Auth) Current(ctx context.Context, token string) (operator.Principal, error) {
-	if a == nil || a.tokens == nil || a.cfg.PasswordHash == "" || token == "" {
+	if a.tokens == nil || a.cfg.PasswordHash == "" || token == "" {
 		return operator.Principal{}, operator.ErrUnauthorized
 	}
 	access, err := a.tokens.Authenticate(ctx, token)
@@ -145,7 +141,7 @@ func (a *Auth) Current(ctx context.Context, token string) (operator.Principal, e
 
 // Profile разрешает silent refresh только для загрузки профиля оператора.
 func (a *Auth) Profile(ctx context.Context, token, key string) (operator.Principal, ports.IdentityAccess, error) {
-	if a == nil || a.tokens == nil || a.cfg.PasswordHash == "" {
+	if a.tokens == nil || a.cfg.PasswordHash == "" {
 		return operator.Principal{}, ports.IdentityAccess{}, operator.ErrUnauthorized
 	}
 
@@ -160,7 +156,7 @@ func (a *Auth) Profile(ctx context.Context, token, key string) (operator.Princip
 
 // Refresh выдаёт новый access, проверяя живые полномочия конфигурации.
 func (a *Auth) Refresh(ctx context.Context, key string) (operator.Principal, ports.IdentityAccess, error) {
-	if a == nil || a.tokens == nil || a.cfg.PasswordHash == "" {
+	if a.tokens == nil || a.cfg.PasswordHash == "" {
 		return operator.Principal{}, ports.IdentityAccess{}, operator.ErrUnauthorized
 	}
 
@@ -196,7 +192,7 @@ func (a *Auth) principal(access ports.IdentityAccess) (operator.Principal, error
 
 // Logout отзывает только refresh; JWT проверяется stateless до exp.
 func (a *Auth) Logout(ctx context.Context, key string) error {
-	if a == nil || key == "" {
+	if key == "" {
 		return nil
 	}
 

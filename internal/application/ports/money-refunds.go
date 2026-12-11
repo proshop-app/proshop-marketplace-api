@@ -32,7 +32,7 @@ type MoneyRefundStore interface {
 	SaveShare(context.Context, moneyrefund.Address, moneyrefund.Share) error
 	SaveOperation(context.Context, moneyrefund.Operation) error
 	SaveAttempt(context.Context, ids.UUID, moneyrefund.Attempt) error
-	MarkDelivery(context.Context, ids.UUID, int64, string) error
+	CompleteDelivery(context.Context, Task, ids.UUID, int64, string) error
 	RetryCommand(context.Context, ids.UUID) (RefundCommand, error)
 	SaveRetry(context.Context, RefundCommand) error
 }
