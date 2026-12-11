@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	contractVersion         = 19
-	generationSchemaVersion = 17
+	contractVersion         = 20
+	generationSchemaVersion = 18
 	apiPath                 = "/api/v1/internal/marketplace"
 	batchLimit              = 200
 	requestLimit            = 4 << 20
@@ -184,6 +184,26 @@ func (x *Index) Get(ctx context.Context, id string) (ports.OfferDocument, bool, 
 
 	doc, err := fromDocument(result)
 
+	return doc, err == nil, err
+}
+
+// GetByURL читает карточку или подтверждает, что адрес занят скрытым предложением.
+func (x *Index) GetByURL(ctx context.Context, slug, url string) (ports.OfferDocument, bool, error) {
+	var result offerDocument
+	status, err := x.read(ctx, "/offer-by-url", offerAddress{SellerSlug: slug, URL: url}, &result)
+	if status == http.StatusNotFound {
+		return ports.OfferDocument{}, false, nil
+	}
+	if err != nil {
+		return ports.OfferDocument{}, false, err
+	}
+	if result.SellerSlug != slug || result.URL != url {
+		return ports.OfferDocument{}, false, ErrUnavailable.WithMessage("поиск вернул другой адрес предложения")
+	}
+	if !result.Visible {
+		return ports.OfferDocument{}, true, nil
+	}
+	doc, err := fromDocument(result)
 	return doc, err == nil, err
 }
 

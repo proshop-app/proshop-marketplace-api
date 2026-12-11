@@ -295,7 +295,7 @@ func (s *server) buildCatalogQueries(deps serviceDependencies, app *services) {
 	resyncing := deps.resyncing
 	readPool := s.store.pools.Class(ports.DatabaseRead)
 	features := postgres.NewCatalogFeatures(readPool)
-	urls := postgres.NewOfferURLs(readPool)
+	urls := postgres.NewOfferURLs(readPool, now)
 	queries := appcatalog.NewQueries(uow, s.store.index, resyncing, features, features, now, urls)
 	promotions := apppromotion.NewService(uow, now, identities, s.store.index, apppromotion.Config{
 		Catalog:         queries,

@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -35,9 +37,51 @@ const (
 	offerURLRows = `
         SELECT product_id, card->>'url' FROM catalog_products WHERE tenant_id = $1 ORDER BY product_id`
 	offerURLHistoryCount = `SELECT count(*) FROM catalog_offer_url_history WHERE tenant_id = $1`
-	testShopOfferPath    = "/api/v1/shops/t1/offers/"
-	testOfferIDPath      = "/api/v1/catalog/offers/t1~p1"
+	offerURLAdvisoryWait = `
+        SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = $1 AND locktype = 'advisory' AND NOT granted)`
+	testShopOfferPath = "/api/v1/shops/t1/offers/"
+	testOfferIDPath   = "/api/v1/catalog/offers/t1~p1"
 )
+
+type offerURLHistoryTrace struct {
+	queries int
+}
+
+func (trace *offerURLHistoryTrace) TraceQueryStart(
+	ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData,
+) context.Context {
+	trace.queries++
+	return ctx
+}
+
+func (*offerURLHistoryTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestOfferURLHistoryCachesMiss(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	cfg := pool.Config()
+	trace := &offerURLHistoryTrace{}
+	cfg.ConnConfig.Tracer = trace
+	readPool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer readPool.Close()
+
+	clock := fake.NewClock(time.Time{})
+	history := postgres.NewOfferURLs(postgres.Single(readPool), clock)
+	for _, want := range []int{1, 1, 2} {
+		if want == 2 {
+			clock.Advance(2 * time.Second)
+		}
+		if _, err := history.ByURL(ctx, "t1", "missing"); !errors.Is(err, catalog.ErrOfferNotFound) {
+			t.Fatal(err)
+		}
+		if trace.queries != want {
+			t.Fatalf("SQL-запросов: %d, ожидалось %d", trace.queries, want)
+		}
+	}
+}
 
 func TestOfferURLMigration(t *testing.T) {
 	ctx := context.Background()
@@ -71,18 +115,91 @@ func TestOfferURLMigration(t *testing.T) {
 	assertOfferURLHistoryCount(t, pool, 0)
 }
 
+func TestOfferURLConcurrentBatches(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	uow := postgres.NewUnitOfWork(pool)
+	seedMigrationParticipant(t, pool, uow, "t1")
+	seedMigrationParticipant(t, pool, uow, "t2")
+
+	winner, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = winner.Rollback(ctx) }()
+	keys, urls := []string{"p1", "p2"}, []string{"same", "other"}
+	if _, err := winner.Exec(ctx, offerURLSeed, "t1", "Товар", keys, urls); err != nil {
+		t.Fatal(err)
+	}
+
+	contender, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer contender.Release()
+	pid := contender.Conn().PgConn().PID()
+	finished := make(chan error, 1)
+	go func() {
+		_, err := contender.Exec(ctx, offerURLSeed, "t1", "Товар", []string{"p3", "p4"}, []string{"same", "third"})
+		finished <- err
+	}()
+	defer func() {
+		if finished != nil {
+			_ = winner.Rollback(context.Background())
+			cancel()
+			<-finished
+		}
+	}()
+	awaitOfferURLLock(ctx, t, pool, pid)
+
+	if _, err := pool.Exec(ctx, offerURLSeed, "t2", "Товар", []string{"p1"}, []string{"same"}); err != nil {
+		t.Fatal("пачка другого магазина:", err)
+	}
+	if err := winner.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	err = <-finished
+	finished = nil
+	if err != nil {
+		t.Fatal("конкурирующая пачка:", err)
+	}
+	assertOfferURLs(t, pool, "t1", map[string]string{
+		"p1": "same",
+		"p2": "other",
+		"p3": "same-7bc3ca68769437ce986455407dab2a1f",
+		"p4": "third",
+	})
+	assertOfferURLs(t, pool, "t2", map[string]string{"p1": "same"})
+}
+
+func awaitOfferURLLock(ctx context.Context, t *testing.T, pool *pgxpool.Pool, pid uint32) {
+	t.Helper()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var blocked bool
+		if err := pool.QueryRow(ctx, offerURLAdvisoryWait, pid).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("конкурирующая пачка не дождалась блокировки адреса")
+		case <-tick.C:
+		}
+	}
+}
+
 func TestOfferByURL(t *testing.T) {
 	pool := testPool(t)
 	uow := postgres.NewUnitOfWork(pool)
 	seedMigrationParticipant(t, pool, uow, "t1")
 
 	index := fake.NewIndex()
-	reads := 0
-	index.BeforeGet = func(_ context.Context, _ string) error {
-		reads++
-		return nil
-	}
-	urls := postgres.NewOfferURLs(postgres.Single(pool))
+	urls := postgres.NewOfferURLs(postgres.Single(pool), fake.NewClock(time.Time{}))
 	queries := appcatalog.NewQueries(uow, index, nil, nil, nil, nil, urls)
 	handler := apphttp.NewHandler(apphttp.Deps{
 		Catalog:                queries,
@@ -104,6 +221,14 @@ func TestOfferByURL(t *testing.T) {
 		t.Fatal(second)
 	}
 	assertOfferURLHistoryCount(t, pool, 1)
+
+	// История разрешает прежний адрес даже при отставании индексирования.
+	publishURLOffer(t, index, "p1", "indexed", true)
+	previous := offerURLRequest(handler, testShopOfferPath+initial, true)
+	assertOfferURLResponse(t, previous, http.StatusOK, "indexed")
+	pending := offerURLRequest(handler, testShopOfferPath+current, true)
+	assertOfferURLResponse(t, pending, http.StatusNotFound, "catalog.offer_not_found")
+
 	publishURLOffer(t, index, "p1", current, true)
 
 	byID := offerURLRequest(handler, testOfferIDPath+"?deliveryCarrier=cdek&deliveryRegion=RU-MOW", true)
@@ -119,9 +244,6 @@ func TestOfferByURL(t *testing.T) {
 				t.Fatal(key, byURL.Header(), byID.Header())
 			}
 		}
-	}
-	if reads != 3 {
-		t.Fatal("на каждую успешную карточку нужен один запрос к поиску", reads)
 	}
 
 	for _, url := range []string{"missing", "/api/v1/shops/t2/offers/pervaya"} {
@@ -140,9 +262,6 @@ func TestOfferByURL(t *testing.T) {
 	}
 	withoutMoneyUnit := offerURLRequest(handler, testShopOfferPath+current, false)
 	assertOfferURLResponse(t, withoutMoneyUnit, http.StatusConflict, "api.money_unit_required")
-	if reads != 3 {
-		t.Fatal("промах по адресу и ошибка параметров не читают поиск", reads)
-	}
 
 	reused := saveOfferURL(t, uow, "p2", "pervaya", 2)
 	publishURLOffer(t, index, "p2", reused, true)
@@ -156,6 +275,11 @@ func TestOfferByURL(t *testing.T) {
 	publishURLOffer(t, index, "p2", reused, false)
 	hidden := offerURLRequest(handler, testShopOfferPath+"pervaya", true)
 	assertOfferURLResponse(t, hidden, http.StatusNotFound, "catalog.offer_not_found")
+	hiddenByID := offerURLRequest(handler, "/api/v1/catalog/offers/t1~p2", true)
+	assertOfferURLResponse(t, hiddenByID, http.StatusNotFound, "catalog.offer_not_found")
+	if hiddenByID.Header().Get("Cache-Control") != hidden.Header().Get("Cache-Control") {
+		t.Fatal(hiddenByID.Header(), hidden.Header())
+	}
 }
 
 func assertOfferURLs(t *testing.T, pool *pgxpool.Pool, tenant string, want map[string]string) {
