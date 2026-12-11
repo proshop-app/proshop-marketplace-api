@@ -108,14 +108,16 @@ func cacheMetadata(t *testing.T, pool *pgxpool.Pool) [3]int64 {
 }
 
 func cacheProductEvent(n int, revision int64) appcatalog.ProductEvent {
+	productID := ids.ProductID(fmt.Sprintf("p%03d", n))
 	return appcatalog.ProductEvent{
 		Snapshot: catalog.Snapshot{
 			TenantID:  "t1",
-			ProductID: ids.ProductID(fmt.Sprintf("p%03d", n)),
+			ProductID: productID,
 			Revision:  revision,
 			At:        time.Now(),
 			Card: catalog.Card{
 				Name:        "Товар",
+				URL:         string(productID),
 				Visible:     true,
 				Marketplace: &taxonomy.Card{CategoryID: "c1", Published: true},
 			},
