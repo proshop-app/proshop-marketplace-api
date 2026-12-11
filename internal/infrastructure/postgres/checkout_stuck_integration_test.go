@@ -43,6 +43,11 @@ const (
 		SET LOCAL jit = on;
 		SET LOCAL jit_above_cost = 100000`
 	stuckReleasePlan = `DEALLOCATE stuck_page`
+	stuckBackfillIDs = `
+		SELECT checkout_id::text
+		FROM checkout_groups
+		WHERE stuck_at <= $1
+		ORDER BY stuck_at, checkout_id`
 )
 
 type stuckPagePlan struct {
@@ -121,11 +126,14 @@ func TestStuckCheckoutBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trace := &checkoutListTrace{}
-	traced := checkoutListUnitOfWork(t, pool, trace)
-	page := checkoutListRead(t, traced, trace, checkout.Filter{OrdersOnly: true, Limit: 10, StuckBefore: at(15)})
-	if len(page) != 2 || page[0].ID() != deferred || page[1].ID() != purchases[3].ID() {
-		t.Fatalf("миграция не восстановила отложенную покупку и давнее ожидание: %+v", page)
+	// Проверяем результат на версии 74, до таблиц, присоединяемых текущим чтением.
+	rows, err := pool.Query(ctx, stuckBackfillIDs, at(15))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(ids) != 2 || ids[0] != string(deferred) || ids[1] != string(purchases[3].ID()) {
+		t.Fatalf("миграция не восстановила отложенную покупку и давнее ожидание: %v, %v", ids, err)
 	}
 }
 
