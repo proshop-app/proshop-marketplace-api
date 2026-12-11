@@ -18,9 +18,12 @@ const (
 		SELECT c.id, c.buyer_id, c.version, c.created_at, c.updated_at, c.expires_at, c.promos,
 			COALESCE((
 				SELECT jsonb_agg(to_jsonb(l) - 'cart_id' ||
-                    jsonb_build_object('url', COALESCE(p.card->>'url', '')) ORDER BY l.position)
+                    jsonb_build_object('url', COALESCE(p.url, '')) ORDER BY l.position)
                 FROM cart_lines l
-                LEFT JOIN catalog_products p USING (tenant_id, product_id)
+                LEFT JOIN LATERAL (
+                    SELECT card->>'url' AS url FROM catalog_products
+                    WHERE tenant_id = l.tenant_id AND product_id = l.product_id OFFSET 0
+                ) p ON true
                 WHERE l.cart_id = c.id
 			), '[]'::jsonb)
 		FROM carts c

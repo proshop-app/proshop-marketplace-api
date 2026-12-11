@@ -95,12 +95,21 @@ BEGIN
         RETURN NEW;
     END IF;
     base := marketplace_offer_url_base(NEW.card, NEW.product_id);
+    IF TG_OP = 'UPDATE' AND base = OLD.card->>'url' THEN
+        NEW.card := jsonb_set(NEW.card, '{url}', to_jsonb(base));
+        RETURN NEW;
+    END IF;
     candidate := base;
-    WHILE EXISTS (
-        SELECT FROM catalog_products p
-        WHERE p.tenant_id = NEW.tenant_id AND NOT p.deleted
-          AND lower(p.card->>'url') = candidate AND p.product_id <> NEW.product_id
-    ) LOOP
+    LOOP
+        -- Проверяем адрес после блокировки, чтобы увидеть завершённую запись конкурента.
+        -- 32 ключа на магазин ограничивают память блокировок даже при массовой записи.
+        PERFORM pg_advisory_xact_lock(hashtextextended(
+            NEW.tenant_id || '/' || (hashtextextended(candidate, 98) & 31)::text, 98));
+        EXIT WHEN NOT EXISTS (
+            SELECT FROM catalog_products p
+            WHERE p.tenant_id = NEW.tenant_id AND NOT p.deleted
+              AND lower(p.card->>'url') = candidate AND p.product_id <> NEW.product_id
+        );
         attempt := attempt + 1;
         IF attempt = 1 THEN
             sku := left(marketplace_product_slug(NEW.card->>'sku'), 198);
@@ -126,19 +135,12 @@ CREATE TRIGGER assign_marketplace_offer_url BEFORE INSERT OR UPDATE OF card ON c
 
 -- +goose StatementBegin
 CREATE FUNCTION remember_marketplace_offer_url() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-    previous store_summary_products;
 BEGIN
     INSERT INTO catalog_offer_url_history (tenant_id, url, product_id)
     VALUES (OLD.tenant_id, lower(OLD.card->>'url'), OLD.product_id)
     ON CONFLICT (tenant_id, url) DO UPDATE SET product_id = EXCLUDED.product_id
     WHERE catalog_offer_url_history.product_id <> EXCLUDED.product_id;
 
-    -- Сводке нужен новый адрес выбранной плитки даже при прежних цене и ранге.
-    previous := store_summary_product(OLD, true);
-    IF previous.visible AND NOT NEW.deleted AND store_summary_product(NEW, true) IS NOT DISTINCT FROM previous THEN
-        PERFORM stage_store_summary_change(NEW.tenant_id, NEW.product_id);
-    END IF;
     RETURN NULL;
 END;
 $$;
@@ -146,6 +148,108 @@ $$;
 CREATE TRIGGER remember_marketplace_offer_url AFTER UPDATE OF card ON catalog_products
     FOR EACH ROW WHEN (OLD.card->>'url' IS NOT NULL AND OLD.card->>'url' IS DISTINCT FROM NEW.card->>'url')
     EXECUTE FUNCTION remember_marketplace_offer_url();
+
+-- Адрес входит в дельту сводки из уже прочитанного снимка товара.
+ALTER TABLE store_summary_products ADD COLUMN url text NOT NULL DEFAULT '';
+UPDATE store_summary_products s
+SET url = p.card->>'url'
+FROM catalog_products p
+WHERE s.tenant_id = p.tenant_id AND s.product_id = p.product_id
+  AND s.visible AND p.card->>'url' IS NOT NULL;
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION store_summary_product(p catalog_products, allowed boolean)
+RETURNS store_summary_products LANGUAGE sql IMMUTABLE AS $$
+ SELECT p.tenant_id, p.product_id,
+  CASE WHEN NOT p.deleted AND p.card->'marketplace'->>'published' = 'true'
+   THEN COALESCE(p.card->'marketplace'->>'categoryId', '') END,
+  CASE WHEN candidate THEN COALESCE(p.card->'publication'->>'categoryId', '') END,
+  CASE WHEN candidate THEN p.price END,
+  visible,
+  CASE WHEN visible THEN COALESCE(p.card->>'name', '') ELSE '' END,
+  CASE WHEN visible THEN COALESCE(p.card->>'image', '') ELSE '' END,
+  CASE WHEN visible THEN p.store_ranked_at ELSE '-infinity'::timestamptz END,
+  CASE WHEN visible THEN p.store_ranked_revision ELSE 0 END,
+  CASE WHEN visible THEN p.sales_count ELSE 0 END,
+  CASE WHEN NOT visible THEN '' WHEN COALESCE(p.card->>'variantsId', '') = '' THEN 'product:' || p.product_id
+   ELSE 'variants:' || (p.card->>'variantsId') END,
+  CASE WHEN visible THEN p.average_rating ELSE 0 END,
+  CASE WHEN visible THEN p.ratings_count ELSE 0 END,
+  CASE WHEN visible THEN COALESCE(p.card->>'url', '') ELSE '' END
+ FROM LATERAL (
+  SELECT NOT p.deleted AND p.price IS NOT NULL AND (p.card->'publication'->>'published' = 'true') IS TRUE AS candidate
+ ) c, LATERAL (
+  SELECT candidate AND (p.card->>'visible' = 'true') IS TRUE AND allowed AS visible
+ ) v
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION record_store_summary_product() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+ before store_summary_products;
+ after store_summary_products;
+BEGIN
+ IF TG_OP = 'DELETE' THEN
+  before := store_summary_product(OLD, true);
+  IF before.raw_category IS NOT NULL OR before.price IS NOT NULL THEN
+   PERFORM stage_store_summary_change(OLD.tenant_id, OLD.product_id);
+  END IF;
+  RETURN OLD;
+ END IF;
+ IF TG_OP = 'UPDATE' THEN
+  -- Для сравнения вклада сохраняем порядок, присвоенный при его последнем изменении.
+  NEW.store_ranked_at := OLD.store_ranked_at;
+  NEW.store_ranked_revision := OLD.store_ranked_revision;
+  before := store_summary_product(OLD, true);
+ END IF;
+ after := store_summary_product(NEW, true);
+ IF after IS NOT DISTINCT FROM before THEN
+  RETURN NEW;
+ END IF;
+ -- Сам адрес не меняет порядок плиток.
+ IF TG_OP = 'UPDATE' THEN
+  before.url := after.url;
+ END IF;
+ IF after IS DISTINCT FROM before THEN
+  NEW.store_ranked_at := NEW.projected_at;
+  NEW.store_ranked_revision := NEW.revision;
+ END IF;
+
+ IF after.raw_category IS NOT NULL OR after.price IS NOT NULL
+  OR before.raw_category IS NOT NULL OR before.price IS NOT NULL THEN
+  PERFORM stage_store_summary_change(NEW.tenant_id, NEW.product_id);
+ END IF;
+ RETURN NEW;
+END;
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION save_store_summary_products(shop text, deltas store_summary_delta[]) RETURNS void LANGUAGE sql AS $$
+ DELETE FROM store_summary_products p
+  USING unnest(deltas) d
+  WHERE p.tenant_id = shop AND p.product_id = d.product_id
+   AND (d.after).raw_category IS NULL AND (d.after).price IS NULL;
+
+ INSERT INTO store_summary_products SELECT (d.after).* FROM unnest(deltas) d
+  WHERE (d.after).raw_category IS NOT NULL OR (d.after).price IS NOT NULL
+  ON CONFLICT (tenant_id, product_id) DO UPDATE
+  SET raw_category = EXCLUDED.raw_category,
+   category = EXCLUDED.category,
+   price = EXCLUDED.price,
+   visible = EXCLUDED.visible,
+   name = EXCLUDED.name,
+   image = EXCLUDED.image,
+   ranked_at = EXCLUDED.ranked_at,
+   ranked_revision = EXCLUDED.ranked_revision,
+   sales = EXCLUDED.sales,
+   rating_group = EXCLUDED.rating_group,
+   rating = EXCLUDED.rating,
+   ratings = EXCLUDED.ratings,
+   url = EXCLUDED.url;
+$$;
+-- +goose StatementEnd
 
 -- Изменение адреса в выдаче должно инвалидировать кеш готовой плитки.
 -- +goose StatementBegin
@@ -188,6 +292,94 @@ WHERE jsonb_typeof(card->'products') = 'array' AND jsonb_array_length(card->'pro
 DROP FUNCTION product_urls_in_store_summary(text, jsonb);
 
 -- +goose Down
+ALTER TABLE store_summary_products DROP COLUMN url;
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION store_summary_product(p catalog_products, allowed boolean)
+RETURNS store_summary_products LANGUAGE sql IMMUTABLE AS $$
+ SELECT p.tenant_id, p.product_id,
+  CASE WHEN NOT p.deleted AND p.card->'marketplace'->>'published' = 'true'
+   THEN COALESCE(p.card->'marketplace'->>'categoryId', '') END,
+  CASE WHEN candidate THEN COALESCE(p.card->'publication'->>'categoryId', '') END,
+  CASE WHEN candidate THEN p.price END,
+  visible,
+  CASE WHEN visible THEN COALESCE(p.card->>'name', '') ELSE '' END,
+  CASE WHEN visible THEN COALESCE(p.card->>'image', '') ELSE '' END,
+  CASE WHEN visible THEN p.store_ranked_at ELSE '-infinity'::timestamptz END,
+  CASE WHEN visible THEN p.store_ranked_revision ELSE 0 END,
+  CASE WHEN visible THEN p.sales_count ELSE 0 END,
+  CASE WHEN NOT visible THEN '' WHEN COALESCE(p.card->>'variantsId', '') = '' THEN 'product:' || p.product_id
+   ELSE 'variants:' || (p.card->>'variantsId') END,
+  CASE WHEN visible THEN p.average_rating ELSE 0 END,
+  CASE WHEN visible THEN p.ratings_count ELSE 0 END
+ FROM LATERAL (
+  SELECT NOT p.deleted AND p.price IS NOT NULL AND (p.card->'publication'->>'published' = 'true') IS TRUE AS candidate
+ ) c, LATERAL (
+  SELECT candidate AND (p.card->>'visible' = 'true') IS TRUE AND allowed AS visible
+ ) v
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION record_store_summary_product() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+ before store_summary_products;
+ after store_summary_products;
+BEGIN
+ IF TG_OP = 'DELETE' THEN
+  before := store_summary_product(OLD, true);
+  IF before.raw_category IS NOT NULL OR before.price IS NOT NULL THEN
+   PERFORM stage_store_summary_change(OLD.tenant_id, OLD.product_id);
+  END IF;
+  RETURN OLD;
+ END IF;
+ IF TG_OP = 'UPDATE' THEN
+  -- Для сравнения вклада сохраняем порядок, присвоенный при его последнем изменении.
+  NEW.store_ranked_at := OLD.store_ranked_at;
+  NEW.store_ranked_revision := OLD.store_ranked_revision;
+  before := store_summary_product(OLD, true);
+ END IF;
+ after := store_summary_product(NEW, true);
+ IF after IS NOT DISTINCT FROM before THEN
+  RETURN NEW;
+ END IF;
+ NEW.store_ranked_at := NEW.projected_at;
+ NEW.store_ranked_revision := NEW.revision;
+
+ IF after.raw_category IS NOT NULL OR after.price IS NOT NULL
+  OR before.raw_category IS NOT NULL OR before.price IS NOT NULL THEN
+  PERFORM stage_store_summary_change(NEW.tenant_id, NEW.product_id);
+ END IF;
+ RETURN NEW;
+END;
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION save_store_summary_products(shop text, deltas store_summary_delta[]) RETURNS void LANGUAGE sql AS $$
+ DELETE FROM store_summary_products p
+  USING unnest(deltas) d
+  WHERE p.tenant_id = shop AND p.product_id = d.product_id
+   AND (d.after).raw_category IS NULL AND (d.after).price IS NULL;
+
+ INSERT INTO store_summary_products SELECT (d.after).* FROM unnest(deltas) d
+  WHERE (d.after).raw_category IS NOT NULL OR (d.after).price IS NOT NULL
+  ON CONFLICT (tenant_id, product_id) DO UPDATE
+  SET raw_category = EXCLUDED.raw_category,
+   category = EXCLUDED.category,
+   price = EXCLUDED.price,
+   visible = EXCLUDED.visible,
+   name = EXCLUDED.name,
+   image = EXCLUDED.image,
+   ranked_at = EXCLUDED.ranked_at,
+   ranked_revision = EXCLUDED.ranked_revision,
+   sales = EXCLUDED.sales,
+   rating_group = EXCLUDED.rating_group,
+   rating = EXCLUDED.rating,
+   ratings = EXCLUDED.ratings;
+$$;
+-- +goose StatementEnd
+
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION invalidate_store_card_cache() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE list_version bigint;

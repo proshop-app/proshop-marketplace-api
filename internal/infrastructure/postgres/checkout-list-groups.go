@@ -18,9 +18,12 @@ const selectCheckoutListGroups = `
         g.tenant_id, g.external_checkout_id,
         CASE WHEN jsonb_typeof(g.lines) = 'array' THEN COALESCE((
             SELECT jsonb_agg(CASE WHEN jsonb_typeof(line) = 'object' THEN
-                line || jsonb_build_object('url', COALESCE(p.card->>'url', '')) ELSE line END ORDER BY n)
+                line || jsonb_build_object('url', COALESCE(p.url, '')) ELSE line END ORDER BY n)
             FROM jsonb_array_elements(g.lines) WITH ORDINALITY AS items(line, n)
-            LEFT JOIN catalog_products p ON p.tenant_id = g.tenant_id AND p.product_id = line->>'productId'
+            LEFT JOIN LATERAL (
+                SELECT card->>'url' AS url FROM catalog_products
+                WHERE tenant_id = g.tenant_id AND product_id = line->>'productId' OFFSET 0
+            ) p ON true
         ), '[]') ELSE g.lines END,
         g.goods, g.quote_status, g.quote_reason, g.delivery_cost, g.min_days, g.max_days,
         g.quote_expires_at, g.order_progress, g.tracking, g.next_work_at, g.work_deferred_at IS NOT NULL
