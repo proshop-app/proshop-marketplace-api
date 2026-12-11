@@ -1,8 +1,10 @@
 package returns
 
 import (
+	"slices"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -57,7 +59,9 @@ type OperatorReceiptItem struct {
 	Comment string `json:"comment,omitempty"`
 }
 
-// ValidCarrier сверяет перевозчика со словарём магазина.
-func ValidCarrier(carrier string) bool {
-	return carrier == "cdek" || carrier == "yandex"
+// ValidCarrier сверяет код со словарём перевозчиков доставки.
+func ValidCarrier(carrier delivery.Carrier) bool {
+	return slices.ContainsFunc(delivery.Carriers(), func(item delivery.CarrierInfo) bool {
+		return item.Code == carrier
+	})
 }

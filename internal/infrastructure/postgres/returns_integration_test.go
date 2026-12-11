@@ -178,13 +178,12 @@ func submitReturnTest(t *testing.T, service *appreturns.Service, purchase ids.UU
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	point := returns.PickupPoint{ID: "pv1", Address: "Адрес"}
+	point := returns.PickupPoint{ID: "pv1", Address: "Адрес", Carrier: "cdek"}
 	input := appreturns.Submission{
-		Reason:      "defect",
-		PickupPoint: &point,
+		Reason: "defect",
 		Groups: []appreturns.Selection{
-			{TenantID: "t2", Items: []returns.Item{{ItemID: "p2", Quantity: 1}}},
-			{TenantID: "t1", Items: []returns.Item{{ItemID: "p1", Quantity: 1}}},
+			{TenantID: "t2", Items: []returns.Item{{ItemID: "p2", Quantity: 1}}, PickupPoint: point},
+			{TenantID: "t1", Items: []returns.Item{{ItemID: "p1", Quantity: 1}}, PickupPoint: point},
 		},
 	}
 	if _, err := service.Submit(ctx, buyerB, purchase, returnKey1, input); !errors.Is(err, returns.ErrNotFound) {

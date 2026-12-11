@@ -9,24 +9,12 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-func TestLegacyReturnSubmissionCanonicalForm(t *testing.T) {
-	const legacy = `{"groups":[{"tenantId":"t1","items":[{"itemId":"p1","quantity":1}]}],` +
-		`"pickupPoint":{"id":"pv1","address":"Точка"},"reason":"defect","comment":"Комментарий"}`
-	var input Submission
-	if err := json.Unmarshal([]byte(legacy), &input); err != nil {
-		t.Fatal(err)
-	}
-	if got := canonicalSubmission(t, input); got != legacy {
-		t.Fatalf("изменён вход старого digest: %s", got)
-	}
-}
-
 func TestReturnSubmissionRoutesPickupByGroup(t *testing.T) {
 	a := returns.PickupPoint{ID: "same-id", Address: "Первый адрес", Carrier: "cdek"}
 	b := returns.PickupPoint{ID: "same-id", Address: "Второй адрес", Carrier: "yandex"}
 	groups := []Selection{
-		{TenantID: "t2", Items: []returns.Item{{ItemID: "p2", Quantity: 1}}, PickupPoint: &b},
-		{TenantID: "t1", Items: []returns.Item{{ItemID: "p1", Quantity: 1}}, PickupPoint: &a},
+		{TenantID: "t2", Items: []returns.Item{{ItemID: "p2", Quantity: 1}}, PickupPoint: b},
+		{TenantID: "t1", Items: []returns.Item{{ItemID: "p1", Quantity: 1}}, PickupPoint: a},
 	}
 	input := Submission{Groups: groups, Reason: "defect"}
 	digestInput := canonicalSubmission(t, input)
@@ -44,21 +32,19 @@ func TestReturnSubmissionRoutesPickupByGroup(t *testing.T) {
 		t.Fatalf("перепутаны пункты разных групп: %+v", commands)
 	}
 
-	changed := a
-	changed.Carrier = "yandex"
-	input.Groups[0].PickupPoint = &changed
+	input.Groups[0].PickupPoint.Carrier = "yandex"
 	if canonicalSubmission(t, input) == digestInput {
 		t.Fatal("смена перевозчика должна менять digest")
 	}
 }
 
-func TestReturnSubmissionRejectsIncompleteOrMixedPickup(t *testing.T) {
+func TestReturnSubmissionRejectsInvalidGroupPickup(t *testing.T) {
 	const prefix = `{"reason":"defect","groups":[{"tenantId":"t1","items":[{"itemId":"p1","quantity":1}]`
 	for _, suffix := range []string{
 		`}]}`,
+		`,"pickupPoint":null}]}`,
 		`,"pickupPoint":{"id":"pv1","address":"Точка"}}]}`,
-		`,"pickupPoint":{"id":"pv1","address":"Точка","carrier":"cdek"}}],` +
-			`"pickupPoint":{"id":"pv2","address":"Другая точка"}}`,
+		`,"pickupPoint":{"id":"pv1","address":"Точка","carrier":"unknown"}}]}`,
 	} {
 		var input Submission
 		if err := json.Unmarshal([]byte(prefix+suffix), &input); err != nil {

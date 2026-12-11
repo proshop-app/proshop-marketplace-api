@@ -17,7 +17,7 @@
       "quantity": 1,
       "orderedQuantity": 2
     }],
-    "pickupPoint": {"id": "pv1", "address": "Адрес"},
+    "pickupPoint": {"id": "pv1", "address": "Адрес", "carrier": "cdek"},
     "reason": "defect",
     "status": "submitted",
     "revision": 1,

@@ -450,7 +450,7 @@ DELIVERY_UNAVAILABLE; ненулевой `deliveryPrice` — 409 DELIVERY_CHANGE
 
 | Метод и суффикс | Вход | Успех |
 |---|---|---|
-| POST /returns | `id,buyerId,items[{itemId,quantity}],reason,comment?,pickupPoint:{id,address,carrier?},photoIds?` | 201, заявка |
+| POST /returns | `id,buyerId,items[{itemId,quantity}],reason,comment?,pickupPoint:{id,address,carrier},photoIds?` | 201, заявка |
 | GET /returns/pickup-points | `buyerId,carrier,city,q?,limit?,cursor?` | 200, `{items:[{id,address,carrier}],nextCursor?}` |
 | POST /returns/{id}/uploads | `buyerId` в query, JPEG/PNG/WebP, Content-Length до 5 МиБ, бинарный поток | 201, `{id,expiresAt}` |
 | GET /returns/{id} | `operatorId` в query, заявка со спором | 200, карточка с журналом |
@@ -459,7 +459,8 @@ DELIVERY_UNAVAILABLE; ненулевой `deliveryPrice` — 409 DELIVERY_CHANGE
 
 `itemId` — `productId` в заказе магазина. У каждой команды стабильный UUID заявки,
 одинаковый для загрузки и повтора подачи. Магазин возвращает исходную заявку при повторе того же состава.
-Площадка передаёт только выбранные позиции своей группы. Перед выдачей ссылок покупателю площадка
+При подаче на площадку для каждой группы обязателен `groups[].pickupPoint={id,address,carrier}`.
+Площадка передаёт магазину выбранные позиции и ПВЗ его группы. Перед выдачей ссылок покупателю площадка
 проверяет владельца покупки и заявки по своей проекции, затем передаёт подтверждённый `buyerId`.
 Магазин выдаёт фото владельцу заявки и оператору по заявке с открытым или решённым спором.
 Оба параметра или отсутствие обоих дают 400 `REQUEST_QUERY_INVALID`. Чужой `buyerId` или запрос
@@ -477,6 +478,7 @@ DELIVERY_UNAVAILABLE; ненулевой `deliveryPrice` — 409 DELIVERY_CHANGE
 Топик `orders.return.marketplace-changed` несёт снимок версии 1, ключ `tenantId:id`.
 В снимке `tenantId,id,orderId,orderNumber,checkoutId,groupId,items,reason,requestedAt,deadlineAt,status,revision`,
 и при наличии `decision,shippingPayer,dispute,completedAt,pickupPoint,shipmentCreation,shipment,receipt`.
+В сохранённых заявках `pickupPoint.carrier` может отсутствовать.
 `shipmentCreation` содержит только `state`. `shipment` передаёт `id,carrier,status,statusChangedAt,number?,trackingUrl?,handover?`.
 В `handover` входят номер, опциональные код и срок, адрес точки и инструкция. Публичная `receipt` содержит
 `acceptedAt` и строки `{itemId,quantity,acceptedQuantity,differenceQuantity}`. Комментарии к строкам приёмки

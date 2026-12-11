@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -48,7 +49,7 @@ func (input PickupInput) query() (ports.ReturnPickupQuery, error) {
 		Limit:   returns.DefaultLimit,
 		Cursor:  input.Cursor,
 	}
-	if !returns.ValidCarrier(query.Carrier) || !within(query.City, pickupQueryTextLimit) ||
+	if !returns.ValidCarrier(delivery.Carrier(query.Carrier)) || !within(query.City, pickupQueryTextLimit) ||
 		(input.Search != "" && !within(query.Search, pickupQueryTextLimit)) ||
 		(query.Cursor != "" && !pickupCursorPattern.MatchString(query.Cursor)) {
 		return ports.ReturnPickupQuery{}, returns.ErrInput

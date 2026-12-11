@@ -79,6 +79,19 @@ func TestReturnPickupPointsByOwner(t *testing.T) {
 	}
 }
 
+func TestReturnSubmissionRejectsTopLevelPickupPoint(t *testing.T) {
+	e := returnFulfillmentEnv(t, fake.NewStore(), nil)
+	cookie := e.login(t)
+	path := "/api/v1/checkout/" + string(fulfillmentPurchase) + "/returns"
+	const body = `{"reason":"defect","pickupPoint":{"id":"old","address":"Адрес"},` +
+		`"groups":[{"tenantId":"t1","items":[{"itemId":"p1","quantity":1}],` +
+		`"pickupPoint":{"id":"pv1","address":"Адрес","carrier":"cdek"}}]}`
+	got := e.session(t, http.MethodPost, path, body, cookie, "Idempotency-Key", string(fulfillmentPurchase))
+	if got.status != http.StatusBadRequest || errorCode(got) != "http.invalid_body" {
+		t.Fatalf("ответ на подачу с общим ПВЗ: %+v", got)
+	}
+}
+
 func TestReturnFulfillmentBuyerViews(t *testing.T) {
 	store := fake.NewStore()
 	e := returnFulfillmentEnv(t, store, nil)

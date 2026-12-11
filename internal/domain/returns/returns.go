@@ -4,6 +4,7 @@ package returns
 import (
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -52,9 +53,9 @@ type SnapshotItem struct {
 
 // PickupPoint — выбранный пункт сдачи возврата.
 type PickupPoint struct {
-	ID      string `json:"id"`
-	Address string `json:"address"`
-	Carrier string `json:"carrier,omitempty"`
+	ID      string           `json:"id"`
+	Address string           `json:"address"`
+	Carrier delivery.Carrier `json:"carrier,omitempty"`
 }
 
 // Details содержит входные поля подачи, включая ПВЗ до проверки магазином.

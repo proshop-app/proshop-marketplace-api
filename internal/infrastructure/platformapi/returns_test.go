@@ -43,10 +43,13 @@ func TestCreateMarketplaceReturnContract(t *testing.T) {
 		BuyerID: returnBuyer,
 		Items:   []returns.Item{{ItemID: "p1", Quantity: 1}},
 		Reason:  "defect",
-		Details: returns.Details{PickupPoint: &returns.PickupPoint{ID: "pv1", Address: "Адрес"}},
+		Details: returns.Details{
+			PickupPoint: &returns.PickupPoint{ID: "pv1", Address: "Адрес", Carrier: "cdek"},
+		},
 	}
 	record, err := client.CreateReturn(context.Background(), returnAddress, input)
-	if err != nil || record.ID != returnAddress.ID || record.Revision != 1 || record.PickupPoint.Address != "Адрес" {
+	if err != nil || record.ID != returnAddress.ID || record.Revision != 1 ||
+		record.PickupPoint == nil || *record.PickupPoint != *input.PickupPoint {
 		t.Fatalf("карточка созданной заявки: %+v %v", record, err)
 	}
 	assertReturnOrderSnapshot(t, record)
@@ -63,6 +66,9 @@ func TestReadMarketplaceReturnDisputeContract(t *testing.T) {
 		t.Fatalf("карточка спора: %+v %v", card, err)
 	}
 	assertReturnOrderSnapshot(t, card.Record)
+	if card.PickupPoint == nil || card.PickupPoint.Address != "Адрес" || card.PickupPoint.Carrier != "" {
+		t.Fatalf("ожидался сохранённый ПВЗ без перевозчика: %+v", card.PickupPoint)
+	}
 	if card.ShipmentCreation.State != "registered" || card.Shipment.Status != "delivered" ||
 		card.Receipt.Items[0].Comment != "Позиция отсутствует" || card.Receipt.Items[0].AcceptedQuantity != 0 {
 		t.Fatalf("оформление и приёмка для оператора: %+v", card)

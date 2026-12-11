@@ -6778,22 +6778,9 @@ components:
         - required: [carrier]
     ReturnSubmission:
       type: object
-      description: До 100 выбранных строк на всю покупку. Общий ПВЗ оставлен для старой формы.
+      description: До 100 выбранных строк на всю покупку.
+      additionalProperties: false
       required: [groups, reason]
-      if:
-        required: [pickupPoint]
-      then:
-        properties:
-          pickupPoint:
-            not: { required: [carrier] }
-          groups:
-            items:
-              not: { required: [pickupPoint] }
-      else:
-        properties:
-          groups:
-            items:
-              required: [pickupPoint]
       properties:
         groups:
           type: array
@@ -6801,7 +6788,7 @@ components:
           maxItems: 100
           items:
             type: object
-            required: [tenantId, items]
+            required: [tenantId, items, pickupPoint]
             properties:
               tenantId: { type: string }
               items:
@@ -6816,7 +6803,6 @@ components:
                 items: { type: string, format: uuid }
         reason: { $ref: "#/components/schemas/ReturnReason" }
         comment: { type: string, maxLength: 1000 }
-        pickupPoint: { $ref: "#/components/schemas/ReturnPickupPoint" }
     ReturnSubmissionResult:
       type: object
       required: [groups]
