@@ -221,13 +221,14 @@ func TestOfferBatchIncludesHiddenAndDeletedDocuments(t *testing.T) {
 			state.Deleted = true
 		} else {
 			state.Card.Visible = false
+			state.Card.URL = "hidden"
 		}
 		store.SeedProduct(state)
 	}
 	if _, _, _, err := batchDispatcher(store, index, clock).RunWork(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(index.PutBatches) != 1 || len(index.PutBatches[0]) != 3 {
+	if len(index.PutBatches) != 1 || len(index.PutBatches[0]) != 5 {
 		t.Fatal("скрытие должно доставляться общей пачкой")
 	}
 	for _, product := range []string{"p0", "p1"} {
@@ -235,6 +236,52 @@ func TestOfferBatchIncludesHiddenAndDeletedDocuments(t *testing.T) {
 		if !found || doc.Visible || doc.Name != "" {
 			t.Fatalf("нужен tombstone: %+v", doc)
 		}
+	}
+	deleted, hidden := index.PutBatches[0][1], index.PutBatches[0][3]
+	if !deleted.AddressOnly || deleted.ProductID != "p0" || deleted.URL != "" || deleted.Visible ||
+		!hidden.AddressOnly || hidden.ProductID != "p1" || hidden.URL != "hidden" || hidden.Visible {
+		t.Fatalf("удалённый и скрытый адреса: %+v, %+v", deleted, hidden)
+	}
+}
+
+func TestOfferBatchMoveUpdatesOnlyChangedSKUAddress(t *testing.T) {
+	store, index, clock := seedOfferBatch(t, 2)
+	ctx := context.Background()
+	changed, _ := store.Product("t1", "p0")
+	changed.Card.URL = "moved"
+	store.SeedProduct(changed)
+	sibling, _ := store.Product("t1", "p1")
+	sibling.Card.URL = "sibling"
+	store.SeedProduct(sibling)
+	writer := indexer(store, index, clock)
+	if err := writer.SyncOffer(ctx, "t1", "p0"); err != nil {
+		t.Fatal(err)
+	}
+	if len(index.PutBatches) != 1 || len(index.PutBatches[0]) != 2 {
+		t.Fatalf("первая запись SKU: %+v", index.PutBatches)
+	}
+	previous := index.PutBatches[0][1]
+	changed.Version++
+	changed.Card.TileKey = "p1"
+	store.SeedProduct(changed)
+	if err := writer.SyncOffer(ctx, "t1", "p0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.SyncOffer(ctx, "t1", ports.TileDocumentPrefix+"p0"); err != nil {
+		t.Fatal(err)
+	}
+	if len(index.PutBatches) != 3 {
+		t.Fatalf("отправка плиток при переезде: %+v", index.PutBatches)
+	}
+	destination, former := index.PutBatches[1], index.PutBatches[2]
+	if len(destination) != 2 || len(destination[0].Tile.Members) != 2 ||
+		len(former) != 1 || len(former[0].Tile.Members) != 0 {
+		t.Fatalf("снимки плиток при переезде: %+v, %+v", destination, former)
+	}
+	current := destination[1]
+	if !current.AddressOnly || current.ID != previous.ID || current.URL != previous.URL ||
+		current.Version <= previous.Version || current.TileKey != "p1" {
+		t.Fatalf("адрес SKU при переезде: %+v → %+v", previous, current)
 	}
 }
 

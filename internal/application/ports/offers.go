@@ -87,6 +87,7 @@ type OfferDocument struct {
 	ItemID               *string
 	SellersCount         *int
 	Tile                 *TileDocument
+	AddressOnly          bool
 	SalesCount           int64
 	FirstPublishedAt     time.Time
 	TileKey              string

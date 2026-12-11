@@ -17,6 +17,11 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
+type tileIndexDocuments struct {
+	tile      ports.OfferDocument
+	addresses []ports.OfferDocument
+}
+
 func productTileKey(product catalog.ProductState) string {
 	if product.Card.TileKey != "" {
 		return product.Card.TileKey
@@ -67,7 +72,7 @@ func (i *Indexer) indexDocuments(ctx context.Context, tiles []ports.TileState) (
 	content := i.tileAxisContent(ctx, definition, states, models)
 	// Ревизия плитки соответствует прочитанному снимку. Сохранение ключа
 	// варианта ставит следующую задачу с новой ревизией.
-	cards := make([]ports.OfferDocument, len(tiles))
+	cards := make([]tileIndexDocuments, len(tiles))
 	for n, tile := range tiles {
 		if tile.Version > 0 {
 			cards[n] = tileDocument(tile, content)
@@ -86,12 +91,13 @@ func (i *Indexer) indexDocuments(ctx context.Context, tiles []ports.TileState) (
 			delete(conflicts, tileMemberID(state))
 		}
 	}
-	readyCards := cards[:0]
+	readyCards := make([]ports.OfferDocument, 0, len(cards)+len(changed))
 	for n, card := range cards {
-		if card.Tile != nil && !slices.ContainsFunc(tiles[n].Members, func(member ports.TileMember) bool {
+		if card.tile.Tile != nil && !slices.ContainsFunc(tiles[n].Members, func(member ports.TileMember) bool {
 			return conflicts[tileMemberID(member.State)]
 		}) {
-			readyCards = append(readyCards, card)
+			readyCards = append(readyCards, card.tile)
+			readyCards = append(readyCards, card.addresses...)
 		}
 	}
 	return readyCards, nil
@@ -102,13 +108,12 @@ func tileMemberID(state ports.OfferState) ids.OfferID {
 	return ids.OfferID{Tenant: product.TenantID, Product: product.ProductID}
 }
 
-func tileDocument(tile ports.TileState, content map[ids.OfferID]*ports.VariantContent) ports.OfferDocument {
+func tileDocument(tile ports.TileState, content map[ids.OfferID]*ports.VariantContent) tileIndexDocuments {
 	members := make([]ports.OfferDocument, 0, len(tile.Members))
+	var addresses []ports.OfferDocument
 	updatedAt := tile.UpdatedAt
 	var firstPublishedAt time.Time
 	var salesCount int64
-	var sellerSlug string
-	var hiddenURLs []string
 	for _, member := range tile.Members {
 		if doc, ok := offerview.Document(member.State); ok {
 			published := doc.FirstPublishedAt
@@ -118,10 +123,9 @@ func tileDocument(tile ports.TileState, content map[ids.OfferID]*ports.VariantCo
 			product := member.State.Product.State()
 			if !product.Deleted {
 				salesCount += min(doc.SalesCount, math.MaxInt64-salesCount)
-				sellerSlug = member.State.Participant.Slug()
-				if !doc.Visible && product.Card.URL != "" {
-					hiddenURLs = append(hiddenURLs, product.Card.URL)
-				}
+			}
+			if member.Changed && (product.Deleted || product.Card.URL != "") {
+				addresses = append(addresses, addressDocument(doc, product, member.State.Participant.Slug()))
 			}
 			if doc.UpdatedAt.After(updatedAt) {
 				updatedAt = doc.UpdatedAt
@@ -133,20 +137,31 @@ func tileDocument(tile ports.TileState, content map[ids.OfferID]*ports.VariantCo
 		}
 	}
 	key := tileOfferID(tile.Key)
-	return ports.OfferDocument{
-		TenantID:         string(key.Tenant),
-		ProductID:        string(key.Product),
-		ID:               key.String(),
-		Version:          tile.Version,
-		Visible:          len(members) > 0,
-		UpdatedAt:        updatedAt,
-		FirstPublishedAt: firstPublishedAt,
-		SalesCount:       salesCount,
-		SellerSlug:       sellerSlug,
-		Tile: &ports.TileDocument{
-			Key:        tile.Key.Key,
-			Members:    members,
-			HiddenURLs: hiddenURLs,
+	return tileIndexDocuments{
+		tile: ports.OfferDocument{
+			TenantID:         string(key.Tenant),
+			ProductID:        string(key.Product),
+			ID:               key.String(),
+			Version:          tile.Version,
+			Visible:          len(members) > 0,
+			UpdatedAt:        updatedAt,
+			FirstPublishedAt: firstPublishedAt,
+			SalesCount:       salesCount,
+			Tile: &ports.TileDocument{
+				Key:     tile.Key.Key,
+				Members: members,
+			},
 		},
+		addresses: addresses,
 	}
+}
+
+// Адрес использует версию SKU. Ушедший вариант отсутствует в снимке старой плитки.
+func addressDocument(doc ports.OfferDocument, product catalog.ProductState, sellerSlug string) ports.OfferDocument {
+	doc.AddressOnly = true
+	if !doc.Visible && !product.Deleted {
+		doc.SellerSlug = sellerSlug
+		doc.URL = product.Card.URL
+	}
+	return doc
 }

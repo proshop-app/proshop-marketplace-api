@@ -234,7 +234,8 @@ func runPurgeOutbox(
 		},
 		map[string]messaging.Handler{ports.TaskPurgeTenant: purger.HandleTask},
 	)
-	for i := 0; i < 20; i++ {
+	// Помимо плиток и строк PostgreSQL, очистка проходит страницы адресов SKU.
+	for i := 0; i < 30; i++ {
 		outcomes, _, _, err := dispatcher.RunWork(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -346,11 +347,12 @@ func seedPurgeIndex(ctx context.Context, t *testing.T) ports.OfferIndex {
 	if err != nil {
 		t.Fatal(err)
 	}
-	docs := make([]ports.OfferDocument, 0, purgeProducts+1)
+	docs := make([]ports.OfferDocument, 0, purgeProducts+2)
 	for i := 0; i < purgeProducts; i++ {
 		docs = append(docs, purgeOffer("t0", fmt.Sprintf("p%d", i)))
 	}
-	docs = append(docs, purgeOffer("t1", "other"))
+	address := purgeAddress()
+	docs = append(docs, purgeOffer("t1", "other"), address)
 	if err := index.PutGeneration(ctx, generation, docs); err != nil {
 		t.Fatal(err)
 	}
@@ -358,6 +360,10 @@ func seedPurgeIndex(ctx context.Context, t *testing.T) ports.OfferIndex {
 		t.Fatal(err)
 	}
 	assertIndexedOffers(ctx, t, index, "t0", purgeProducts)
+	doc, found, err := index.GetByURL(ctx, address.SellerSlug, address.URL)
+	if !found || doc.ID != address.ID || err != nil {
+		t.Fatalf("адрес до удаления магазина: %q, %v, %v", doc.ID, found, err)
+	}
 	return index
 }
 
@@ -387,10 +393,22 @@ func purgeOffer(tenant, product string) ports.OfferDocument {
 	}
 }
 
+func purgeAddress() ports.OfferDocument {
+	doc := purgeOffer("t0", "p0").Tile.Members[0]
+	doc.AddressOnly = true
+	doc.SellerSlug = "t0"
+	doc.URL = "p0"
+	return doc
+}
+
 func assertPurgeSearch(ctx context.Context, t *testing.T, index ports.OfferIndex) {
 	t.Helper()
-	if err := index.Put(ctx, []ports.OfferDocument{purgeOffer("t0", "p0")}); err != nil {
+	address := purgeAddress()
+	if err := index.Put(ctx, []ports.OfferDocument{purgeOffer("t0", "p0"), address}); err != nil {
 		t.Fatal(err)
+	}
+	if _, found, err := index.GetByURL(ctx, address.SellerSlug, address.URL); found || err != nil {
+		t.Fatalf("устаревшая запись вернула адрес удалённого магазина: %v, %v", found, err)
 	}
 	assertIndexedOffers(ctx, t, index, "t0", 0)
 	assertIndexedOffers(ctx, t, index, "t1", 1)

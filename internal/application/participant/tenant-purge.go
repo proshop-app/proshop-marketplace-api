@@ -117,11 +117,12 @@ func (p *TenantPurger) withdrawOffers(ctx context.Context, tenant ids.TenantID, 
 		}
 		// Снимок, прочитанный до удаления, не сможет вернуть карточку ни в одно поколение.
 		doc := ports.OfferDocument{
-			ID:        id.String(),
-			TenantID:  string(tenant),
-			ProductID: string(product),
-			Version:   math.MaxInt64,
-			UpdatedAt: now,
+			ID:          id.String(),
+			TenantID:    string(tenant),
+			ProductID:   string(product),
+			Version:     math.MaxInt64,
+			UpdatedAt:   now,
+			AddressOnly: !isTile,
 		}
 		if isTile {
 			doc.Tile = &ports.TileDocument{Key: tileKey}

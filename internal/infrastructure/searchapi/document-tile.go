@@ -27,9 +27,8 @@ func toTileDocument(doc ports.OfferDocument) (offerDocument, error) {
 
 func encodeTile(doc *ports.TileDocument) (*tileDocument, error) {
 	tile := &tileDocument{
-		Key:        doc.Key,
-		HiddenURLs: doc.HiddenURLs,
-		Members:    make([]map[string]json.RawMessage, 0, len(doc.Members)),
+		Key:     doc.Key,
+		Members: make([]map[string]json.RawMessage, 0, len(doc.Members)),
 	}
 	for _, member := range doc.Members {
 		wire, err := toDocument(member)

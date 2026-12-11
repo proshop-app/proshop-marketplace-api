@@ -47,7 +47,13 @@ func writeIndexBatch(
 
 	err := put(docs)
 	if err == nil {
-		return len(docs), nil, nil
+		tiles := 0
+		for _, doc := range docs {
+			if doc.Tile != nil {
+				tiles++
+			}
+		}
+		return tiles, nil, nil
 	}
 	if errs.CodeOf(err) != errs.Invalid {
 		return 0, nil, err

@@ -3,7 +3,6 @@ package fake
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -117,28 +116,26 @@ func (x *Index) GetByURL(ctx context.Context, slug, url string) (ports.OfferDocu
 	x.mu.Lock()
 	defer x.mu.Unlock()
 
+	var match ports.OfferDocument
+	found := false
 	for _, doc := range x.generations[x.active] {
-		if doc.Tile == nil {
-			if doc.SellerSlug == slug && doc.URL == url {
-				return doc, true, nil
+		if doc.Tile == nil && doc.SellerSlug == slug && doc.URL == url {
+			if found {
+				return ports.OfferDocument{}, false, fmt.Errorf("неоднозначный адрес предложения")
 			}
-			continue
-		}
-		for _, member := range doc.Tile.Members {
-			if member.SellerSlug == slug && member.URL == url {
-				return member, true, nil
+			found = true
+			if doc.Visible {
+				doc.AddressOnly = false
+				match = doc
 			}
-		}
-		if doc.SellerSlug == slug && slices.Contains(doc.Tile.HiddenURLs, url) {
-			return ports.OfferDocument{}, true, nil
 		}
 	}
-	return ports.OfferDocument{}, false, nil
+	return match, found, nil
 }
 
 func (x *Index) getLocked(id string) (ports.OfferDocument, bool) {
 	doc, ok := x.generations[x.active][id]
-	if ok {
+	if ok && !doc.AddressOnly {
 		return doc, true
 	}
 	for _, tile := range x.generations[x.active] {
@@ -162,6 +159,9 @@ func (x *Index) Search(_ context.Context, query ports.OfferQuery) (ports.OfferPa
 	var hits, candidates []ports.OfferDocument
 
 	for _, doc := range x.generations[x.active] {
+		if doc.AddressOnly {
+			continue
+		}
 		members := []ports.OfferDocument{doc}
 		if doc.Tile != nil {
 			members = doc.Tile.Members

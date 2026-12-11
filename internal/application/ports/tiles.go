@@ -38,7 +38,6 @@ type TileState struct {
 
 // TileDocument передаёт полный набор публичных вариантов плитки.
 type TileDocument struct {
-	Key        string
-	Members    []OfferDocument
-	HiddenURLs []string
+	Key     string
+	Members []OfferDocument
 }
