@@ -15,15 +15,19 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
+	kafkago "github.com/segmentio/kafka-go"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
+	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
 	apphttp "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/kafka"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -37,10 +41,13 @@ const (
 	offerURLRows = `
         SELECT product_id, card->>'url' FROM catalog_products WHERE tenant_id = $1 ORDER BY product_id`
 	offerURLHistoryCount = `SELECT count(*) FROM catalog_offer_url_history WHERE tenant_id = $1`
-	offerURLAdvisoryWait = `
-        SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = $1 AND locktype = 'advisory' AND NOT granted)`
-	testShopOfferPath = "/api/v1/shops/t1/offers/"
-	testOfferIDPath   = "/api/v1/catalog/offers/t1~p1"
+	offerURLRaceSnapshot = `{
+        "version": 1, "tenantId": "t1", "productId": "p2", "revision": 1, "operation": "upsert",
+        "product": {"id": "p2", "name": "Товар", "sku": "ABC"}
+    }`
+	offerURLParkedCount = `SELECT count(*) FROM parked_events`
+	testShopOfferPath   = "/api/v1/shops/t1/offers/"
+	testOfferIDPath     = "/api/v1/catalog/offers/t1~p1"
 )
 
 type offerURLHistoryTrace struct {
@@ -148,25 +155,16 @@ func testOfferURLConcurrentBatches(t *testing.T, first, second string) {
 		t.Fatal(err)
 	}
 
-	contender, err := pool.Acquire(ctx)
-	if err != nil {
-		t.Fatal(err)
+	// Вторая пачка сначала занимает второй адрес, затем претендует на первый.
+	// Первая транзакция сможет занять второй адрес сразу после отказа второй пачки.
+	products, urls := []string{"p3", "p4"}, []string{second, first}
+	started := time.Now()
+	_, err = pool.Exec(ctx, offerURLSeed, "t1", "Товар", products, urls)
+	var contention *pgconn.PgError
+	if !errors.As(err, &contention) || contention.Code != "40001" {
+		t.Fatal("конкурирующая пачка должна сразу получить конфликт адреса:", err)
 	}
-	defer contender.Release()
-	pid := contender.Conn().PgConn().PID()
-	finished := make(chan error, 1)
-	go func() {
-		_, err := contender.Exec(ctx, offerURLSeed, "t1", "Товар", []string{"p3", "p4"}, []string{second, first})
-		finished <- err
-	}()
-	defer func() {
-		if finished != nil {
-			_ = winner.Rollback(context.Background())
-			cancel()
-			<-finished
-		}
-	}()
-	awaitOfferURLLock(ctx, t, pool, pid)
+	t.Logf("встречная пачка: SQLSTATE %s за %s до COMMIT", contention.Code, time.Since(started))
 
 	if _, err := pool.Exec(ctx, offerURLSeed, "t2", "Товар", []string{"p1"}, []string{"same"}); err != nil {
 		t.Fatal("пачка другого магазина:", err)
@@ -176,18 +174,14 @@ func testOfferURLConcurrentBatches(t *testing.T, first, second string) {
 			t.Fatal("обновление карточки без смены адреса:", url)
 		}
 	}
-	// Первый адрес конкурента стоял бы в другой корзине. Если он успел занять
-	// её до ожидания второго адреса, встречная вставка замкнёт цикл ожидания.
 	if _, err := winner.Exec(ctx, offerURLSeed, "t1", "Товар", []string{"p2"}, []string{second}); err != nil {
 		t.Fatal("встречная вставка:", err)
 	}
 	if err := winner.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	err = <-finished
-	finished = nil
-	if err != nil {
-		t.Fatal("конкурирующая пачка:", err)
+	if _, err := pool.Exec(ctx, offerURLSeed, "t1", "Товар", products, urls); err != nil {
+		t.Fatal("повтор встречной пачки:", err)
 	}
 	assertOfferURLs(t, pool, "t1", map[string]string{
 		"p1": first,
@@ -199,24 +193,57 @@ func testOfferURLConcurrentBatches(t *testing.T, first, second string) {
 	assertOfferURLs(t, pool, "t2", map[string]string{"p1": "same"})
 }
 
-func awaitOfferURLLock(ctx context.Context, t *testing.T, pool *pgxpool.Pool, pid uint32) {
-	t.Helper()
-	tick := time.NewTicker(10 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		var blocked bool
-		if err := pool.QueryRow(ctx, offerURLAdvisoryWait, pid).Scan(&blocked); err != nil {
-			t.Fatal(err)
-		}
-		if blocked {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("конкурирующая пачка не дождалась блокировки адреса")
-		case <-tick.C:
-		}
+func TestOfferURLSameNameRetriesThroughIntake(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	uow := postgres.NewUnitOfWork(pool)
+	clock := fake.NewClock(at(12))
+	seedSummarySeller(t, uow, clock)
+	winner, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer func() { _ = winner.Rollback(context.Background()) }()
+	if _, err := winner.Exec(ctx, offerURLSeed, "t1", "Товар", []string{"p1"}, []string{""}); err != nil {
+		t.Fatal(err)
+	}
+
+	projector := appcatalog.NewProjector(uow, clock, nil, "https://bucket.example")
+	retries := 0
+	consumer := kafka.NewConsumer(
+		nil,
+		kafka.NewRouter(projector, nil),
+		messaging.NewParker(uow),
+		kafka.ConsumerConfig{
+			TopicPrefix: "test",
+			MaxAttempts: 1,
+			Ready:       pool.Ping,
+			Now:         clock.Now,
+			Backoff: func(int) time.Duration {
+				retries++
+				if err := winner.Commit(ctx); err != nil {
+					t.Fatal(err)
+				}
+				return 0
+			},
+		},
+		slog.Default(),
+		kafka.NewConsumerMetrics(prometheus.NewRegistry()),
+	)
+	if err := consumer.Process(ctx, kafkago.Message{
+		Topic: "test." + kafka.TopicProductProjected,
+		Key:   []byte(`["t1","p2"]`),
+		Value: []byte(offerURLRaceSnapshot),
+		Time:  clock.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var parked int
+	if err := pool.QueryRow(ctx, offerURLParkedCount).Scan(&parked); err != nil || parked != 0 || retries != 1 {
+		t.Fatal("ожидался один повтор без парковки:", retries, parked, err)
+	}
+	assertOfferURLs(t, pool, "t1", map[string]string{"p1": "tovar", "p2": "tovar-abc"})
 }
 
 func TestOfferByURL(t *testing.T) {
