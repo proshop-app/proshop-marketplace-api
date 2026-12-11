@@ -65,7 +65,13 @@ func TestOfferURLImportDoesNotBlockMixedBatches(t *testing.T) {
 	}
 	t.Logf(
 		"import=%d batches=%dx%d completed_before_commit=%d peak_advisory_waiters=%d before_commit=%s total=%s",
-		offerImportSize, offerBatchCount, intakeScaleBatch, completed, waiting, beforeCommit, time.Since(started),
+		offerImportSize,
+		offerBatchCount,
+		intakeScaleBatch,
+		completed,
+		waiting,
+		beforeCommit,
+		time.Since(started),
 	)
 	if completed != offerBatchCount || waiting != 0 {
 		t.Fatal("независимые адреса задержали пачки до фиксации импорта")
