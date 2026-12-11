@@ -38,6 +38,8 @@ func messageKey(message kafkago.Message, prefix string) orderingKey {
 		key = signalKey(message)
 	case TopicOrderStatusChanged:
 		key = orderKey(message)
+	case TopicUnclaimedReturned:
+		key = unclaimedKey(message)
 	case TopicReturnChanged:
 		key = returnKey(message)
 	default:

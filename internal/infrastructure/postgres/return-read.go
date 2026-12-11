@@ -13,8 +13,11 @@ import (
 
 const (
 	returnFields    = `r.purchase_id, r.snapshot, r.details`
+	joinBuyerRefund = `
+        LEFT JOIN money_refunds mr ON mr.purchase_id = c.id AND mr.tenant_id = r.tenant_id
+          AND mr.kind = 'receipt' AND mr.basis_id = r.id::text AND mr.order_id = r.snapshot->>'orderId'`
 	buyerReturnPage = `
-        SELECT c.id, r.snapshot, r.details
+        SELECT c.id, r.snapshot, r.details, mr.buyer_view
         FROM checkouts c
         LEFT JOIN LATERAL (
             SELECT snapshot, details, deadline_at, id, tenant_id
@@ -22,14 +25,14 @@ const (
             WHERE purchase_id = c.id AND deadline_at IS NOT NULL`
 	buyerReturnPageEnd = `
             ORDER BY deadline_at, id, tenant_id LIMIT $3
-        ) r ON true
+        ) r ON true` + joinBuyerRefund + `
         WHERE c.id = $1 AND c.buyer_id = $2
         ORDER BY r.deadline_at, r.id, r.tenant_id`
 	firstBuyerReturnPage = buyerReturnPage + buyerReturnPageEnd
 	nextBuyerReturnPage  = buyerReturnPage + `
             AND (deadline_at, id, tenant_id) > ($4, $5, $6)` + buyerReturnPageEnd
 
-	disputePage      = `SELECT ` + returnFields + ` FROM marketplace_returns r WHERE r.open_dispute`
+	disputePage      = `SELECT ` + returnFields + `, NULL::jsonb FROM marketplace_returns r WHERE r.open_dispute`
 	disputePageEnd   = ` ORDER BY r.deadline_at, r.id, r.tenant_id LIMIT $1`
 	firstDisputePage = disputePage + disputePageEnd
 	nextDisputePage  = disputePage + ` AND (r.deadline_at, r.id, r.tenant_id) > ($2, $3, $4)` + disputePageEnd
@@ -44,12 +47,12 @@ const (
 	selectBuyerReturnGroup = selectOwnedReturnGroup + ` AND g.tenant_id = $3`
 
 	selectBuyerReturn = `
-        SELECT ` + returnFields + `
+        SELECT ` + returnFields + `, mr.buyer_view
         FROM marketplace_returns r
-        JOIN checkouts c ON c.id = r.purchase_id
+        JOIN checkouts c ON c.id = r.purchase_id` + joinBuyerRefund + `
         WHERE r.tenant_id = $1 AND r.id = $2 AND c.id = $3 AND c.buyer_id = $4 AND r.revision > 0`
 	selectReturnDispute = `
-        SELECT ` + returnFields + `
+        SELECT ` + returnFields + `, NULL::jsonb
         FROM marketplace_returns r
         WHERE r.tenant_id = $1 AND r.id = $2 AND r.snapshot->'dispute' IS NOT NULL`
 )
@@ -143,9 +146,9 @@ func (r *ReturnQueries) page(ctx context.Context, query string, args []any) ([]r
 
 func readReturn(row returnScanner) (returns.Record, error) {
 	var record returns.Record
-	var snapshot, details []byte
+	var snapshot, details, refund []byte
 	var purchase string
-	err := row.Scan(&purchase, &snapshot, &details)
+	err := row.Scan(&purchase, &snapshot, &details, &refund)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return record, returns.ErrNotFound
 	}
@@ -160,5 +163,7 @@ func readReturn(row returnScanner) (returns.Record, error) {
 	if err := json.Unmarshal(details, &submission); err != nil {
 		return record, err
 	}
-	return state.WithDetails(ids.UUID(purchase), submission), nil
+	record = state.WithDetails(ids.UUID(purchase), submission)
+	err = decodeOptionalJSON(refund, &record.MoneyRefund)
+	return record, err
 }

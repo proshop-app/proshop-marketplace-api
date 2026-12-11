@@ -9,7 +9,7 @@ func checkoutRoutes(deps Deps, checkouts *checkoutHandlers, signedIn, operator r
 		{readRequest, http.MethodGet, "/api/v1/delivery/carriers", shipping.carriers},
 		{readRequest, http.MethodGet, "/api/v1/delivery/pickup-points", shipping.pickupPoints},
 		{checkoutRequest, http.MethodPost, "/api/v1/checkout", signedIn(checkouts.create)},
-		{checkoutRequest, http.MethodGet, "/api/v1/checkout/{checkoutId}", signedIn(checkouts.get)},
+		{checkoutRequest, http.MethodGet, "/api/v1/checkout/{checkoutId}", privateBuyer(signedIn(checkouts.get))},
 		{
 			checkoutRequest,
 			http.MethodGet,
@@ -32,7 +32,7 @@ func checkoutRoutes(deps Deps, checkouts *checkoutHandlers, signedIn, operator r
 			"/api/v1/checkout/{checkoutId}/groups/{tenantId}/cancel-order",
 			signedIn(checkouts.cancelGroupOrder),
 		},
-		{readRequest, http.MethodGet, "/api/v1/orders", signedIn(checkouts.orders)},
+		{readRequest, http.MethodGet, "/api/v1/orders", privateBuyer(signedIn(checkouts.orders))},
 		{readRequest, http.MethodGet, "/api/v1/buyer/pickup-history", privateBuyer(signedIn(checkouts.pickupHistory))},
 		{backgroundRequest, http.MethodGet, "/api/v1/operator/checkouts", operator(checkouts.operatorList)},
 	}

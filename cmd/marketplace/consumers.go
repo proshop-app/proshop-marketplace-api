@@ -16,7 +16,8 @@ import (
 
 func (s *server) runConsumers(ctx context.Context, group *errgroup.Group) {
 	cfg := s.cfg.Kafka
-	router := kafka.NewRouter(s.app.projector, s.app.registry).WithOrders(s.app.checkouts).WithReturns(s.app.returns)
+	router := kafka.NewRouter(s.app.projector, s.app.registry).WithOrders(s.app.checkouts).WithReturns(s.app.returns).
+		WithUnclaimedReturns(s.app.moneyRefunds)
 	regular, bulk := kafka.SubscriptionTopics(cfg.TopicPrefix, router)
 	metrics := kafka.NewConsumerMetrics(s.metrics)
 	ctx = ports.WithDatabaseClass(ctx, ports.DatabaseIngestion)
@@ -28,7 +29,11 @@ func (s *server) runConsumers(ctx context.Context, group *errgroup.Group) {
 		return s.consume(ctx, router, metrics, cfg.GroupID+"-bulk", []string{bulk}, cfg.BulkWorkers)
 	}))
 	group.Go(safego.Guard("kafka.consumer-orders", func() error {
-		orders := []string{kafka.OrderStatusTopic(cfg.TopicPrefix), kafka.ReturnTopic(cfg.TopicPrefix)}
+		orders := []string{
+			kafka.OrderStatusTopic(cfg.TopicPrefix),
+			kafka.ReturnTopic(cfg.TopicPrefix),
+			kafka.UnclaimedTopic(cfg.TopicPrefix),
+		}
 		return s.consume(ctx, router, metrics, cfg.GroupID+"-orders", orders, kafka.OrderWorkers)
 	}))
 }

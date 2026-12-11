@@ -3,11 +3,13 @@ package http
 import (
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/domain/moneyrefund"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
 type returnSummaryJSON struct {
+	MoneyRefund *moneyrefund.Public `json:"moneyRefund,omitempty"`
 	returns.Address
 	PurchaseID     ids.UUID               `json:"purchaseId"`
 	Items          []returns.SnapshotItem `json:"items"`
@@ -59,6 +61,9 @@ func returnSummaryView(record returns.Record) returnSummaryJSON {
 		Dispute:     record.Dispute,
 		Comment:     record.Comment,
 		PhotoIDs:    record.PhotoIDs,
+	}
+	if record.MoneyRefund != nil {
+		item.MoneyRefund = &record.MoneyRefund.Public
 	}
 	if record.Shipment != nil {
 		item.ShipmentStatus = record.Shipment.Status

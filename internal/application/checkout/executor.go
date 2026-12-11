@@ -38,12 +38,7 @@ const (
 )
 
 // TaskResult публикуется после отметки задачи; позволяет циклу сразу заполнить свободное место.
-type TaskResult struct {
-	FailureReason string
-	Task          ports.Task
-	Err           error
-	Lag           time.Duration
-}
+type TaskResult = ports.TaskResult
 
 type executorLane struct {
 	kind      string

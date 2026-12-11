@@ -18,6 +18,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/application/moderationstatus"
+	apprefund "github.com/proshop-app/proshop-marketplace/internal/application/moneyrefund"
 	appoperator "github.com/proshop-app/proshop-marketplace/internal/application/operator"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -57,6 +58,8 @@ var searchLaneKinds = []string{
 
 // services — сценарии приложения процесса.
 type services struct {
+	moneyRefunds   *apprefund.Service
+	refundWorker   *apprefund.Worker
 	itemOperator   *catalogitem.Operator
 	itemProjection *appcatalog.ItemProjection
 	cities         *appbuyer.Cities

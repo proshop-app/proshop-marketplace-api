@@ -26,12 +26,17 @@ const selectCheckoutListGroups = `
             ) p ON true
         ), '[]') ELSE g.lines END,
         g.goods, g.quote_status, g.quote_reason, g.delivery_cost, g.min_days, g.max_days,
-        g.quote_expires_at, g.order_progress, g.tracking, g.next_work_at, g.work_deferred_at IS NOT NULL
+        g.quote_expires_at, g.order_progress, g.tracking, g.next_work_at, g.work_deferred_at IS NOT NULL,
+        s.ledger->'summary', mr.buyer_view
 	FROM unnest($1::uuid[], $2::bigint[]) AS selected (id, version)
 	JOIN checkouts c ON c.id = selected.id AND c.version = selected.version
 	LEFT JOIN LATERAL (
 		SELECT * FROM checkout_groups WHERE checkout_id = c.id OFFSET 0
 	) g ON true
+	LEFT JOIN money_refund_shares s ON s.purchase_id = c.id AND s.tenant_id = g.tenant_id
+	    AND s.order_id = g.order_progress->>'OrderID'
+	LEFT JOIN money_refunds mr ON mr.purchase_id = c.id AND mr.tenant_id = g.tenant_id
+	    AND mr.kind = 'unclaimed' AND mr.basis_id = s.order_id
 	ORDER BY c.id, g.tenant_id`
 
 var errCheckoutGroupsMissing = errors.New("группы отсутствуют у сохранённой версии покупки")
@@ -45,11 +50,12 @@ type loadedGroups struct {
 }
 
 type checkoutListGroupRow struct {
-	group    groupRow
-	id       string
-	nextWork pgtype.Timestamptz
-	present  bool
-	deferred bool
+	refundSummary, unclaimedRefund []byte
+	group                          groupRow
+	id                             string
+	nextWork                       pgtype.Timestamptz
+	present                        bool
+	deferred                       bool
 }
 
 // loadGroups дописывает группы покупкам страницы одним запросом.
@@ -102,7 +108,8 @@ func (r *Checkouts) loadGroups(ctx context.Context, states []checkout.State) (_ 
 
 func (row *checkoutListGroupRow) scan(rows *sql.Rows) error {
 	targets := append([]any{&row.id, &row.present}, row.group.targets()...)
-	if err := rows.Scan(append(targets, &row.nextWork, &row.deferred)...); err != nil {
+	targets = append(targets, &row.nextWork, &row.deferred, &row.refundSummary, &row.unclaimedRefund)
+	if err := rows.Scan(targets...); err != nil {
 		return fmt.Errorf("строка группы покупки: %w", err)
 	}
 	return nil
@@ -135,6 +142,8 @@ func (row *checkoutListGroupRow) decode() (ids.TenantID, checkout.Group, error) 
 		return "", checkout.Group{}, errCheckoutGroupsMissing
 	}
 	group, err := row.group.checkoutGroup()
+	err = errors.Join(err, decodeOptionalJSON(row.refundSummary, &group.MoneyRefundSummary))
+	err = errors.Join(err, decodeOptionalJSON(row.unclaimedRefund, &group.UnclaimedMoneyRefund))
 	if row.nextWork.InfinityModifier != pgtype.Finite {
 		err = errors.Join(err, errors.New("бесконечный срок работы группы"))
 	}

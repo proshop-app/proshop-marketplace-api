@@ -208,6 +208,7 @@ func (s *server) httpServer() *http.Server {
 		Directory:              s.app.directory,
 		Checkouts:              s.app.checkouts,
 		Returns:                s.app.returns,
+		MoneyRefunds:           s.app.moneyRefunds,
 		Reference:              s.app.reference,
 		CandidateIntake: appreference.NewCandidateIntake(
 			s.app.reference,

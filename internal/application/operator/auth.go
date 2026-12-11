@@ -22,6 +22,7 @@ type Config struct {
 
 // Auth — сессии оператора; абсолютный срок не продлевается чтением.
 type Auth struct {
+	sessions  ports.OperatorSessionReader
 	tokens    ports.IdentityTokens
 	limiter   ports.RateLimiter
 	passwords ports.PasswordVerifier
@@ -49,6 +50,27 @@ func NewAuth(
 		cfg:       cfg,
 		slots:     make(chan struct{}, 2),
 	}
+}
+
+// WithSessionReader добавляет проверку отзыва сессии для денежных команд.
+func (a *Auth) WithSessionReader(sessions ports.OperatorSessionReader) *Auth {
+	a.sessions = sessions
+	return a
+}
+
+// RequireLive проверяет живую сессию уже аутентифицированного оператора.
+func (a *Auth) RequireLive(ctx context.Context, key string) error {
+	if a == nil || a.sessions == nil || key == "" {
+		return operator.ErrUnauthorized
+	}
+	active, err := a.sessions.Active(ctx, identity.HashToken(key), credentialSubject(a.cfg))
+	if err != nil {
+		return err
+	}
+	if !active {
+		return operator.ErrUnauthorized
+	}
+	return nil
 }
 
 // Login ограничивает работу Argon2 по адресу, учётной записи и всему сервису.

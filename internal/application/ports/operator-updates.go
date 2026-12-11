@@ -27,6 +27,7 @@ type OperatorVersion struct {
 
 // OperatorUpdates — согласованный снимок очередей оператора.
 type OperatorUpdates struct {
+	MoneyRefunds   OperatorSection `json:"moneyRefunds"`
 	Participants   OperatorSection `json:"participants"`
 	Moderation     OperatorSection `json:"moderation"`
 	ReturnDisputes OperatorVersion `json:"returnDisputes"`

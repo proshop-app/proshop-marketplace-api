@@ -96,6 +96,14 @@ type ClaimResult struct {
 	Next  ClaimCursor
 }
 
+// TaskResult сообщает об освобождении места исполнителя outbox.
+type TaskResult struct {
+	FailureReason string
+	Task          Task
+	Err           error
+	Lag           time.Duration
+}
+
 // TaskResolution — результат с токеном аренды; NextAt задан только при повторе.
 type TaskResolution struct {
 	PauseKey        string

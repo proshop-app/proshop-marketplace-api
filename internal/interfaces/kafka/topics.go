@@ -10,6 +10,7 @@ const (
 	TopicProductProjectedBulk = "catalog.product.projected.bulk"
 	TopicStockItemUpdated     = "stock.item.updated"
 	TopicReturnChanged        = "orders.return.marketplace-changed"
+	TopicUnclaimedReturned    = "orders.order.marketplace-unclaimed-returned"
 	TopicOrderStatusChanged   = "orders.order.marketplace-status-changed"
 	TopicTenantCreated        = "platform.tenant.created"
 	TopicTenantUpdated        = "platform.tenant.updated"
@@ -35,7 +36,8 @@ var tenantTopics = []string{
 func SubscriptionTopics(prefix string, router *Router) (regular []string, bulk string) {
 	prefix = prefixOf(prefix)
 	for _, topic := range router.Topics() {
-		if topic != TopicProductProjectedBulk && topic != TopicOrderStatusChanged && topic != TopicReturnChanged {
+		if topic != TopicProductProjectedBulk && topic != TopicOrderStatusChanged && topic != TopicReturnChanged &&
+			topic != TopicUnclaimedReturned {
 			regular = append(regular, prefix+topic)
 		}
 	}
@@ -47,3 +49,6 @@ func OrderStatusTopic(prefix string) string { return prefixOf(prefix) + TopicOrd
 
 // ReturnTopic — топик снимков заявок с префиксом установки.
 func ReturnTopic(prefix string) string { return prefixOf(prefix) + TopicReturnChanged }
+
+// UnclaimedTopic возвращает имя топика невыкупа с префиксом установки.
+func UnclaimedTopic(prefix string) string { return prefixOf(prefix) + TopicUnclaimedReturned }

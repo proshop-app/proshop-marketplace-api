@@ -24,6 +24,9 @@ const (
 		(SELECT count(id) FROM moderation_cases WHERE ` + moderationWaiting + `),
 		COALESCE((extract(epoch FROM (SELECT dispute_changed_at FROM marketplace_returns
 			WHERE dispute_changed_at IS NOT NULL ORDER BY dispute_changed_at DESC LIMIT 1)) * 1000000)::bigint, 0),
+		COALESCE((extract(epoch FROM (SELECT failure_changed_at FROM money_refunds
+			WHERE failure_changed_at IS NOT NULL ORDER BY failure_changed_at DESC LIMIT 1)) * 1000000)::bigint, 0),
+		(SELECT count(*) FROM money_refunds WHERE state = 'failed'),
 		(extract(epoch FROM statement_timestamp()) * 1000000)::bigint
 	FROM purge`
 	countParticipantArrivals = `SELECT count(*) FROM participants WHERE created_at > $1 AND created_at <= $2`
@@ -49,6 +52,8 @@ func (r *OperatorUpdates) ReadOperatorUpdates(ctx context.Context) (ports.Operat
 		&result.Moderation.Version,
 		&result.Moderation.Waiting,
 		&result.ReturnDisputes.Version,
+		&result.MoneyRefunds.Version,
+		&result.MoneyRefunds.Waiting,
 		&result.ObservedAt,
 	)
 	return result, err

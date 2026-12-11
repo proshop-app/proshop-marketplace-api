@@ -121,6 +121,16 @@ func (h *operatorHandlers) only(machine string, next http.HandlerFunc) http.Hand
 	}
 }
 
+func (h *operatorHandlers) live(next http.HandlerFunc) http.HandlerFunc {
+	return h.only("", func(w http.ResponseWriter, r *http.Request) {
+		if err := h.auth.RequireLive(r.Context(), operatorKey(r)); err != nil {
+			writeError(w, r, err)
+			return
+		}
+		next(w, r)
+	})
+}
+
 func (h *operatorHandlers) session(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.profileAllowed(w, r) {
