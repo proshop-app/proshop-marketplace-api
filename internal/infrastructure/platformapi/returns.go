@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
@@ -31,16 +33,42 @@ type returnCall struct {
 }
 
 var returnRefusals = map[string]error{
-	"RETURN_NOT_FOUND":            returns.ErrNotFound,
-	"RETURN_ORDER_NOT_RECEIVED":   returns.ErrNotReceived,
-	"RETURN_QUANTITY_UNAVAILABLE": returns.ErrQuantity,
-	"RETURN_TRANSITION_CONFLICT":  returns.ErrTransition,
-	"RETURN_ID_CONFLICT":          returns.ErrKeyConflict,
-	"RETURN_INVALID_ITEMS":        returns.ErrItems,
-	"RETURN_INVALID_PHOTO":        returns.ErrPhoto,
-	"RETURN_PHOTO_TOO_LARGE":      returns.ErrPhotoSize,
-	"REQUEST_BODY_INVALID":        returns.ErrInput,
-	"REQUEST_QUERY_INVALID":       returns.ErrInput,
+	"RETURN_NOT_FOUND":                    returns.ErrNotFound,
+	"RETURN_ORDER_NOT_RECEIVED":           returns.ErrNotReceived,
+	"RETURN_QUANTITY_UNAVAILABLE":         returns.ErrQuantity,
+	"RETURN_TRANSITION_CONFLICT":          returns.ErrTransition,
+	"RETURN_ID_CONFLICT":                  returns.ErrKeyConflict,
+	"RETURN_INVALID_ITEMS":                returns.ErrItems,
+	"RETURN_INVALID_PHOTO":                returns.ErrPhoto,
+	"RETURN_PHOTO_TOO_LARGE":              returns.ErrPhotoSize,
+	"REQUEST_BODY_INVALID":                returns.ErrInput,
+	"REQUEST_QUERY_INVALID":               returns.ErrInput,
+	"RETURN_SHIPMENT_ROUTE_UNSUPPORTED":   returns.ErrRouteUnsupported,
+	"RETURN_SHIPMENT_CARRIER_UNAVAILABLE": returns.ErrCarrierUnavailable,
+	"RETURN_PICKUP_POINTS_FAILED":         returns.ErrUnavailable,
+}
+
+// ReturnPickupPoints запрашивает адресную страницу точек сдачи магазина.
+func (c *Client) ReturnPickupPoints(
+	ctx context.Context, address returns.Address, buyer ids.UUID, query ports.ReturnPickupQuery,
+) (ports.ReturnPickupPage, error) {
+	params := url.Values{
+		"buyerId": {string(buyer)},
+		"carrier": {query.Carrier},
+		"city":    {query.City},
+		"limit":   {strconv.Itoa(query.Limit)},
+	}
+	if query.Search != "" {
+		params.Set("q", query.Search)
+	}
+	if query.Cursor != "" {
+		params.Set("cursor", query.Cursor)
+	}
+	page, err := getReturn[ports.ReturnPickupPage](ctx, c, address, "/pickup-points?"+params.Encode())
+	if err == nil && (page.Items == nil || len(page.Items) > query.Limit) {
+		return ports.ReturnPickupPage{}, ErrInvalidResponse
+	}
+	return page, err
 }
 
 // CreateReturn отправляет одну заявку магазину.
@@ -177,7 +205,12 @@ func sendReturn[T any](ctx context.Context, c *Client, call returnCall) (T, erro
 	}
 	defer func() { _ = reply.Body.Close() }()
 	if reply.StatusCode != call.status {
-		return zero, responseRefusal(call.method, path, address.TenantID, reply, returnRefusal)
+		failure := responseRefusal(call.method, path, address.TenantID, reply, returnRefusal)
+		if errors.Is(failure, returns.ErrUnavailable) {
+			// Код справочника пришёл от магазина. Он не свидетельствует об отказе общего шлюза.
+			return zero, &ports.PickupCatalogFailure{Cause: returns.ErrUnavailable}
+		}
+		return zero, failure
 	}
 	var result returnResponse[T]
 	if err := decodeResponse(reply.Body, &result); err != nil {

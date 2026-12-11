@@ -3661,6 +3661,54 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /api/v1/checkout/{checkoutId}/returns/pickup-points/{tenantId}:
+    get:
+      tags: [checkout]
+      summary: Получить страницу пунктов сдачи возврата у продавца
+      operationId: listReturnPickupPoints
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      description: Промежуточная страница может быть пустой. Передавайте nextCursor с теми же условиями поиска.
+      parameters:
+        - { $ref: "#/components/parameters/CheckoutId" }
+        - { $ref: "#/components/parameters/ReturnTenant" }
+        - name: carrier
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/ReturnCarrier" }
+        - name: city
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: q
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 128 }
+        - { $ref: "#/components/parameters/ReturnLimit" }
+        - name: cursor
+          in: query
+          schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,180}$" }
+      responses:
+        "200":
+          description: Страница пунктов сдачи
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: ["private, no-store"] }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 50
+                    items: { $ref: "#/components/schemas/ReturnCarrierPickupPoint" }
+                  nextCursor: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/checkout/{checkoutId}/returns/{tenantId}/{returnId}:
     get:
       tags: [checkout]
@@ -6714,16 +6762,25 @@ components:
     ReturnReason:
       type: string
       enum: [no_reason, not_suitable, defect, wrong_item, other]
+    ReturnCarrier:
+      type: string
+      enum: [cdek, yandex]
     ReturnPickupPoint:
       type: object
       required: [id, address]
       properties:
         id: { type: string, minLength: 1, maxLength: 128 }
         address: { type: string, minLength: 1, maxLength: 300 }
+        carrier: { $ref: "#/components/schemas/ReturnCarrier" }
+    ReturnCarrierPickupPoint:
+      allOf:
+        - { $ref: "#/components/schemas/ReturnPickupPoint" }
+        - required: [carrier]
     ReturnSubmission:
       type: object
       description: До 100 выбранных строк на всю покупку.
-      required: [groups, reason, pickupPoint]
+      additionalProperties: false
+      required: [groups, reason]
       properties:
         groups:
           type: array
@@ -6731,7 +6788,7 @@ components:
           maxItems: 100
           items:
             type: object
-            required: [tenantId, items]
+            required: [tenantId, items, pickupPoint]
             properties:
               tenantId: { type: string }
               items:
@@ -6739,13 +6796,13 @@ components:
                 minItems: 1
                 maxItems: 100
                 items: { $ref: "#/components/schemas/ReturnItem" }
+              pickupPoint: { $ref: "#/components/schemas/ReturnCarrierPickupPoint" }
               photoIds:
                 type: array
                 maxItems: 5
                 items: { type: string, format: uuid }
         reason: { $ref: "#/components/schemas/ReturnReason" }
         comment: { type: string, maxLength: 1000 }
-        pickupPoint: { $ref: "#/components/schemas/ReturnPickupPoint" }
     ReturnSubmissionResult:
       type: object
       required: [groups]
@@ -6800,7 +6857,7 @@ components:
               required: [outcome]
               properties:
                 outcome: { type: string, enum: [approve, uphold_rejection] }
-    ReturnRecord:
+    ReturnOverview:
       type: object
       required: [id, tenantId, purchaseId, checkoutId, groupId, orderId, items, reason, status,
         revision, requestedAt, deadlineAt]
@@ -6824,11 +6881,70 @@ components:
         decision: { $ref: "#/components/schemas/ReturnDecision" }
         dispute: { $ref: "#/components/schemas/ReturnDispute" }
         comment: { type: string }
-        pickupPoint: { $ref: "#/components/schemas/ReturnPickupPoint" }
         photoIds:
           type: array
           maxItems: 5
           items: { type: string, format: uuid }
+    ReturnShipmentStatus:
+      type: string
+      enum: [created, in_transit, delivered, cancelled]
+    ReturnShipment:
+      type: object
+      required: [id, carrier, status, statusChangedAt]
+      properties:
+        id: { type: string }
+        carrier: { $ref: "#/components/schemas/ReturnCarrier" }
+        status: { $ref: "#/components/schemas/ReturnShipmentStatus" }
+        statusChangedAt: { type: string, format: date-time }
+        number: { type: string }
+        trackingUrl: { type: string, format: uri }
+        handover:
+          type: object
+          required: [number, pickupPoint, instructions]
+          properties:
+            number: { type: string }
+            code: { type: string }
+            pickupPoint: { $ref: "#/components/schemas/ReturnPickupPoint" }
+            shipByAt: { type: string, format: date-time }
+            instructions: { type: string }
+    ReturnReceiptItem:
+      type: object
+      required: [itemId, quantity, acceptedQuantity, differenceQuantity]
+      properties:
+        itemId: { type: string }
+        quantity: { type: integer, minimum: 1 }
+        acceptedQuantity: { type: integer, minimum: 0 }
+        differenceQuantity: { type: integer, minimum: 0 }
+    ReturnReceipt:
+      type: object
+      required: [acceptedAt, items]
+      properties:
+        acceptedAt: { type: string, format: date-time }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: "#/components/schemas/ReturnReceiptItem" }
+    ReturnRecord:
+      allOf:
+        - { $ref: "#/components/schemas/ReturnOverview" }
+        - type: object
+          properties:
+            pickupPoint: { $ref: "#/components/schemas/ReturnPickupPoint" }
+            shippingPayer: { type: string, enum: [store, buyer] }
+            shipmentCreation:
+              type: object
+              required: [state]
+              properties:
+                state: { type: string, enum: [idle, pending, uncertain, failed, registered] }
+            shipment: { $ref: "#/components/schemas/ReturnShipment" }
+            receipt: { $ref: "#/components/schemas/ReturnReceipt" }
+    ReturnSummary:
+      allOf:
+        - { $ref: "#/components/schemas/ReturnOverview" }
+        - type: object
+          properties:
+            shipmentStatus: { $ref: "#/components/schemas/ReturnShipmentStatus" }
     ReturnPage:
       type: object
       required: [items]
@@ -6836,7 +6952,7 @@ components:
         items:
           type: array
           maxItems: 50
-          items: { $ref: "#/components/schemas/ReturnRecord" }
+          items: { $ref: "#/components/schemas/ReturnSummary" }
         nextCursor: { type: string }
     ReturnCase:
       allOf:
@@ -6844,6 +6960,17 @@ components:
         - type: object
           required: [journal]
           properties:
+            receipt:
+              allOf:
+                - { $ref: "#/components/schemas/ReturnReceipt" }
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          comment: { type: string }
             journal:
               type: array
               items:
@@ -6854,7 +6981,7 @@ components:
                     properties:
                       action:
                         type: string
-                        enum: [submitted, approved, rejected, dispute_opened, dispute_resolved, completed]
+                        enum: [submitted, approved, rejected, dispute_opened, dispute_resolved, completed, received]
     ReturnPhoto:
       type: object
       required: [id, expiresAt]

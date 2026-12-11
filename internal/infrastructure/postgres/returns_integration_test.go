@@ -27,6 +27,28 @@ type returnShopStub struct {
 	first chan struct{}
 }
 
+type returnEventCalls struct {
+	ports.UnitOfWork
+	transactions int
+	marks        int
+	upserts      int
+}
+
+type countedReturnEventTx struct {
+	ports.Tx
+	calls *returnEventCalls
+}
+
+type countedInbox struct {
+	ports.Inbox
+	calls *returnEventCalls
+}
+
+type countedReturnStore struct {
+	ports.ReturnStore
+	calls *returnEventCalls
+}
+
 func TestReturnUploadReadsOwnerWithoutTransaction(t *testing.T) {
 	pool := testPool(t)
 	uow := postgres.NewUnitOfWork(pool)
@@ -156,13 +178,12 @@ func submitReturnTest(t *testing.T, service *appreturns.Service, purchase ids.UU
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	point := returns.PickupPoint{ID: "pv1", Address: "Адрес"}
+	point := returns.PickupPoint{ID: "pv1", Address: "Адрес", Carrier: "cdek"}
 	input := appreturns.Submission{
-		Reason:      "defect",
-		PickupPoint: point,
+		Reason: "defect",
 		Groups: []appreturns.Selection{
-			{TenantID: "t2", Items: []returns.Item{{ItemID: "p2", Quantity: 1}}},
-			{TenantID: "t1", Items: []returns.Item{{ItemID: "p1", Quantity: 1}}},
+			{TenantID: "t2", Items: []returns.Item{{ItemID: "p2", Quantity: 1}}, PickupPoint: point},
+			{TenantID: "t1", Items: []returns.Item{{ItemID: "p1", Quantity: 1}}, PickupPoint: point},
 		},
 	}
 	if _, err := service.Submit(ctx, buyerB, purchase, returnKey1, input); !errors.Is(err, returns.ErrNotFound) {
@@ -205,24 +226,22 @@ func (shop *returnShopStub) CreateReturn(
 	if input.BuyerID != buyerA || input.ID != address.ID || input.Items[0].ItemID != "p1" {
 		return returns.Record{}, returns.ErrItems
 	}
-	return returns.Record{
-		Snapshot: returns.Snapshot{
-			Address: address,
-			Items: []returns.SnapshotItem{{
-				Item:         input.Items[0],
-				Name:         "Рубашка",
-				VariantLabel: "Синяя, M",
-			}},
-			Reason:      input.Reason,
-			OrderID:     "o-t1",
-			OrderNumber: "10122026-0001",
-			Status:      "submitted",
-			Revision:    1,
-			RequestedAt: at(0),
-			DeadlineAt:  at(0).Add(10 * 24 * time.Hour),
-		},
-		Details: input.Details,
-	}, nil
+	snapshot := returns.Snapshot{
+		Address: address,
+		Items: []returns.SnapshotItem{{
+			Item:         input.Items[0],
+			Name:         "Рубашка",
+			VariantLabel: "Синяя, M",
+		}},
+		Reason:      input.Reason,
+		OrderID:     "o-t1",
+		OrderNumber: "10122026-0001",
+		Status:      "submitted",
+		Revision:    1,
+		RequestedAt: at(0),
+		DeadlineAt:  at(0).Add(10 * 24 * time.Hour),
+	}
+	return snapshot.WithDetails("", input.Details), nil
 }
 
 func (*returnShopStub) UploadReturnPhoto(
@@ -293,5 +312,127 @@ func testReturnPages(t *testing.T, service *appreturns.Service, expected returns
 	}
 	if _, err := service.Disputes(ctx, "", "51"); !errors.Is(err, returns.ErrPage) {
 		t.Fatalf("потолок страницы: %v", err)
+	}
+}
+
+func TestReturnProjectionBeforeSubmission(t *testing.T) {
+	pool := testPool(t)
+	uow := postgres.NewUnitOfWork(pool)
+	purchase := seedCheckoutList(t, uow)[3].ID()
+	reader := postgres.NewReturnQueries(postgres.Single(pool))
+	calls := &returnEventCalls{UnitOfWork: uow}
+	service := appreturns.NewService(calls, reader, nil, nil, fake.NewClock(at(0)))
+	first := seedFulfilledReturn(t, reader, purchase, "t1")
+	applyReturnTest(t, service, purchase, "returns:0:0", first)
+
+	// Повтор доставки не вызывает upsert, а старая ревизия не меняет запись.
+	duplicate := first
+	duplicate.Revision++
+	duplicate.Receipt = nil
+	applyReturnTest(t, service, purchase, "returns:0:0", duplicate)
+	stale := first
+	stale.Revision--
+	stale.Receipt = nil
+	applyReturnTest(t, service, purchase, "returns:0:1", stale)
+	if calls.transactions != 3 || calls.marks != 3 || calls.upserts != 2 {
+		t.Fatalf("транзакций %d, отметок %d, попыток upsert %d", calls.transactions, calls.marks, calls.upserts)
+	}
+
+	second := seedFulfilledReturn(t, reader, purchase, "t2")
+	second.PickupPoint = &returns.PickupPoint{ID: "pv1", Address: "Другой адрес", Carrier: "yandex"}
+	applyReturnTest(t, service, purchase, "returns:0:2", second)
+	assertCanonicalPickup(t, service, purchase, first, "")
+	reserveAfterEvent(t, uow, purchase, first.Address)
+	assertCanonicalPickup(t, service, purchase, first, "Комментарий при подаче")
+	assertCanonicalPickup(t, service, purchase, second, "")
+}
+
+func (c *returnEventCalls) Do(ctx context.Context, run func(context.Context, ports.Tx) error) error {
+	c.transactions++
+	return c.UnitOfWork.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		return run(ctx, countedReturnEventTx{Tx: tx, calls: c})
+	})
+}
+
+func (tx countedReturnEventTx) Inbox() ports.Inbox {
+	return countedInbox{Inbox: tx.Tx.Inbox(), calls: tx.calls}
+}
+
+func (tx countedReturnEventTx) Returns() ports.ReturnStore {
+	return countedReturnStore{ReturnStore: tx.Tx.Returns(), calls: tx.calls}
+}
+
+func (c countedInbox) MarkProcessed(ctx context.Context, id string, at time.Time) (bool, error) {
+	c.calls.marks++
+	return c.Inbox.MarkProcessed(ctx, id, at)
+}
+
+func (c countedReturnStore) Apply(ctx context.Context, purchase ids.UUID, snapshot returns.Snapshot) error {
+	c.calls.upserts++
+	return c.ReturnStore.Apply(ctx, purchase, snapshot)
+}
+
+func seedFulfilledReturn(
+	t *testing.T, reader *postgres.ReturnQueries, purchase ids.UUID, tenant ids.TenantID,
+) returns.Snapshot {
+	t.Helper()
+	address, err := reader.BuyerGroup(context.Background(), buyerA, purchase, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	address.ID = returnKey1
+	completed := at(30)
+	return returns.Snapshot{
+		Address:          address,
+		OrderID:          "o-" + string(tenant),
+		Revision:         3,
+		Status:           "approved",
+		RequestedAt:      at(0),
+		DeadlineAt:       at(60),
+		CompletedAt:      &completed,
+		ShippingPayer:    "store",
+		PickupPoint:      &returns.PickupPoint{ID: "pv1", Address: "Канонический адрес", Carrier: "cdek"},
+		ShipmentCreation: &returns.ShipmentCreation{State: "registered"},
+		Shipment:         &returns.Shipment{ID: "s1", Status: "delivered", Number: "N1"},
+		Receipt: &returns.Receipt{
+			AcceptedAt: completed,
+			Items: []returns.ReceiptItem{
+				{ItemID: "p1", Quantity: 1, DifferenceQuantity: 1},
+			},
+		},
+	}
+}
+
+func reserveAfterEvent(t *testing.T, uow *postgres.UnitOfWork, purchase ids.UUID, address returns.Address) {
+	t.Helper()
+	point := returns.PickupPoint{ID: "pv1", Address: "Адрес из команды", Carrier: "cdek"}
+	err := uow.Do(context.Background(), func(ctx context.Context, tx ports.Tx) error {
+		return tx.Returns().Reserve(ctx, ports.ReturnSubmission{
+			PurchaseID: purchase,
+			Key:        returnKey2,
+			Digest:     []byte("digest"),
+			Groups: []ports.ReturnIntent{{
+				Address: address,
+				Details: returns.Details{
+					PickupPoint: &point,
+					Comment:     "Комментарий при подаче",
+				},
+			}},
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertCanonicalPickup(
+	t *testing.T, service *appreturns.Service, purchase ids.UUID, snapshot returns.Snapshot, comment string,
+) {
+	t.Helper()
+	card, err := service.Get(context.Background(), buyerA, purchase, snapshot.TenantID, snapshot.ID)
+	if err != nil || card.Comment != comment || card.PickupPoint == nil || *card.PickupPoint != *snapshot.PickupPoint ||
+		card.Revision != snapshot.Revision || card.Shipment.Number != "N1" || card.Receipt == nil ||
+		card.Receipt.Items[0] != snapshot.Receipt.Items[0] {
+		t.Fatalf("версия, ПВЗ и приёмка магазина %s: %+v %v", snapshot.TenantID, card, err)
 	}
 }

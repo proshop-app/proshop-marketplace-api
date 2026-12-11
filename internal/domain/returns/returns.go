@@ -4,6 +4,7 @@ package returns
 import (
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -52,11 +53,12 @@ type SnapshotItem struct {
 
 // PickupPoint — выбранный пункт сдачи возврата.
 type PickupPoint struct {
-	ID      string `json:"id"`
-	Address string `json:"address"`
+	ID      string           `json:"id"`
+	Address string           `json:"address"`
+	Carrier delivery.Carrier `json:"carrier,omitempty"`
 }
 
-// Details содержит неизменяемые поля, отсутствующие в снимке события.
+// Details содержит входные поля подачи, включая ПВЗ до проверки магазином.
 type Details struct {
 	Comment     string       `json:"comment,omitempty"`
 	PickupPoint *PickupPoint `json:"pickupPoint,omitempty"`
@@ -93,24 +95,30 @@ type Dispute struct {
 // Snapshot — состояние заявки на конкретной ревизии магазина.
 type Snapshot struct {
 	Address
-	Items       []SnapshotItem `json:"items"`
-	Reason      string         `json:"reason"`
-	OrderID     string         `json:"orderId"`
-	OrderNumber string         `json:"orderNumber,omitempty"`
-	Status      string         `json:"status"`
-	Revision    int64          `json:"revision"`
-	RequestedAt time.Time      `json:"requestedAt"`
-	DeadlineAt  time.Time      `json:"deadlineAt"`
-	CompletedAt *time.Time     `json:"completedAt,omitempty"`
-	Decision    *Decision      `json:"decision,omitempty"`
-	Dispute     *Dispute       `json:"dispute,omitempty"`
+	Items            []SnapshotItem    `json:"items"`
+	Reason           string            `json:"reason"`
+	OrderID          string            `json:"orderId"`
+	OrderNumber      string            `json:"orderNumber,omitempty"`
+	Status           string            `json:"status"`
+	Revision         int64             `json:"revision"`
+	RequestedAt      time.Time         `json:"requestedAt"`
+	DeadlineAt       time.Time         `json:"deadlineAt"`
+	CompletedAt      *time.Time        `json:"completedAt,omitempty"`
+	Decision         *Decision         `json:"decision,omitempty"`
+	Dispute          *Dispute          `json:"dispute,omitempty"`
+	PickupPoint      *PickupPoint      `json:"pickupPoint,omitempty"`
+	ShippingPayer    string            `json:"shippingPayer,omitempty"`
+	ShipmentCreation *ShipmentCreation `json:"shipmentCreation,omitempty"`
+	Shipment         *Shipment         `json:"shipment,omitempty"`
+	Receipt          *Receipt          `json:"receipt,omitempty"`
 }
 
 // Record связывает снимок с покупкой и полями подачи.
 type Record struct {
 	Snapshot
-	Details
-	PurchaseID ids.UUID `json:"purchaseId"`
+	PurchaseID ids.UUID   `json:"purchaseId"`
+	Comment    string     `json:"comment,omitempty"`
+	PhotoIDs   []ids.UUID `json:"photoIds,omitempty"`
 }
 
 // JournalEntry описывает одно действие над заявкой.
@@ -122,7 +130,8 @@ type JournalEntry struct {
 // Card включает полный журнал магазина.
 type Card struct {
 	Record
-	Journal []JournalEntry `json:"journal"`
+	Journal []JournalEntry   `json:"journal"`
+	Receipt *OperatorReceipt `json:"receipt,omitempty"`
 }
 
 // Cursor указывает последний ключ сортировки уже выданной страницы.
@@ -136,6 +145,19 @@ type Cursor struct {
 type Page struct {
 	Items      []Record `json:"items"`
 	NextCursor string   `json:"nextCursor,omitempty"`
+}
+
+// WithDetails дополняет снимок полями подачи. Подтверждённый магазином ПВЗ имеет приоритет.
+func (s Snapshot) WithDetails(purchase ids.UUID, details Details) Record {
+	if s.PickupPoint == nil {
+		s.PickupPoint = details.PickupPoint
+	}
+	return Record{
+		Snapshot:   s,
+		PurchaseID: purchase,
+		Comment:    details.Comment,
+		PhotoIDs:   details.PhotoIDs,
+	}
 }
 
 // Valid проверяет обязательные поля снимка магазина.

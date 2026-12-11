@@ -63,3 +63,50 @@ func TestMarketplaceReturnEvent(t *testing.T) {
 		t.Fatalf("обработано событий: %d", len(target.events))
 	}
 }
+
+func TestMarketplaceReturnFulfillmentEvent(t *testing.T) {
+	target := &returnRecorder{}
+	router := kafka.NewRouter(&recorder{}, &recorder{}).WithReturns(target)
+	payload := strings.TrimSuffix(returnSnapshot, "}") + `,
+		"pickupPoint":{"id":"pv1","address":"Подтверждённый адрес","carrier":"cdek"},
+		"shipmentCreation":{"state":"registered"},
+		"shipment":{"id":"s1","carrier":"cdek","number":"N1","trackingUrl":"https://tracking.example/N1"`
+	created := payload + `,"status":"created","statusChangedAt":"2026-12-11T10:00:00Z",
+			"handover":{"number":"N1","code":"C1","pickupPoint":{"id":"pv2","address":"Точка сдачи"},
+				"shipByAt":"2026-12-17T10:00:00Z","instructions":"Назовите код"}}}`
+	event := kafka.Envelope{
+		Topic:   kafka.TopicReturnChanged,
+		EventID: "return:0:2",
+		Message: message("t1:"+returnID, created),
+	}
+	if err := router.Handle(context.Background(), event); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := target.events[0].Snapshot
+	if snapshot.ShippingPayer != "store" || snapshot.PickupPoint.Carrier != "cdek" ||
+		snapshot.PickupPoint.Address != "Подтверждённый адрес" || snapshot.ShipmentCreation.State != "registered" {
+		t.Fatalf("состояние оформления: %+v", snapshot)
+	}
+	shipment := snapshot.Shipment
+	if shipment.Carrier != "cdek" || shipment.Status != "created" || shipment.StatusChangedAt.IsZero() ||
+		shipment.Number != "N1" || shipment.TrackingURL == "" || shipment.Handover.Code != "C1" ||
+		shipment.Handover.ShipByAt == nil || shipment.Handover.PickupPoint.ID != "pv2" {
+		t.Fatalf("отправление: %+v", shipment)
+	}
+	delivered := strings.Replace(payload, `"revision":1`, `"revision":2`, 1) +
+		`,"status":"delivered","statusChangedAt":"2026-12-18T10:00:00Z"},
+		"receipt":{"acceptedAt":"2026-12-18T10:00:00Z","items":[
+			{"itemId":"p2","quantity":2,"acceptedQuantity":0,"differenceQuantity":2}]},
+		"completedAt":"2026-12-18T10:00:00Z"}`
+	event.Message = message("t1:"+returnID, delivered)
+	if err := router.Handle(context.Background(), event); err != nil {
+		t.Fatal(err)
+	}
+	completed := target.events[1].Snapshot
+	receipt := completed.Receipt
+	if completed.Shipment.Handover != nil || completed.Shipment.Number != "N1" || receipt.AcceptedAt.IsZero() ||
+		completed.CompletedAt == nil || len(receipt.Items) != 1 ||
+		receipt.Items[0].AcceptedQuantity != 0 || receipt.Items[0].DifferenceQuantity != 2 {
+		t.Fatalf("итог приёмки: %+v", receipt)
+	}
+}

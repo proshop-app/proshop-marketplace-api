@@ -14,7 +14,7 @@ type resolveReturnJSON struct {
 func (h returnHandlers) disputes(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	page, err := h.service.Disputes(r.Context(), query.Get("cursor"), query.Get("limit"))
-	returnResponseJSON(w, r, http.StatusOK, page, err)
+	returnResponseJSON(w, r, http.StatusOK, returnPageView(page), err)
 }
 
 func (h returnHandlers) dispute(w http.ResponseWriter, r *http.Request) {

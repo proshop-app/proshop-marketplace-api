@@ -2,9 +2,11 @@ package platformapi_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -41,10 +43,13 @@ func TestCreateMarketplaceReturnContract(t *testing.T) {
 		BuyerID: returnBuyer,
 		Items:   []returns.Item{{ItemID: "p1", Quantity: 1}},
 		Reason:  "defect",
-		Details: returns.Details{PickupPoint: &returns.PickupPoint{ID: "pv1", Address: "Адрес"}},
+		Details: returns.Details{
+			PickupPoint: &returns.PickupPoint{ID: "pv1", Address: "Адрес", Carrier: "cdek"},
+		},
 	}
 	record, err := client.CreateReturn(context.Background(), returnAddress, input)
-	if err != nil || record.ID != returnAddress.ID || record.Revision != 1 || record.PickupPoint.Address != "Адрес" {
+	if err != nil || record.ID != returnAddress.ID || record.Revision != 1 ||
+		record.PickupPoint == nil || *record.PickupPoint != *input.PickupPoint {
 		t.Fatalf("карточка созданной заявки: %+v %v", record, err)
 	}
 	assertReturnOrderSnapshot(t, record)
@@ -57,10 +62,17 @@ func TestReadMarketplaceReturnDisputeContract(t *testing.T) {
 	}
 	client := server(t, routes, http.StatusOK)
 	card, err := client.ReturnDispute(context.Background(), returnAddress, "op@example.test")
-	if err != nil || card.Dispute == nil || card.Dispute.Status != "open" || len(card.Journal) != 2 {
+	if err != nil || card.Dispute == nil || card.Dispute.Status != "resolved" || len(card.Journal) != 2 {
 		t.Fatalf("карточка спора: %+v %v", card, err)
 	}
 	assertReturnOrderSnapshot(t, card.Record)
+	if card.PickupPoint == nil || card.PickupPoint.Address != "Адрес" || card.PickupPoint.Carrier != "" {
+		t.Fatalf("ожидался сохранённый ПВЗ без перевозчика: %+v", card.PickupPoint)
+	}
+	if card.ShipmentCreation.State != "registered" || card.Shipment.Status != "delivered" ||
+		card.Receipt.Items[0].Comment != "Позиция отсутствует" || card.Receipt.Items[0].AcceptedQuantity != 0 {
+		t.Fatalf("оформление и приёмка для оператора: %+v", card)
+	}
 }
 
 func assertReturnOrderSnapshot(t *testing.T, record returns.Record) {
@@ -159,4 +171,78 @@ func assertPhotoStream(t *testing.T, r *http.Request, seen chan struct{}) {
 	if _, err := io.Copy(&tail, r.Body); err != nil || tail.String() != photoTail {
 		t.Errorf("конец потока: %q %v", tail.String(), err)
 	}
+}
+
+func TestMarketplaceReturnPickupPointsContract(t *testing.T) {
+	requests := make(chan url.Values, 2)
+	client := returnPickupFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.URL.Query()
+		_, _ = io.WriteString(w, `{"ok":true,"status":200,"data":{"items":[],"nextCursor":"next_1"}}`)
+	})
+	query := ports.ReturnPickupQuery{
+		Carrier: "cdek",
+		City:    "Город",
+		Search:  "ул. & дом",
+		Limit:   50,
+		Cursor:  "cursor-1",
+	}
+	page, err := client.ReturnPickupPoints(context.Background(), returnAddress, returnBuyer, query)
+	if err != nil || page.Items == nil || len(page.Items) != 0 || page.NextCursor != "next_1" {
+		t.Fatalf("пустая промежуточная страница: %+v %v", page, err)
+	}
+	if len(requests) != 1 {
+		t.Fatalf("вызовов магазина: %d", len(requests))
+	}
+	got := <-requests
+	if len(got) != 6 || got.Get("buyerId") != string(returnBuyer) || got.Get("carrier") != query.Carrier ||
+		got.Get("city") != query.City || got.Get("q") != query.Search || got.Get("cursor") != query.Cursor ||
+		got.Get("limit") != "50" {
+		t.Fatalf("параметры продавцу: %v", got)
+	}
+}
+
+func TestMarketplaceReturnPickupPointsRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		code   string
+		want   error
+	}{
+		{status: 400, code: "REQUEST_QUERY_INVALID", want: returns.ErrInput},
+		{status: 404, code: "RETURN_NOT_FOUND", want: returns.ErrNotFound},
+		{status: 409, code: "RETURN_ORDER_NOT_RECEIVED", want: returns.ErrNotReceived},
+		{status: 422, code: "RETURN_SHIPMENT_ROUTE_UNSUPPORTED", want: returns.ErrRouteUnsupported},
+		{status: 422, code: "RETURN_SHIPMENT_CARRIER_UNAVAILABLE", want: returns.ErrCarrierUnavailable},
+		{status: 502, code: "RETURN_PICKUP_POINTS_FAILED", want: returns.ErrUnavailable},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			client := returnPickupFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, `{"ok":false,"code":"`+tc.code+`"}`)
+			})
+			query := ports.ReturnPickupQuery{Carrier: "cdek", City: "Город", Limit: 20}
+			_, err := client.ReturnPickupPoints(context.Background(), returnAddress, returnBuyer, query)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("отказ магазина: %v, ожидалось %v", err, tc.want)
+			}
+			var gateway *ports.PlatformServerFailure
+			if errors.As(err, &gateway) {
+				t.Fatalf("ответ магазина записан в отказ общего шлюза: %v", err)
+			}
+		})
+	}
+}
+
+func returnPickupFixture(t *testing.T, answer http.HandlerFunc) *platformapi.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != returnPath+"/pickup-points" ||
+			r.Header.Get(platformapi.HeaderToken) != "service-token" {
+			t.Errorf("запрос к магазину: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		answer(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return platformapi.New(platformapi.Config{BaseURL: srv.URL, Token: "service-token", Timeout: time.Second})
 }

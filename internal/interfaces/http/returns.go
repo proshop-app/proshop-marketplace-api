@@ -73,7 +73,7 @@ func (h returnHandlers) list(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	page, err := h.service.List(r.Context(), BuyerID(r.Context()), purchase, query.Get("cursor"), query.Get("limit"))
-	returnResponseJSON(w, r, http.StatusOK, page, err)
+	returnResponseJSON(w, r, http.StatusOK, returnPageView(page), err)
 }
 
 func (h returnHandlers) get(w http.ResponseWriter, r *http.Request) {

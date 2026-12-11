@@ -27,17 +27,17 @@ const (
 
 // Selection задаёт выбранные позиции и вложения одной группы покупки.
 type Selection struct {
-	TenantID ids.TenantID   `json:"tenantId"`
-	Items    []returns.Item `json:"items"`
-	PhotoIDs []ids.UUID     `json:"photoIds,omitempty"`
+	TenantID    ids.TenantID        `json:"tenantId"`
+	Items       []returns.Item      `json:"items"`
+	PhotoIDs    []ids.UUID          `json:"photoIds,omitempty"`
+	PickupPoint returns.PickupPoint `json:"pickupPoint"`
 }
 
 // Submission описывает одну подачу покупателя по покупке.
 type Submission struct {
-	Groups      []Selection         `json:"groups"`
-	PickupPoint returns.PickupPoint `json:"pickupPoint"`
-	Reason      string              `json:"reason"`
-	Comment     string              `json:"comment,omitempty"`
+	Groups  []Selection `json:"groups"`
+	Reason  string      `json:"reason"`
+	Comment string      `json:"comment,omitempty"`
 }
 
 // GroupResult содержит отдельный итог команды продавцу.
@@ -113,7 +113,7 @@ func makeCommands(
 				Reason:  input.Reason,
 				Details: returns.Details{
 					Comment:     input.Comment,
-					PickupPoint: &input.PickupPoint,
+					PickupPoint: &selection.PickupPoint,
 					PhotoIDs:    selection.PhotoIDs,
 				},
 			},
@@ -201,12 +201,8 @@ func returnAddress(purchase, key ids.UUID, address returns.Address) returns.Addr
 
 func (input *Submission) normalize() error {
 	input.Comment = strings.TrimSpace(input.Comment)
-	input.PickupPoint.ID = strings.TrimSpace(input.PickupPoint.ID)
-	input.PickupPoint.Address = strings.TrimSpace(input.PickupPoint.Address)
 	if !returns.ValidReason(input.Reason) || len(input.Groups) == 0 || len(input.Groups) > cart.MaxLines ||
-		len(utf16.Encode([]rune(input.Comment))) > returns.MaxCommentUnits ||
-		!within(input.PickupPoint.ID, returns.MaxPickupIDUnits) ||
-		!within(input.PickupPoint.Address, returns.MaxPickupAddressUnits) {
+		len(utf16.Encode([]rune(input.Comment))) > returns.MaxCommentUnits {
 		return returns.ErrInput
 	}
 	input.Groups = slices.Clone(input.Groups)
@@ -218,6 +214,9 @@ func (input *Submission) normalize() error {
 		if err != nil || (i > 0 && selection.TenantID == input.Groups[i-1].TenantID) {
 			return returns.ErrInput
 		}
+		if err := selection.normalizePickup(); err != nil {
+			return err
+		}
 		if err := selection.normalize(); err != nil {
 			return err
 		}
@@ -225,6 +224,17 @@ func (input *Submission) normalize() error {
 	}
 	if itemCount > cart.MaxLines {
 		return returns.ErrItems
+	}
+	return nil
+}
+
+func (selection *Selection) normalizePickup() error {
+	point := &selection.PickupPoint
+	point.ID = strings.TrimSpace(point.ID)
+	point.Address = strings.TrimSpace(point.Address)
+	if !returns.ValidCarrier(point.Carrier) || !within(point.ID, returns.MaxPickupIDUnits) ||
+		!within(point.Address, returns.MaxPickupAddressUnits) {
+		return returns.ErrInput
 	}
 	return nil
 }

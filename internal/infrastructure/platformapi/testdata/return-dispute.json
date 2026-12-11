@@ -24,16 +24,23 @@
       "address": "Адрес"
     },
     "reason": "defect",
-    "status": "submitted",
+    "status": "approved",
     "revision": 2,
     "shippingPayer": "store",
     "requestedAt": "2026-12-10T10:00:00Z",
     "deadlineAt": "2026-12-20T10:00:00Z",
     "photoIds": [],
     "dispute": {
-      "status": "open",
+      "status": "resolved",
       "reason": "silence",
-      "openedAt": "2026-12-11T10:00:00Z"
+      "openedAt": "2026-12-11T10:00:00Z",
+      "resolution": {
+        "outcome": "approve",
+        "at": "2026-12-11T10:00:00Z",
+        "actor": {
+          "kind": "operator"
+        }
+      }
     },
     "journal": [
       {
@@ -51,6 +58,32 @@
         },
         "at": "2026-12-11T10:00:00Z"
       }
-    ]
+    ],
+    "shipmentCreation": {
+      "state": "registered"
+    },
+    "shipment": {
+      "id": "s1",
+      "carrier": "cdek",
+      "status": "delivered",
+      "statusChangedAt": "2026-12-11T10:00:00Z",
+      "number": "N1"
+    },
+    "receipt": {
+      "acceptedAt": "2026-12-12T10:00:00Z",
+      "commandId": "command-1",
+      "shipmentId": "s1",
+      "actorId": "employee-1",
+      "items": [
+        {
+          "itemId": "p1",
+          "quantity": 1,
+          "acceptedQuantity": 0,
+          "differenceQuantity": 1,
+          "comment": "Позиция отсутствует"
+        }
+      ]
+    },
+    "completedAt": "2026-12-12T10:00:00Z"
   }
 }
