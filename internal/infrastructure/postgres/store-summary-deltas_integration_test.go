@@ -24,6 +24,31 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
+// seedSummaryCatalogV79 записывает проекцию и вердикт в схему до миграции сводок.
+const seedSummaryCatalogV79 = `
+    WITH product AS (
+        INSERT INTO catalog_products (
+            tenant_id, product_id, revision, deleted, card, price, base_price, available,
+            projected_at, version, updated_at, average_rating, ratings_count
+        ) VALUES (
+            't1', 'p1', 1, false, '{
+                "name": "Товар p1",
+                "image": "/img.png",
+                "url": "/p",
+                "visible": true,
+                "marketplace": {"categoryId": "c1", "published": true},
+                "publication": {"categoryId": "c1", "published": true}
+            }', 100, 100, 5, $1, 1, $1, 4, 10
+        )
+        RETURNING tenant_id, product_id
+    )
+    INSERT INTO moderation_verdicts (
+        tenant_id, product_id, revision, rules_revision, taxonomy_version,
+        status, reasons, decided_by, version, updated_at
+    )
+    SELECT tenant_id, product_id, 1, 1, 1, 'allowed', '[]'::jsonb, 'rule', 1, $1 FROM product
+`
+
 func TestStoreSummaryDeltas(t *testing.T) {
 	ctx := context.Background()
 	uow := postgres.NewUnitOfWork(testPool(t))
@@ -257,22 +282,9 @@ func TestStoreSummaryMigrationQueuesExistingCatalog(t *testing.T) {
 	if err := postgres.MigrateDownTo(ctx, pool, 79); err != nil {
 		t.Fatal(err)
 	}
-	product, err := catalog.NewProduct(summarySnapshot("p1", "c1", "", 100, 4, 10), clock.Now())
-	if err != nil {
+	if _, err := pool.Exec(ctx, seedSummaryCatalogV79, clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	// Фикстура версии 79 содержит только данные проекции, которые читает миграция сводок.
-	if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		definition, err := tx.Taxonomy().Current(ctx)
-		if err != nil {
-			return err
-		}
-		product.Revalidate(definition, clock.Now())
-		return tx.Products().Save(ctx, product)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	allowSummaryProducts(t, uow, "p1")
 	if err := postgres.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
