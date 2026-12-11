@@ -80,6 +80,13 @@ CREATE TABLE catalog_offer_url_history (
 CREATE INDEX catalog_offer_url_history_product_idx ON catalog_offer_url_history (tenant_id, product_id);
 
 -- +goose StatementBegin
+CREATE FUNCTION marketplace_offer_url_lock_key(shop text) RETURNS bigint
+LANGUAGE sql IMMUTABLE STRICT AS $$
+    SELECT hashtextextended(shop, 98)
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
 CREATE FUNCTION assign_marketplace_offer_url() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     base text;
@@ -99,12 +106,11 @@ BEGIN
         NEW.card := jsonb_set(NEW.card, '{url}', to_jsonb(base));
         RETURN NEW;
     END IF;
+    -- Все кандидаты магазина делят один ключ до COMMIT. Проверка после
+    -- блокировки видит адреса, записанные завершившимся конкурентом.
+    PERFORM pg_advisory_xact_lock(marketplace_offer_url_lock_key(NEW.tenant_id));
     candidate := base;
     LOOP
-        -- Проверяем адрес после блокировки, чтобы увидеть завершённую запись конкурента.
-        -- 32 ключа на магазин ограничивают память блокировок даже при массовой записи.
-        PERFORM pg_advisory_xact_lock(hashtextextended(
-            NEW.tenant_id || '/' || (hashtextextended(candidate, 98) & 31)::text, 98));
         EXIT WHEN NOT EXISTS (
             SELECT FROM catalog_products p
             WHERE p.tenant_id = NEW.tenant_id AND NOT p.deleted
@@ -405,6 +411,7 @@ DROP TRIGGER remember_marketplace_offer_url ON catalog_products;
 DROP FUNCTION remember_marketplace_offer_url();
 DROP TRIGGER assign_marketplace_offer_url ON catalog_products;
 DROP FUNCTION assign_marketplace_offer_url();
+DROP FUNCTION marketplace_offer_url_lock_key(text);
 DROP TABLE catalog_offer_url_history;
 DROP INDEX catalog_products_offer_url_idx;
 DROP FUNCTION marketplace_offer_url_base(jsonb, text);

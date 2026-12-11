@@ -19,14 +19,34 @@ const (
 
 	// saveProducts заводит новые товары и обновляет прежние условно по исходной версии одним
 	// оператором — и для одного товара, и для пачки. Записано меньше строк — конфликт.
+	// В смешанной пачке ключи магазинов берутся в одном порядке до записи строк.
+	// Подзапрос count ждёт захвата всех ключей до первой вставки или обновления.
 	saveProducts = `
-		WITH rows AS (
-			SELECT * FROM unnest(
+		WITH incoming AS MATERIALIZED (
+			SELECT tenant_id, product_id, revision, deleted, card::jsonb AS card, price, base_price, available,
+				projected_at, version, updated_at, sales_count, average_rating, ratings_count, stock_revision,
+				origin, NULLIF(origin_url, '') AS origin_url
+			FROM unnest(
 				$1::text[], $2::text[], $3::bigint[], $4::boolean[], $5::text[], $6::bigint[], $7::bigint[],
 				$8::integer[], $9::timestamptz[], $10::bigint[], $11::timestamptz[], $12::bigint[],
-				$13::float8[], $14::bigint[], $15::bigint[], $16::bigint[]
+				$13::float8[], $14::bigint[], $15::bigint[], $16::bigint[], $17::text[]
 			) AS r(tenant_id, product_id, revision, deleted, card, price, base_price, available, projected_at,
-				version, updated_at, sales_count, average_rating, ratings_count, stock_revision, origin)
+				version, updated_at, sales_count, average_rating, ratings_count, stock_revision, origin, origin_url)
+		), url_locks AS MATERIALIZED (
+			SELECT pg_advisory_xact_lock(lock_key)
+			FROM (
+				SELECT DISTINCT marketplace_offer_url_lock_key(tenant_id) AS lock_key
+				FROM incoming
+				WHERE CASE
+					WHEN deleted THEN false
+					WHEN origin = 0 THEN true
+					WHEN card->>'url' = origin_url THEN false
+					ELSE marketplace_offer_url_base(card, product_id) IS DISTINCT FROM origin_url
+				END
+				ORDER BY lock_key
+			) AS shops
+		), rows AS MATERIALIZED (
+			SELECT * FROM incoming WHERE (SELECT count(*) FROM url_locks) >= 0
 		), inserted AS (
 			INSERT INTO catalog_products (
 				tenant_id,
@@ -45,7 +65,7 @@ const (
 				ratings_count,
 				stock_revision
 			)
-			SELECT tenant_id, product_id, revision, deleted, card::jsonb, price, base_price, available,
+			SELECT tenant_id, product_id, revision, deleted, card, price, base_price, available,
 				projected_at, version, updated_at, sales_count, average_rating, ratings_count, stock_revision
 			FROM rows
 			WHERE origin = 0
@@ -55,7 +75,7 @@ const (
 			UPDATE catalog_products p
 			SET revision = r.revision,
 				deleted = r.deleted,
-				card = r.card::jsonb,
+				card = r.card,
 				price = r.price,
 				base_price = r.base_price,
 				available = r.available,
@@ -90,6 +110,7 @@ type productWrites struct {
 	ratingsCounts         []int64
 	stockRevisions        []int64
 	origins               []int64
+	originURLs            []string
 }
 
 // Save заводит товар или обновляет его условно по версии — пачкой из одного.
@@ -192,6 +213,7 @@ func productWritesOf(products []*catalog.Product) (productWrites, error) {
 		w.ratingsCounts = append(w.ratingsCounts, s.RatingsCount)
 		w.stockRevisions = append(w.stockRevisions, s.StockRevision)
 		w.origins = append(w.origins, product.OriginVersion())
+		w.originURLs = append(w.originURLs, product.OriginURL())
 	}
 	return w, nil
 }
@@ -231,5 +253,6 @@ func (w productWrites) args() []any {
 		w.ratingsCounts,
 		w.stockRevisions,
 		w.origins,
+		w.originURLs,
 	}
 }
