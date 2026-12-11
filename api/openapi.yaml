@@ -2860,6 +2860,52 @@ paths:
               schema: { $ref: "#/components/schemas/Offer" }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/shops/{slug}/offers/{url}:
+    get:
+      tags: [catalog]
+      summary: Карточка предложения по адресу магазина и товара
+      description: >-
+        Текущий адрес имеет приоритет перед историей, регистр адреса товара не учитывается.
+        По прежнему адресу возвращается карточка с текущим url.
+        Публичная цена читается из индекса. HTTP 200 для существующего видимого предложения;
+        оформление проверяет цену и наличие заново.
+        Если номер товара известен, карточка возвращает itemId из документа предложения.
+        Движок читает sellersCount из документа товара площадки по номеру, как в выдаче.
+      operationId: getShopOffer
+      parameters:
+        - { $ref: "#/components/parameters/MoneyUnit" }
+        - name: deliveryCarrier
+          in: query
+          schema: { type: string }
+          description: Код перевозчика; передаётся вместе с deliveryRegion.
+        - name: deliveryRegion
+          in: query
+          schema: { type: string }
+          description: Код ISO 3166-2 RU из ПВЗ.
+        - name: slug
+          in: path
+          required: true
+          description: Публичный Seller.slug магазина.
+          schema: { type: string }
+        - name: url
+          in: path
+          required: true
+          description: Текущий или прежний адрес товара.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "409": { $ref: "#/components/responses/Error" }
+        "200":
+          description: Карточка с описанием
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Offer" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404":
+          description: Магазин или видимое предложение не найдены (catalog.offer_not_found).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/catalog/items/{itemId}/sellers:
     get:
       tags: [catalog]
@@ -7782,10 +7828,11 @@ components:
     ShopCardProduct:
       type: object
       additionalProperties: false
-      required: [productId, offerId, name, image]
+      required: [productId, offerId, url, name, image]
       properties:
         productId: { type: string }
         offerId: { type: string }
+        url: { type: string }
         name: { type: string }
         image: { type: [string, "null"] }
     StoreSummary:
@@ -9904,6 +9951,7 @@ components:
       type: object
       required:
       - id
+      - url
       - tenantId
       - productId
       - seller
@@ -9981,6 +10029,10 @@ components:
             maxLength: 512
         url:
           type: string
+          minLength: 1
+          maxLength: 200
+          pattern: '^[a-z0-9-]+$'
+          description: Текущий адрес товара внутри магазина.
         sku:
           type: string
         categories:
@@ -10068,43 +10120,47 @@ components:
         items:
           type: array
           maxItems: 200
-          items:
-            type: object
-            required:
-            - id
-            - attrs
-            - position
-            - price
-            - basePrice
-            - available
-            - inStock
-            properties:
-              id:
-                type: string
-              attrs:
-                type: array
-                items: { $ref: "#/components/schemas/VariantValue" }
-              position:
-                type: integer
-                minimum: 0
-              price:
-                type: number
-                multipleOf: 0.01
-                minimum: 0
-                maximum: 9999999999999.99
-                description: Сумма в рублях
-              basePrice:
-                type: number
-                multipleOf: 0.01
-                minimum: 0
-                maximum: 9999999999999.99
-                description: Сумма в рублях
-              available:
-                type: integer
-              inStock:
-                type: boolean
-              image:
-                type: string
+          items: { $ref: "#/components/schemas/OfferVariantItem" }
+    OfferVariantItem:
+      type: object
+      required:
+      - id
+      - url
+      - attrs
+      - position
+      - price
+      - basePrice
+      - available
+      - inStock
+      properties:
+        id:
+          type: string
+        url:
+          type: string
+        attrs:
+          type: array
+          items: { $ref: "#/components/schemas/VariantValue" }
+        position:
+          type: integer
+          minimum: 0
+        price:
+          type: number
+          multipleOf: 0.01
+          minimum: 0
+          maximum: 9999999999999.99
+          description: Сумма в рублях
+        basePrice:
+          type: number
+          multipleOf: 0.01
+          minimum: 0
+          maximum: 9999999999999.99
+          description: Сумма в рублях
+        available:
+          type: integer
+        inStock:
+          type: boolean
+        image:
+          type: string
     OfferPage:
       type: object
       required: [items, total, totalRelation, limited, limit, offset, facets]
@@ -10217,6 +10273,7 @@ components:
       type: object
       required:
       - offerId
+      - url
       - tenantId
       - productId
       - name
@@ -10234,6 +10291,9 @@ components:
           $ref: '#/components/schemas/OrderSeller'
         offerId:
           type: string
+        url:
+          type: string
+          description: Текущий адрес товара внутри магазина. Пустая строка, если товар удалён из проекции.
         tenantId:
           type: string
         productId:
@@ -10478,6 +10538,7 @@ components:
       type: object
       required:
       - offerId
+      - url
       - productId
       - name
       - quantity
@@ -10489,6 +10550,9 @@ components:
       properties:
         offerId:
           type: string
+        url:
+          type: string
+          description: Текущий адрес товара внутри магазина. Пустая строка, если товар удалён из проекции.
         productId:
           type: string
         name:

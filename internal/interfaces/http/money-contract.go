@@ -49,7 +49,7 @@ func publicMoneyRoute(method, path string) bool {
 		return false
 	}
 	if strings.HasPrefix(path, "/api/v1/shops/") {
-		return false
+		return path == shopOfferPath
 	}
 	if strings.HasPrefix(path, "/api/v1/buyer/favorites") ||
 		strings.HasPrefix(path, "/api/v1/buyer/subscriptions/shops") {

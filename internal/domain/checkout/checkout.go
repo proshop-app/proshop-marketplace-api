@@ -39,6 +39,8 @@ const (
 
 // Line — позиция снимка.
 type Line struct {
+	// URL читается из текущей проекции для ответа покупателю.
+	URL       string
 	Discounts []cart.Discount
 	Offer     ids.OfferID
 	Name      string

@@ -49,8 +49,8 @@ const (
 				projected_at, version, updated_at, sales_count, average_rating, ratings_count, stock_revision
 			FROM rows
 			WHERE origin = 0
-			ON CONFLICT DO NOTHING
-			RETURNING 1
+			ON CONFLICT (tenant_id, product_id) DO NOTHING
+			RETURNING tenant_id, product_id, card->>'url' AS url
 		), updated AS (
 			UPDATE catalog_products p
 			SET revision = r.revision,
@@ -68,9 +68,12 @@ const (
 				stock_revision = r.stock_revision
 			FROM rows r
 			WHERE r.origin > 0 AND p.tenant_id = r.tenant_id AND p.product_id = r.product_id AND p.version = r.origin
-			RETURNING 1
-		)
-		SELECT (SELECT count(*) FROM inserted) + (SELECT count(*) FROM updated)`
+			RETURNING p.tenant_id, p.product_id, p.card->>'url' AS url
+        ), saved AS (
+            SELECT * FROM inserted UNION ALL SELECT * FROM updated
+        )
+        SELECT s.tenant_id, s.product_id, COALESCE(s.url, '')
+        FROM saved s`
 )
 
 // productWrites — колонки записи товаров; одна строка на товар, порядок — по ключу.
@@ -109,18 +112,36 @@ func (r *Products) SaveMany(ctx context.Context, products []*catalog.Product) er
 	if err != nil {
 		return err
 	}
-	var written int64
-	if err := rawSQL(ctx, r.db, saveProducts, writes.args()...).Row().Scan(&written); err != nil {
-		first := sorted[0].State()
-		return fmt.Errorf("товар %s/%s: %w", first.TenantID, first.ProductID, err)
+	urls, err := r.saveURLs(ctx, writes)
+	if err != nil {
+		return err
 	}
-	if written != int64(len(sorted)) {
+	if len(urls) != len(sorted) {
 		return catalog.ErrConflict
 	}
 	for _, product := range sorted {
-		product.MarkSaved()
+		state := product.State()
+		product.MarkSavedURL(urls[ids.OfferID{Tenant: state.TenantID, Product: state.ProductID}])
 	}
 	return nil
+}
+
+func (r *Products) saveURLs(ctx context.Context, writes productWrites) (_ map[ids.OfferID]string, err error) {
+	rows, err := rawSQL(ctx, r.db, saveProducts, writes.args()...).Rows()
+	if err != nil {
+		return nil, fmt.Errorf("запись пачки товаров: %w", err)
+	}
+	defer func() { keepRowsCloseError(&err, rows.Close()) }()
+	urls := make(map[ids.OfferID]string, len(writes.products))
+	for rows.Next() {
+		var key ids.OfferID
+		var url string
+		if err := rows.Scan(&key.Tenant, &key.Product, &url); err != nil {
+			return nil, fmt.Errorf("адрес сохранённого товара: %w", err)
+		}
+		urls[key] = url
+	}
+	return urls, rows.Err()
 }
 
 // GetMany читает товары списка одним запросом по первичному ключу.

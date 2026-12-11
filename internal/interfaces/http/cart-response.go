@@ -11,6 +11,7 @@ import (
 type cartLineJSON struct {
 	Seller          *participant.Seller `json:"seller"`
 	OfferID         string              `json:"offerId"`
+	URL             string              `json:"url"`
 	TenantID        string              `json:"tenantId"`
 	ProductID       string              `json:"productId"`
 	Name            string              `json:"name"`
@@ -86,6 +87,7 @@ func cartLineResponse(line appcart.LineView) cartLineJSON {
 	return cartLineJSON{
 		Seller:          line.Seller,
 		OfferID:         line.Offer.String(),
+		URL:             line.URL,
 		TenantID:        string(line.Offer.Tenant),
 		ProductID:       string(line.Offer.Product),
 		Name:            line.Name,

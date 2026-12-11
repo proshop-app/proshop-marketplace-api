@@ -254,7 +254,14 @@ func (s *Service) acceptOffer(
 		if !found || !item.Exists {
 			return cart.ErrOfferUnavailable
 		}
-		offer := cart.Offer{ID: accepted, Name: line.Name, Price: item.Price, Available: item.Available, Visible: true}
+		offer := cart.Offer{
+			ID:        accepted,
+			Name:      line.Name,
+			URL:       line.URL,
+			Price:     item.Price,
+			Available: item.Available,
+			Visible:   true,
+		}
 		if err := c.SetQuantity(offer, line.Quantity, now, s.ttl); err != nil {
 			return err
 		}
@@ -332,6 +339,7 @@ func (s *Service) offer(ctx context.Context, tx ports.Tx, offerID ids.OfferID) (
 	return cart.Offer{
 		ID:        offerID,
 		Name:      offer.Card.Name,
+		URL:       offer.Card.URL,
 		Price:     offer.Price,
 		Available: cart.MaxQuantity,
 		Visible:   true,

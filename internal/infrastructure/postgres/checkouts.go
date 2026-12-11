@@ -54,6 +54,7 @@ type lineJSON struct {
 	Discounts []cart.Discount `json:"discounts,omitempty"`
 	ProductID string          `json:"productId"`
 	Name      string          `json:"name"`
+	URL       string          `json:"url,omitempty"`
 	Quantity  int             `json:"quantity"`
 	Price     int64           `json:"price"`
 }
@@ -311,6 +312,7 @@ func (r *groupRow) checkoutGroup() (checkout.Group, error) {
 		line := checkout.Line{
 			Offer:     ids.OfferID{Tenant: group.TenantID, Product: ids.ProductID(doc.ProductID)},
 			Name:      doc.Name,
+			URL:       doc.URL,
 			Quantity:  doc.Quantity,
 			Price:     money.FromKopecks(doc.Price),
 			Discounts: doc.Discounts,

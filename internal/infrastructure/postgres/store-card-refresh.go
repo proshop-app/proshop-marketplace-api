@@ -54,10 +54,16 @@ const (
 			COALESCE((SELECT jsonb_object_agg(category, total) FROM counts
 				WHERE category <> '' AND kind = CASE WHEN t.visible > 0 THEN 'visible' ELSE 'candidate' END), '{}'),
 			COALESCE((SELECT jsonb_agg(row) FROM (
-				SELECT product_id AS "productId", ($1 || '~' || product_id) AS "offerId",
-					name, NULLIF(image, '') AS image
-				FROM store_summary_products WHERE tenant_id = $1 AND visible AND t.visible > 0
-				ORDER BY sales DESC, (image <> '') DESC, ranked_at DESC, ranked_revision DESC, product_id LIMIT 3
+				SELECT top.product_id AS "productId", ($1 || '~' || top.product_id) AS "offerId",
+                    top.name, NULLIF(top.image, '') AS image, COALESCE(p.card->>'url', '') AS url
+                FROM (
+                    SELECT product_id, name, image, sales, ranked_at, ranked_revision
+                    FROM store_summary_products WHERE tenant_id = $1 AND visible AND t.visible > 0
+                    ORDER BY sales DESC, (image <> '') DESC, ranked_at DESC, ranked_revision DESC, product_id LIMIT 3
+                ) top
+                LEFT JOIN catalog_products p ON p.tenant_id = $1 AND p.product_id = top.product_id
+                ORDER BY top.sales DESC, (top.image <> '') DESC, top.ranked_at DESC, top.ranked_revision DESC,
+                    top.product_id
 			) row), '[]'),
 			CASE WHEN t.visible > 0 THEN COALESCE(r.ratings, 0) ELSE 0 END,
 			COALESCE((r.weight / NULLIF(r.ratings, 0))::float8, 0),

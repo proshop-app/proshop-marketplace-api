@@ -95,6 +95,7 @@ func (r storeCards) storeProducts(products summaryOffers) []ports.ShopCardProduc
 		}
 		result = append(result, ports.ShopCardProduct{
 			ProductID: string(p.ProductID),
+			URL:       p.Card.URL,
 			OfferID:   ids.OfferID{Tenant: p.TenantID, Product: p.ProductID}.String(),
 			Name:      p.Card.Name,
 			Image:     image,

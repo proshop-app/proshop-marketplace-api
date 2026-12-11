@@ -35,6 +35,7 @@ const (
 type Offer struct {
 	ID        ids.OfferID
 	Name      string
+	URL       string
 	Price     money.Money
 	Available int
 	// Visible — предложение открыто покупателю.
@@ -48,6 +49,7 @@ type Line struct {
 	Discounts []Discount
 	Offer     ids.OfferID
 	Name      string
+	URL       string
 	Quantity  int
 	Price     money.Money
 	Issue     Issue
@@ -205,6 +207,7 @@ func (c *Cart) Add(offer Offer, quantity int, now time.Time, ttl time.Duration) 
 	}
 
 	line := &c.state.Lines[index]
+	line.URL = offer.URL
 	line.Name, line.Quantity, line.Price, line.Issue, line.CheckedAt = offer.Name, total, offer.Price, IssueNone, now
 	c.touch(now, ttl)
 
@@ -230,6 +233,7 @@ func (c *Cart) SetQuantity(offer Offer, quantity int, now time.Time, ttl time.Du
 	}
 
 	line := &c.state.Lines[index]
+	line.URL = offer.URL
 	line.Name, line.Quantity, line.Price, line.Issue, line.CheckedAt = offer.Name, quantity, offer.Price, IssueNone, now
 	c.touch(now, ttl)
 

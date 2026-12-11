@@ -38,6 +38,7 @@ type VariantValue struct {
 // VariantItem — предложение со значениями всех осей и выбранной ценой.
 type VariantItem struct {
 	ID        string         `json:"id"`
+	URL       string         `json:"url"`
 	Attrs     []VariantValue `json:"attrs"`
 	Position  int            `json:"position"`
 	Price     int64          `json:"price"`
@@ -115,6 +116,7 @@ func variantItems(offers []ports.OfferDocument, view *taxonomyDisplay) []Variant
 	for _, offer := range offers {
 		items = append(items, VariantItem{
 			ID:        offer.ID,
+			URL:       offer.URL,
 			Attrs:     view.variantAttributes(offer),
 			Position:  offer.Variants.Position,
 			Price:     offer.Price,

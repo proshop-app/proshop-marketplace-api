@@ -294,7 +294,7 @@ func TestOpenAPIShopCardProducts(t *testing.T) {
 	}
 	product := schemas["ShopCardProduct"].(map[string]any)
 	fields := product["properties"].(map[string]any)
-	if len(fields) != 4 || fields["price"] != nil {
+	if len(fields) != 5 || fields["url"] == nil || fields["price"] != nil {
 		t.Fatal("публичные элементы карточки не содержат цены", fields)
 	}
 }

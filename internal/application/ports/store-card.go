@@ -19,6 +19,7 @@ type StoreCategory struct {
 // ShopCardProduct — публичные сведения о выбранном товаре без цены.
 type ShopCardProduct struct {
 	ProductID string  `json:"productId"`
+	URL       string  `json:"url"`
 	OfferID   string  `json:"offerId"`
 	Name      string  `json:"name"`
 	Image     *string `json:"image"`

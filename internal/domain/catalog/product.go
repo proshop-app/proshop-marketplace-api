@@ -172,6 +172,12 @@ func (p *Product) OriginVersion() int64 { return p.originVersion }
 // MarkSaved фиксирует сохранённую версию.
 func (p *Product) MarkSaved() { p.originVersion = p.state.Version }
 
+// MarkSavedURL принимает адрес, выделенный хранилищем с учётом занятых адресов магазина.
+func (p *Product) MarkSavedURL(url string) {
+	p.state.Card.URL = url
+	p.MarkSaved()
+}
+
 // Version — версия записи: растёт на каждое применённое изменение.
 func (p *Product) Version() int64 { return p.state.Version }
 

@@ -49,6 +49,11 @@ type OfferKey struct {
 	ProductID ids.ProductID
 }
 
+// OfferURLs разрешает публичный адрес в ключ предложения.
+type OfferURLs interface {
+	ByURL(context.Context, string, string) (ids.OfferID, error)
+}
+
 // OfferStates — чтение проекции для индекса.
 type OfferStates interface {
 	Tiles(context.Context, []ids.OfferID, []TileKey) ([]TileState, error)
