@@ -18,6 +18,12 @@ type IdentityAccess struct {
 type IdentityTokens interface {
 	Open(ctx context.Context, id string) (IdentityAccess, error)
 	Authenticate(ctx context.Context, token string) (IdentityAccess, error)
+	// AuthenticateAfter вызывает допуск с проверенным subject до поиска локальной привязки.
+	AuthenticateAfter(
+		ctx context.Context,
+		token string,
+		admit func(context.Context, string) error,
+	) (IdentityAccess, error)
 	Refresh(ctx context.Context, key string) (IdentityAccess, error)
 	Bootstrap(ctx context.Context, token, key string) (IdentityAccess, error)
 	Logout(ctx context.Context, key string) error

@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -15,20 +14,28 @@ const (
 	buyerPhotoPath     = buyerReturnPath + "/photos"
 	buyerUploadPath    = buyerReturnsPath + "/uploads/{tenantId}"
 	returnPickupPath   = buyerReturnsPath + "/pickup-points/{tenantId}"
+	returnCarriersPath = buyerReturnsPath + "/carriers/{tenantId}"
 	returnDisputesPath = "/api/v1/operator/return-disputes"
 	returnDisputePath  = returnDisputesPath + "/{tenantId}/{returnId}"
 )
 
 func returnRoutes(deps Deps, operator routeGuard) []route {
 	signedIn := func(next http.HandlerFunc) http.HandlerFunc {
-		return buyerGuard(purchaseReturnBuyer(deps.Auth), next)
+		return purchaseReturnGuard(deps.Auth.BuyerIDFromAccess, next)
+	}
+	readBuyer := func(ctx context.Context, token string) (ids.UUID, error) {
+		return deps.Auth.BuyerIDFromAccessAfter(ctx, token, deps.Returns.AdmitReadOptions)
+	}
+	admitted := func(next http.HandlerFunc) http.HandlerFunc {
+		return privateBuyer(purchaseReturnGuard(readBuyer, next))
 	}
 	h := returnHandlers{service: deps.Returns}
 	return []route{
 		{writeRequest, http.MethodPost, buyerReturnsPath, signedIn(h.submit)},
 		{readRequest, http.MethodGet, buyerReturnsPath, signedIn(h.list)},
 		{readRequest, http.MethodGet, buyerReturnPath, signedIn(h.get)},
-		{readRequest, http.MethodGet, returnPickupPath, signedIn(h.pickupPoints)},
+		{readRequest, http.MethodGet, returnPickupPath, admitted(h.pickupPoints)},
+		{readRequest, http.MethodGet, returnCarriersPath, admitted(h.carriers)},
 		{readRequest, http.MethodGet, buyerPhotoPath, signedIn(h.buyerPhotos)},
 		{writeRequest, http.MethodPost, buyerUploadPath, signedIn(h.upload)},
 		{readRequest, http.MethodGet, returnDisputesPath, operator(h.disputes)},
@@ -40,9 +47,11 @@ func returnRoutes(deps Deps, operator routeGuard) []route {
 
 // Возврат доступен только владельцу покупки. Её buyer_id уже ссылается на покупателя,
 // поэтому отдельное чтение карточки покупателя перед запросом к покупке лишнее.
-func purchaseReturnBuyer(auth *appbuyer.Auth) func(context.Context, string) (ids.UUID, error) {
-	return func(ctx context.Context, token string) (ids.UUID, error) {
-		id, err := auth.BuyerIDFromAccess(ctx, token)
+func purchaseReturnGuard(
+	identify func(context.Context, string) (ids.UUID, error), next http.HandlerFunc,
+) http.HandlerFunc {
+	current := func(ctx context.Context, token string) (ids.UUID, error) {
+		id, err := identify(ctx, token)
 		if err != nil {
 			return "", err
 		}
@@ -51,4 +60,5 @@ func purchaseReturnBuyer(auth *appbuyer.Auth) func(context.Context, string) (ids
 		}
 		return id, nil
 	}
+	return buyerGuard(current, next)
 }

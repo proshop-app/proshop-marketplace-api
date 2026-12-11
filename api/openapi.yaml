@@ -3661,6 +3661,35 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /api/v1/checkout/{checkoutId}/returns/carriers/{tenantId}:
+    get:
+      tags: [checkout]
+      summary: Получить доступных перевозчиков возврата у продавца
+      operationId: listReturnCarriers
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/CheckoutId" }
+        - { $ref: "#/components/parameters/ReturnTenant" }
+      responses:
+        "200":
+          description: Доступные перевозчики, пустой массив при отсутствии подключений
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: ["private, no-store"] }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [returnCarriers]
+                properties:
+                  returnCarriers:
+                    type: array
+                    items: { $ref: "#/components/schemas/ReturnCarrier" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/ReturnReadLimit" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/checkout/{checkoutId}/returns/pickup-points/{tenantId}:
     get:
       tags: [checkout]
@@ -3708,6 +3737,7 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/ReturnReadLimit" }
         "503": { $ref: "#/components/responses/Error" }
   /api/v1/checkout/{checkoutId}/returns/{tenantId}/{returnId}:
     get:
@@ -6721,6 +6751,15 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    ReturnReadLimit:
+      description: Исчерпан общий лимит покупателя на чтение перевозчиков и пунктов сдачи. Сообщение указывает время до повтора.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            error:
+              code: returns.rate_limit
+              message: Слишком много запросов возврата. Повторите через 3s
     CheckoutReadError:
       description: Внутренняя ошибка. Код checkout.unreadable означает, что сохранённую покупку не удалось прочитать.
       content:

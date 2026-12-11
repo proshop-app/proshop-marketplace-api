@@ -7,11 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/platformapi"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -173,9 +175,46 @@ func assertPhotoStream(t *testing.T, r *http.Request, seen chan struct{}) {
 	}
 }
 
+func TestMarketplaceReturnCarriersContract(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		file string
+		want []delivery.Carrier
+	}{
+		{name: "Список", file: "return-carriers.json", want: []delivery.Carrier{"cdek"}},
+		{name: "Пустой список", file: "return-carriers-empty.json", want: []delivery.Carrier{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := fixture(t, tc.file)
+			client := returnReadFixture(t, "/carriers", func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.RawQuery != "buyerId="+string(returnBuyer) {
+					t.Errorf("параметры запроса магазина: %s", r.URL.RawQuery)
+				}
+				_, _ = w.Write(body)
+			})
+			got, err := client.ReturnCarriers(context.Background(), returnAddress, returnBuyer)
+			if err != nil || got == nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("перевозчики: %v, ошибка: %v", got, err)
+			}
+		})
+	}
+}
+
+func TestMarketplaceReturnCarriersRejectsInvalidResponse(t *testing.T) {
+	for _, data := range []string{`["cdek","unknown"]`, `null`} {
+		client := returnReadFixture(t, "/carriers", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"ok":true,"status":200,"data":`+data+`}`)
+		})
+		got, err := client.ReturnCarriers(context.Background(), returnAddress, returnBuyer)
+		if got != nil || !errors.Is(err, platformapi.ErrInvalidResponse) {
+			t.Fatalf("некорректные перевозчики %s: %v, ошибка: %v", data, got, err)
+		}
+	}
+}
+
 func TestMarketplaceReturnPickupPointsContract(t *testing.T) {
 	requests := make(chan url.Values, 2)
-	client := returnPickupFixture(t, func(w http.ResponseWriter, r *http.Request) {
+	client := returnReadFixture(t, "/pickup-points", func(w http.ResponseWriter, r *http.Request) {
 		requests <- r.URL.Query()
 		_, _ = io.WriteString(w, `{"ok":true,"status":200,"data":{"items":[],"nextCursor":"next_1"}}`)
 	})
@@ -215,7 +254,7 @@ func TestMarketplaceReturnPickupPointsRefusals(t *testing.T) {
 		{status: 502, code: "RETURN_PICKUP_POINTS_FAILED", want: returns.ErrUnavailable},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
-			client := returnPickupFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+			client := returnReadFixture(t, "/pickup-points", func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(tc.status)
 				_, _ = io.WriteString(w, `{"ok":false,"code":"`+tc.code+`"}`)
 			})
@@ -232,10 +271,10 @@ func TestMarketplaceReturnPickupPointsRefusals(t *testing.T) {
 	}
 }
 
-func returnPickupFixture(t *testing.T, answer http.HandlerFunc) *platformapi.Client {
+func returnReadFixture(t *testing.T, suffix string, answer http.HandlerFunc) *platformapi.Client {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != returnPath+"/pickup-points" ||
+		if r.Method != http.MethodGet || r.URL.Path != returnPath+suffix ||
 			r.Header.Get(platformapi.HeaderToken) != "service-token" {
 			t.Errorf("запрос к магазину: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusBadRequest)
