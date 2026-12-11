@@ -7260,6 +7260,9 @@ components:
         canRetry: { type: boolean }
         receiptStatus: { $ref: "#/components/schemas/MoneyRefundReceiptStatus" }
         projectionDeliveryState: { $ref: "#/components/schemas/MoneyRefundDelivery" }
+        projectionDeliveryError:
+          type: string
+          description: Последняя ошибка доставки текущей версии проекции продавцу.
         attempts:
           type: array
           maxItems: 20
@@ -7273,6 +7276,9 @@ components:
               state: { type: string }
               startedAt: { type: string, format: date-time }
               checkedAt: { type: string, format: date-time }
+              lastError:
+                type: string
+                description: Последняя ошибка вызова кассы в рамках этой попытки.
         attemptsBefore: { type: integer }
     MoneyRefundFact:
       type: object

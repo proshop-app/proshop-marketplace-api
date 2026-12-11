@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"testing"
 	"time"
@@ -29,15 +30,21 @@ type refundProjectionRecorder struct {
 	err         error
 }
 
+type refundCallRecorder struct {
+	mu    sync.Mutex
+	calls []ports.RefundCall
+}
+
 type refundBench struct {
 	*orderEventBench
-	refunds *apprefund.Service
-	returns *appreturns.Service
-	queries *postgres.RefundQueries
-	reader  *postgres.ReturnQueries
-	seller  *refundProjectionRecorder
-	cash    *postgres.TestRefundCash
-	queue   *postgres.TaskQueue
+	refunds  *apprefund.Service
+	returns  *appreturns.Service
+	queries  *postgres.RefundQueries
+	reader   *postgres.ReturnQueries
+	seller   *refundProjectionRecorder
+	cash     *postgres.TestRefundCash
+	queue    *postgres.TaskQueue
+	observer *refundCallRecorder
 }
 
 func newRefundBench(t *testing.T) *refundBench {
@@ -51,8 +58,9 @@ func newRefundBench(t *testing.T) *refundBench {
 		seller:          &refundProjectionRecorder{},
 		cash:            postgres.NewTestRefundCash(class, bench.clock),
 		queue:           postgres.NewTaskQueue(class),
+		observer:        &refundCallRecorder{},
 	}
-	b.refunds = apprefund.NewService(b.uow, b.clock, random.IDs{}, b.cash, b.seller, b.queries)
+	b.refunds = apprefund.NewService(b.uow, b.clock, random.IDs{}, b.cash, b.seller, b.queries, b.observer)
 	b.returns = appreturns.NewService(b.uow, b.reader, nil, nil, b.clock).WithMoneyRefunds(b.refunds)
 	return b
 }
@@ -62,6 +70,12 @@ func (r *refundProjectionRecorder) PutMoneyRefundProjection(
 ) error {
 	r.projections = append(r.projections, projection)
 	return r.err
+}
+
+func (r *refundCallRecorder) RecordRefundCall(_ context.Context, call ports.RefundCall) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, call)
 }
 
 func TestMoneyRefundSQLAndBuyerJoins(t *testing.T) {
@@ -193,7 +207,7 @@ func (b *refundBench) execute(t *testing.T, kind string) {
 			t.Fatal(err)
 		}
 		if complete != nil {
-			if err := complete(ctx); err != nil {
+			if err := complete(ctx, ports.ResolveTask(task, nil, b.clock.Now(), 5)); err != nil {
 				t.Fatal(err)
 			}
 			return

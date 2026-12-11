@@ -354,6 +354,7 @@ func (s *server) buildMoneyRefunds(deps serviceDependencies, app *services) {
 		postgres.NewTestRefundCash(background, deps.clock),
 		deps.refundProjection,
 		postgres.NewRefundQueries(s.store.pools.Class(ports.DatabaseRead), background),
+		jobs.NewMoneyRefundMetrics(s.logger, s.metrics),
 	)
 	queue := postgres.NewTaskQueue(background).WithWorkSignal(s.wake)
 	app.refundWorker = apprefund.NewWorker(queue, deps.clock, app.moneyRefunds, s.cfg.Outbox.MaxAttempts)

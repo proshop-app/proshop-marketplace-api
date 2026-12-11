@@ -15,6 +15,16 @@ const (
 	TaskProjectMoneyRefund = "money-refund.projection"
 )
 
+// Каналы и исходы вызовов для метрик денежных возвратов.
+const (
+	RefundCallCash       = "cash"
+	RefundCallProjection = "projection"
+	RefundCallSucceeded  = "succeeded"
+	RefundCallFailed     = "failed"
+	RefundCallUnknown    = "unknown"
+	RefundCallConflict   = "conflict"
+)
+
 // RefundIntake фиксирует денежное основание в транзакции обработчика приёмки.
 type RefundIntake interface {
 	MarkFact(context.Context, Tx, string, moneyrefund.Fact) (string, error)
@@ -32,7 +42,7 @@ type MoneyRefundStore interface {
 	SaveShare(context.Context, moneyrefund.Address, moneyrefund.Share) error
 	SaveOperation(context.Context, moneyrefund.Operation) error
 	SaveAttempt(context.Context, ids.UUID, moneyrefund.Attempt) error
-	CompleteDelivery(context.Context, Task, ids.UUID, int64, string) error
+	SaveDelivery(context.Context, RefundDelivery, TaskResolution) error
 	RetryCommand(context.Context, ids.UUID) (RefundCommand, error)
 	SaveRetry(context.Context, RefundCommand) error
 }
@@ -78,13 +88,38 @@ type RefundProjection struct {
 	Delivery string
 }
 
+// RefundDelivery содержит результат передачи продавцу для одной версии операции.
+type RefundDelivery struct {
+	RefundID ids.UUID
+	Version  int64
+	State    string
+	Error    string
+}
+
+// RefundCall учитывает один внешний вызов и передаёт в журнал только класс ошибки.
+type RefundCall struct {
+	TenantID   ids.TenantID
+	RefundID   ids.UUID
+	Attempt    int
+	Channel    string
+	Outcome    string
+	ErrorClass string
+}
+
+// RefundObserver получает диагностику внешнего вызова денежного сценария.
+type RefundObserver interface {
+	RecordRefundCall(context.Context, RefundCall)
+}
+
 // RefundCash выполняет адресные операции тестовой кассы.
+// Сообщения адаптера доступны оператору и не должны содержать секреты или тело ответа.
 type RefundCash interface {
 	CreateShareRefund(context.Context, moneyrefund.CashRequest) (moneyrefund.CashResult, error)
 	GetShareRefund(context.Context, moneyrefund.CashRequest, string) (moneyrefund.CashResult, error)
 }
 
 // SellerRefundProjection доставляет состояние денежного возврата магазину.
+// Сообщения адаптера доступны оператору и не должны содержать секреты или тело ответа.
 type SellerRefundProjection interface {
 	PutMoneyRefundProjection(context.Context, moneyrefund.Address, moneyrefund.Projection) error
 }

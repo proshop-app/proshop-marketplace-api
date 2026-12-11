@@ -142,6 +142,7 @@ type Operation struct {
 	Attempt       int          `json:"attemptNo"`
 	ReceiptStatus string       `json:"receiptStatus,omitempty"`
 	Delivery      string       `json:"projectionDeliveryState,omitempty"`
+	DeliveryError string       `json:"projectionDeliveryError,omitempty"`
 }
 
 // Public показывает покупателю состояние выплаты без реквизитов кассы.
@@ -247,6 +248,7 @@ func (o *Operation) advance(now time.Time) {
 	o.Version++
 	o.UpdatedAt = now
 	o.Delivery = Pending
+	o.DeliveryError = ""
 }
 
 // CanRetry разрешает повтор только для окончательно отклонённого обязательства.

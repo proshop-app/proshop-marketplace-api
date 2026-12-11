@@ -22,12 +22,13 @@ const (
 
 // Service фиксирует основания, исполняет выплаты и передаёт их состояния.
 type Service struct {
-	uow    ports.UnitOfWork
-	clock  ports.Clock
-	ids    ports.IDs
-	cash   ports.RefundCash
-	seller ports.SellerRefundProjection
-	reader ports.RefundReader
+	uow      ports.UnitOfWork
+	clock    ports.Clock
+	ids      ports.IDs
+	cash     ports.RefundCash
+	seller   ports.SellerRefundProjection
+	reader   ports.RefundReader
+	observer ports.RefundObserver
 }
 
 // NewService подключает транзакции, кассу и канал доставки проекции.
@@ -38,14 +39,16 @@ func NewService(
 	cash ports.RefundCash,
 	seller ports.SellerRefundProjection,
 	reader ports.RefundReader,
+	observer ports.RefundObserver,
 ) *Service {
 	return &Service{
-		uow:    uow,
-		clock:  clock,
-		ids:    ids,
-		cash:   cash,
-		seller: seller,
-		reader: reader,
+		uow:      uow,
+		clock:    clock,
+		ids:      ids,
+		cash:     cash,
+		seller:   seller,
+		reader:   reader,
+		observer: observer,
 	}
 }
 
@@ -100,13 +103,13 @@ func (s *Service) Admit(
 	}
 	now := s.clock.Now().UTC()
 	o := moneyrefund.NewOperation(s.ids.NewUUID(), fact, source, digest, now)
-	work.Share.AwaitPayment(&o, now, paymentWait)
+	moneyrefund.NewTransition(&work.Share, &o).AwaitPayment(now, paymentWait)
 	return saveTransition(ctx, tx, work.Share, moneyrefund.Operation{}, o, now)
 }
 
 func (s *Service) repeatFact(ctx context.Context, tx ports.Tx, work ports.RefundWork, digest string) error {
 	before, next := work.Operation, work.Operation
-	if !work.Share.ResolveRepeatedFact(&next, digest) {
+	if !moneyrefund.NewTransition(&work.Share, &next).ResolveRepeatedFact(digest) {
 		return nil
 	}
 	return saveTransition(ctx, tx, work.Share, before, next, s.clock.Now().UTC())
@@ -115,7 +118,7 @@ func (s *Service) repeatFact(ctx context.Context, tx ports.Tx, work ports.Refund
 func saveTransition(
 	ctx context.Context, tx ports.Tx, share moneyrefund.Share, before, o moneyrefund.Operation, now time.Time,
 ) error {
-	if err := share.UpdateProjection(before, &o, now); err != nil {
+	if err := moneyrefund.NewTransition(&share, &o).UpdateProjection(before, now); err != nil {
 		return err
 	}
 	store := tx.MoneyRefunds()

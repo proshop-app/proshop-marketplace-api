@@ -33,6 +33,7 @@ type CashResult struct {
 	State         string      `json:"state"`
 	At            time.Time   `json:"at"`
 	ReceiptStatus string      `json:"receiptStatus,omitempty"`
+	LastError     string      `json:"lastError,omitempty"`
 }
 
 // Attempt хранит неизменяемый запрос, последний результат и сроки проверки.
@@ -91,4 +92,22 @@ func (r CashResult) Matches(request CashRequest) bool {
 		r.AttemptKey == request.AttemptKey && r.Account == request.Account &&
 		r.Currency == request.Currency && r.Amount == request.Calculation.Amount &&
 		r.ID != "" && !r.At.IsZero()
+}
+
+// Accepts проверяет, что ответ принадлежит этой попытке и уже известному возврату кассы.
+func (a Attempt) Accepts(result CashResult) bool {
+	return result.Matches(a.Request) && (a.ProviderID == "" || result.ID == a.ProviderID)
+}
+
+// Record сохраняет ответ и последнюю ошибку вызова, в том числе после успешной сверки.
+func (a *Attempt) Record(result CashResult, now time.Time) bool {
+	matches := result.State != Unknown && a.Accepts(result)
+	if matches {
+		a.ProviderID = result.ID
+	}
+	if result.LastError == "" {
+		result.LastError = a.Result.LastError
+	}
+	a.Result, a.State, a.CheckedAt = result, result.State, &now
+	return matches
 }

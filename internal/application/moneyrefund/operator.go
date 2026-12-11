@@ -35,13 +35,19 @@ type OperatorDetail struct {
 	Currency string `json:"currency"`
 	Mode     string `json:"mode,omitempty"`
 	moneyrefund.Operation
-	Share          moneyrefund.Share     `json:"share"`
-	Payment        *moneyrefund.Payment  `json:"payment,omitempty"`
-	PaymentID      ids.UUID              `json:"paymentId,omitempty"`
-	Confirmed      bool                  `json:"paymentConfirmed"`
-	CanRetry       bool                  `json:"canRetry"`
-	Attempts       []moneyrefund.Attempt `json:"attempts,omitempty"`
-	AttemptsBefore int                   `json:"attemptsBefore,omitempty"`
+	Share          moneyrefund.Share    `json:"share"`
+	Payment        *moneyrefund.Payment `json:"payment,omitempty"`
+	PaymentID      ids.UUID             `json:"paymentId,omitempty"`
+	Confirmed      bool                 `json:"paymentConfirmed"`
+	CanRetry       bool                 `json:"canRetry"`
+	Attempts       []OperatorAttempt    `json:"attempts,omitempty"`
+	AttemptsBefore int                  `json:"attemptsBefore,omitempty"`
+}
+
+// OperatorAttempt показывает диагностику без реквизитов запроса и ответа кассы.
+type OperatorAttempt struct {
+	moneyrefund.Attempt
+	LastError string `json:"lastError,omitempty"`
 }
 
 // List читает страницу операций по курсору и фильтрам.
@@ -155,12 +161,19 @@ func (s *Service) Detail(ctx context.Context, id ids.UUID, before, rawLimit stri
 	if work.Operation.Attempt == 0 {
 		return detail, nil
 	}
-	detail.Attempts, err = s.reader.Attempts(ctx, id, cursor, limit+1)
-	if len(detail.Attempts) > limit {
-		detail.Attempts = detail.Attempts[:limit]
-		detail.AttemptsBefore = detail.Attempts[limit-1].Number
+	attempts, err := s.reader.Attempts(ctx, id, cursor, limit+1)
+	if err != nil {
+		return detail, err
 	}
-	return detail, err
+	if len(attempts) > limit {
+		attempts = attempts[:limit]
+		detail.AttemptsBefore = attempts[limit-1].Number
+	}
+	detail.Attempts = make([]OperatorAttempt, len(attempts))
+	for i, attempt := range attempts {
+		detail.Attempts[i] = OperatorAttempt{Attempt: attempt, LastError: attempt.Result.LastError}
+	}
+	return detail, nil
 }
 
 // Retry ставит повтор подтверждённого отказа с аудитом и проверкой версии.
@@ -198,7 +211,7 @@ func (s *Service) retryNew(
 		return command, moneyrefund.ErrConflict
 	}
 	o := before
-	if err := work.Share.Retry(&o); err != nil {
+	if err := moneyrefund.NewTransition(&work.Share, &o).Retry(); err != nil {
 		return command, err
 	}
 	command.At = s.clock.Now().UTC().Truncate(time.Microsecond)

@@ -41,7 +41,7 @@ const (
 	refundOperationDetails = `mr.digest, mr.created_at, mr.next_check_at, mr.attempt_no,
 		mr.external_checkout_id, mr.fact_at, mr.accepted_items, mr.confirmed_by,
 		mr.confirmed_at, mr.outbound_shipment_id, mr.carrier, mr.event_id, mr.source_revision,
-		mr.calculation_version, mr.ranges`
+		mr.calculation_version, mr.ranges, coalesce(mr.projection_error, '')`
 	refundAttemptFields = `a.attempt_no, a.attempt_key, a.request_digest, a.provider_id,
 		a.state, a.started_at, a.checked_at, a.request, a.result`
 )
@@ -190,6 +190,7 @@ func (r *refundDetailRow) targets() []any {
 		&r.sourceRevision,
 		&r.calculationVersion,
 		&r.ranges,
+		&r.value.DeliveryError,
 	)
 }
 

@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moneyrefund"
+	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
 const (
@@ -25,6 +28,8 @@ const (
 		WHERE test_cash_refund_shares.amount = EXCLUDED.amount
 		  AND test_cash_refund_shares.spent <= test_cash_refund_shares.amount - EXCLUDED.spent`
 )
+
+var errTestCashStore = errs.New(errs.Internal, "money_refund.test_cash_store", "Ошибка хранилища тестовой кассы.")
 
 // TestRefundCash сохраняет результат симуляции до ответа исполнителю.
 type TestRefundCash struct {
@@ -51,7 +56,7 @@ func (c *TestRefundCash) CreateShareRefund(
 		result, err = c.record(ctx, tx, request)
 		return err
 	})
-	return result, err
+	return result, safeTestCashError(err)
 }
 
 func (c *TestRefundCash) record(
@@ -128,7 +133,8 @@ func persistTestCash(
 func (c *TestRefundCash) GetShareRefund(
 	ctx context.Context, request moneyrefund.CashRequest, providerID string,
 ) (moneyrefund.CashResult, error) {
-	return readTestCash(c.pool.pool.QueryRow(ctx, readTestCashID, providerID), request)
+	result, err := readTestCash(c.pool.pool.QueryRow(ctx, readTestCashID, providerID), request)
+	return result, safeTestCashError(err)
 }
 
 func readTestCash(row returnScanner, request moneyrefund.CashRequest) (moneyrefund.CashResult, error) {
@@ -154,4 +160,24 @@ func readTestCash(row returnScanner, request moneyrefund.CashRequest) (moneyrefu
 	}
 	err = json.Unmarshal(raw, &result)
 	return result, err
+}
+
+// Сообщение оператора получает класс отказа PostgreSQL без текста запросов, параметров и реквизитов пула.
+func safeTestCashError(err error) error {
+	switch {
+	case err == nil, errors.Is(err, moneyrefund.ErrConflict):
+		return err
+	case errors.Is(err, context.DeadlineExceeded):
+		return context.DeadlineExceeded
+	case errors.Is(err, context.Canceled):
+		return context.Canceled
+	case errors.Is(err, pgx.ErrNoRows):
+		return errTestCashStore.WithMessage("В тестовой кассе отсутствует запись возврата.").Wrap(err)
+	}
+
+	var database *pgconn.PgError
+	if errors.As(err, &database) {
+		return errTestCashStore.WithMessage("PostgreSQL вернул SQLSTATE " + database.Code).Wrap(err)
+	}
+	return errTestCashStore.WithMessage(fmt.Sprintf("Ошибка тестовой кассы (%T).", err)).Wrap(err)
 }

@@ -4,7 +4,9 @@ package postgres_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moneyrefund"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/random"
+	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 	"github.com/proshop-app/proshop-marketplace/pkg/safego"
@@ -91,7 +94,7 @@ func TestMoneyRefundWorkerIsolatesBusyTenant(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	cash := stalledCash{RefundCash: b.cash, started: make(chan struct{}), done: make(chan struct{})}
-	service := apprefund.NewService(b.uow, b.clock, random.IDs{}, cash, b.seller, b.queries)
+	service := apprefund.NewService(b.uow, b.clock, random.IDs{}, cash, b.seller, b.queries, b.observer)
 	worker := apprefund.NewWorker(b.queue, b.clock, service, 5)
 	defer func() {
 		cancel()
@@ -139,7 +142,7 @@ func TestMoneyRefundRetryCommandAndLostCashReply(t *testing.T) {
 	ctx := context.Background()
 	b := newRefundBench(t)
 	cash := &faultCash{RefundCash: b.cash, failAt: 1, loseAt: 2}
-	b.refunds = apprefund.NewService(b.uow, b.clock, random.IDs{}, cash, b.seller, b.queries)
+	b.refunds = apprefund.NewService(b.uow, b.clock, random.IDs{}, cash, b.seller, b.queries, b.observer)
 	purchase, orders := b.paidPurchase(t, 111)
 	fact := unclaimedFact(purchase, "t1", orders["t1"])
 	if err := b.refunds.ApplyFact(ctx, "orders:0:111", fact); err != nil {
@@ -183,11 +186,17 @@ func TestMoneyRefundRetryCommandAndLostCashReply(t *testing.T) {
 		t.Fatalf("подмена команды: %v", err)
 	}
 	b.execute(t, apprefund.TaskExecute)
+	detail, err = b.refunds.Detail(ctx, o.ID, "", "1")
+	if err != nil || len(detail.Attempts) != 1 || detail.Attempts[0].LastError != context.DeadlineExceeded.Error() ||
+		detail.Stage != moneyrefund.Processing {
+		t.Fatalf("причина потерянного ответа кассы: %+v, %v", detail, err)
+	}
 	b.clock.Advance(16 * time.Second)
 	b.execute(t, apprefund.TaskExecute)
 	detail, err = b.refunds.Detail(ctx, o.ID, "", "1")
 	if err != nil || detail.State != moneyrefund.Succeeded || detail.Attempt != 2 ||
-		detail.AttemptsBefore != 2 || cash.call != 3 || detail.Share.Succeeded.Kopecks() != 10000 {
+		detail.AttemptsBefore != 2 || cash.call != 3 || detail.Share.Succeeded.Kopecks() != 10000 ||
+		len(detail.Attempts) != 1 || detail.Attempts[0].LastError != context.DeadlineExceeded.Error() {
 		t.Fatalf("восстановление тестовой попытки: %+v, вызовов %d, %v", detail, cash.call, err)
 	}
 }
@@ -203,7 +212,7 @@ func TestMoneyRefundRestartsAfterCashAnswerBeforeCommit(t *testing.T) {
 	running, stop := context.WithCancel(ctx)
 	defer stop()
 	cash := &stopAfterCash{RefundCash: b.cash, stop: stop}
-	service := apprefund.NewService(b.uow, b.clock, random.IDs{}, cash, b.seller, b.queries)
+	service := apprefund.NewService(b.uow, b.clock, random.IDs{}, cash, b.seller, b.queries, b.observer)
 	task := b.claimRefund(t, time.Minute)
 	err := service.Execute(running, task)
 	if !errors.Is(err, context.Canceled) || cash.result.State != moneyrefund.Succeeded {
@@ -218,7 +227,7 @@ func TestMoneyRefundRestartsAfterCashAnswerBeforeCommit(t *testing.T) {
 	}
 	b.clock.Advance(time.Minute + time.Second)
 	b.cash = postgres.NewTestRefundCash(postgres.Single(b.pool), b.clock)
-	b.refunds = apprefund.NewService(b.uow, b.clock, random.IDs{}, b.cash, b.seller, b.queries)
+	b.refunds = apprefund.NewService(b.uow, b.clock, random.IDs{}, b.cash, b.seller, b.queries, b.observer)
 	b.execute(t, apprefund.TaskExecute)
 	detail, err = b.refunds.Detail(ctx, id, "", "")
 	if err != nil || detail.State != moneyrefund.Succeeded || detail.Share.Succeeded.Kopecks() != 10000 ||
@@ -280,7 +289,7 @@ func TestMoneyRefundFencesExpiredLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	stalled := stalledCash{RefundCash: b.cash, started: make(chan struct{}), done: make(chan struct{})}
-	first := apprefund.NewService(b.uow, b.clock, random.IDs{}, stalled, b.seller, b.queries)
+	first := apprefund.NewService(b.uow, b.clock, random.IDs{}, stalled, b.seller, b.queries, b.observer)
 	firstTask := b.claimRefund(t, time.Second)
 	done := make(chan error, 1)
 	safego.Go("refund.test-first-worker", func() { done <- first.Execute(ctx, firstTask) })
@@ -331,7 +340,8 @@ func TestMoneyRefundProjectionFencesLeaseAndVersion(t *testing.T) {
 	}
 	b.clock.Advance(2 * time.Second)
 	second := b.claimMoneyTask(t, apprefund.TaskProjection, time.Minute)
-	if err := complete(ctx); !errors.Is(err, ports.ErrTaskClaimConflict) {
+	firstResolution := ports.ResolveTask(first, nil, b.clock.Now(), 5)
+	if err := complete(ctx, firstResolution); !errors.Is(err, ports.ErrTaskClaimConflict) {
 		t.Fatalf("первая аренда завершила чужую: %v", err)
 	}
 	complete, err = b.refunds.Project(ctx, second)
@@ -340,7 +350,7 @@ func TestMoneyRefundProjectionFencesLeaseAndVersion(t *testing.T) {
 	}
 
 	b.execute(t, apprefund.TaskExecute)
-	if err := complete(ctx); err != nil {
+	if err := complete(ctx, ports.ResolveTask(second, nil, b.clock.Now(), 5)); err != nil {
 		t.Fatal(err)
 	}
 	projection := b.seller.projections[0]
@@ -353,6 +363,56 @@ func TestMoneyRefundProjectionFencesLeaseAndVersion(t *testing.T) {
 	work, err = b.queries.Detail(ctx, id)
 	if err != nil || work.Operation.Delivery != "applied" || len(b.seller.projections) != 3 {
 		t.Fatalf("новая версия не доставлена: %+v, %v", work.Operation, err)
+	}
+}
+
+func TestMoneyRefundProjectionPersistsDeliveryFailures(t *testing.T) {
+	ctx := context.Background()
+	b := newRefundBench(t)
+	purchase, orders := b.paidPurchase(t, 119)
+	fact := unclaimedFact(purchase, "t1", orders["t1"])
+	if err := b.refunds.ApplyFact(ctx, "orders:0:119", fact); err != nil {
+		t.Fatal(err)
+	}
+
+	temporary := errs.New(errs.Unavailable, "seller.unavailable", "Магазин временно недоступен.")
+	b.seller.err = temporary.Wrap(errors.New("непубличное тело ответа"))
+	b.counter.reset()
+	first := b.claimMoneyTask(t, apprefund.TaskProjection, time.Minute)
+	complete, err := b.refunds.Project(ctx, first)
+	if !errors.Is(err, temporary) || complete == nil || err.Error() != "unavailable" {
+		t.Fatalf("ожидался временный отказ с безопасной диагностикой: %v", err)
+	}
+	if err := complete(ctx, ports.ResolveTask(first, err, b.clock.Now(), 5)); err != nil {
+		t.Fatal(err)
+	}
+	assertRefundSQL(t, b, "projection-temporary-failure", 3)
+
+	id := b.seller.projections[0].Refund.MoneyRefund.ID
+	requireProjectionDiagnostic(t, b, id, moneyrefund.Pending, temporary.Error())
+	b.clock.Advance(2 * time.Second)
+	b.seller.err = moneyrefund.ErrConflict
+	b.execute(t, apprefund.TaskProjection)
+	assertRefundSQL(t, b, "projection-terminal-failure", 3)
+	requireProjectionDiagnostic(t, b, id, "review", moneyrefund.ErrConflict.Error())
+
+	calls := b.observer.calls
+	if len(calls) != 2 || calls[0].Outcome != ports.RefundCallUnknown ||
+		calls[1].Outcome != ports.RefundCallConflict || calls[1].RefundID != id ||
+		calls[1].TenantID != "t1" || calls[1].Attempt != 2 || calls[1].ErrorClass != "conflict" {
+		t.Fatalf("наблюдение за доставкой: %+v", calls)
+	}
+}
+
+func requireProjectionDiagnostic(t *testing.T, b *refundBench, id ids.UUID, state, cause string) {
+	t.Helper()
+	detail, err := b.refunds.Detail(context.Background(), id, "", "")
+	if err != nil || detail.Delivery != state || detail.DeliveryError != cause {
+		t.Fatalf("диагностика доставки: %+v, %v", detail, err)
+	}
+	raw, err := json.Marshal(detail)
+	if err != nil || !strings.Contains(string(raw), "projectionDeliveryError") {
+		t.Fatalf("в карточке отсутствует поле диагностики: %v", err)
 	}
 }
 

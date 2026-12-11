@@ -24,16 +24,17 @@ func (s *Service) Execute(ctx context.Context, task ports.Task) error {
 	if err != nil {
 		return moneyrefund.ErrBasis.Wrap(err)
 	}
-	work, err := s.begin(ctx, id, task.TenantID)
-	if err != nil || work.Attempt.Key == "" {
+	work, ok, err := s.begin(ctx, id, task.TenantID)
+	if err != nil || !ok {
 		return err
 	}
 	result := s.callCash(ctx, work.Attempt)
 	return s.finish(ctx, work, result)
 }
 
-func (s *Service) begin(ctx context.Context, id ids.UUID, tenant ids.TenantID) (ports.RefundWork, error) {
+func (s *Service) begin(ctx context.Context, id ids.UUID, tenant ids.TenantID) (ports.RefundWork, bool, error) {
 	var work ports.RefundWork
+	var ok bool
 	err := s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		current, err := tx.MoneyRefunds().ForOperation(ctx, id)
 		if errors.Is(err, moneyrefund.ErrNotFound) {
@@ -45,26 +46,27 @@ func (s *Service) begin(ctx context.Context, id ids.UUID, tenant ids.TenantID) (
 		if current.Operation.Fact.TenantID != tenant {
 			return nil
 		}
-		work, err = startWork(ctx, tx, current, s.clock.Now().UTC())
+		work, ok, err = startWork(ctx, tx, current, s.clock.Now().UTC())
 		return err
 	})
-	return work, err
+	return work, ok && err == nil, err
 }
 
 func startWork(
 	ctx context.Context, tx ports.Tx, work ports.RefundWork, now time.Time,
-) (ports.RefundWork, error) {
+) (ports.RefundWork, bool, error) {
 	before, next := work.Operation, work.Operation
 	if next.PaymentDue(work.Share, now) {
-		return ports.RefundWork{}, waitForPayment(ctx, tx, work, now)
+		return ports.RefundWork{}, false, waitForPayment(ctx, tx, work, now)
 	}
 	if !next.DispatchDue(now) {
-		return ports.RefundWork{}, nil
+		return ports.RefundWork{}, false, nil
 	}
 	if next.StopSending(work.Share, work.Attempt, now, safeReplayWindow) {
-		return ports.RefundWork{}, saveTransition(ctx, tx, work.Share, before, next, now)
+		return ports.RefundWork{}, false, saveTransition(ctx, tx, work.Share, before, next, now)
 	}
-	return saveSending(ctx, tx.MoneyRefunds(), work, now)
+	started, err := saveSending(ctx, tx.MoneyRefunds(), work, now)
+	return started, err == nil, err
 }
 
 func saveSending(
@@ -90,7 +92,7 @@ func saveSending(
 
 func waitForPayment(ctx context.Context, tx ports.Tx, work ports.RefundWork, now time.Time) error {
 	before, next := work.Operation, work.Operation
-	if !work.Share.AwaitPayment(&next, now, paymentWait) {
+	if !moneyrefund.NewTransition(&work.Share, &next).AwaitPayment(now, paymentWait) {
 		return nil
 	}
 	return saveTransition(ctx, tx, work.Share, before, next, now)
@@ -111,7 +113,7 @@ func saveNewAttempt(
 }
 
 func (s *Service) callCash(ctx context.Context, attempt moneyrefund.Attempt) moneyrefund.CashResult {
-	ctx, cancel := context.WithTimeout(ctx, providerTimeout)
+	ctx, cancel := ports.WithTimeout(ctx, s.clock, providerTimeout)
 	defer cancel()
 	var result moneyrefund.CashResult
 	var err error
@@ -120,13 +122,27 @@ func (s *Service) callCash(ctx context.Context, attempt moneyrefund.Attempt) mon
 	} else {
 		result, err = s.cash.GetShareRefund(ctx, attempt.Request, attempt.ProviderID)
 	}
-	if errors.Is(err, moneyrefund.ErrConflict) {
-		return moneyrefund.CashResult{State: moneyrefund.Reconciling}
+	outcome := cashOutcome(attempt, result, err)
+	class := callErrorClass(err)
+	if err == nil && outcome == ports.RefundCallConflict {
+		class = "mismatched_result"
 	}
-	if err != nil {
-		return moneyrefund.CashResult{State: moneyrefund.Unknown}
+	s.observer.RecordRefundCall(ctx, ports.RefundCall{
+		TenantID:   attempt.Request.TenantID,
+		RefundID:   attempt.Request.RefundID,
+		Attempt:    attempt.Number,
+		Channel:    ports.RefundCallCash,
+		Outcome:    outcome,
+		ErrorClass: class,
+	})
+	if err == nil {
+		return result
 	}
-	return result
+	state := moneyrefund.Unknown
+	if outcome == ports.RefundCallConflict {
+		state = moneyrefund.Reconciling
+	}
+	return moneyrefund.CashResult{State: state, LastError: callErrorText(err)}
 }
 
 func (s *Service) finish(ctx context.Context, started ports.RefundWork, result moneyrefund.CashResult) error {
@@ -141,8 +157,13 @@ func (s *Service) finish(ctx context.Context, started ports.RefundWork, result m
 		}
 		now := s.clock.Now().UTC()
 		next := before
-		check := nextProviderCheck(now, work.Attempt.StartedAt)
-		if err := work.Share.ApplyCash(&next, &work.Attempt, result, now, check); err != nil {
+		matches := work.Attempt.Record(result, now)
+		observation := moneyrefund.CashObservation{
+			Result:      result,
+			Matches:     matches,
+			NextCheckAt: nextProviderCheck(now, work.Attempt.StartedAt),
+		}
+		if err := moneyrefund.NewTransition(&work.Share, &next).ApplyCash(observation); err != nil {
 			return err
 		}
 		if err := tx.MoneyRefunds().SaveAttempt(ctx, next.ID, work.Attempt); err != nil {

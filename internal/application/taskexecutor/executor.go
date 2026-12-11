@@ -22,8 +22,8 @@ type Lane struct {
 	Admit     func(ports.ClaimRequest) (ports.ClaimRequest, time.Time)
 }
 
-// Completion сохраняет успешный исход вместе с завершением аренды одним запросом.
-type Completion func(context.Context) error
+// Completion сохраняет предметный исход вместе с отметкой результата аренды одним запросом.
+type Completion func(context.Context, ports.TaskResolution) error
 
 // Config задаёт общий для набора полос пул и сроки. AdjustResolution уточняет повторы предметного сценария.
 type Config struct {
@@ -176,9 +176,6 @@ func (e *Executor) handle(ctx context.Context, lane *laneState, task ports.Task)
 		resolution = e.config.AdjustResolution(resolution, err, now)
 	}
 	reason := resolution.FailureReason
-	if err != nil {
-		complete = nil
-	}
 	if saved := e.save(ctx, resolution, complete); saved != nil {
 		err, reason = saved, ""
 	}
@@ -202,7 +199,7 @@ func (e *Executor) save(ctx context.Context, resolution ports.TaskResolution, co
 	saving, cancel := ports.WithTimeout(ctx, e.clock, e.config.StoreTimeout)
 	defer cancel()
 	if complete != nil {
-		return complete(saving)
+		return complete(saving, resolution)
 	}
 	return e.queue.Resolve(saving, []ports.TaskResolution{resolution})
 }

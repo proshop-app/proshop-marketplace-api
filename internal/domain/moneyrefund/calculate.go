@@ -5,33 +5,24 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
-// Reserve закрепляет диапазоны единиц и доставку за одним обязательством.
-func (s *Share) Reserve(o *Operation) error {
-	if s.Payment == nil || s.Blocked || (s.Kind != "" && s.Kind != o.Fact.Kind) {
-		return ErrBasis
+func (s *Share) reserve(fact Fact) (Calculation, error) {
+	if s.Payment == nil || s.Blocked || (s.Kind != "" && s.Kind != fact.Kind) {
+		return Calculation{}, ErrBasis
 	}
-	calculation, err := s.calculate(o.Fact)
+	calculation, err := s.calculate(fact)
 	if err != nil {
-		return err
+		return Calculation{}, err
 	}
 	assigned, err := s.Assigned.Add(calculation.Amount)
 	if err != nil || assigned.Cmp(s.Payment.Amount) > 0 {
-		return ErrBasis
+		return Calculation{}, ErrBasis
 	}
-	reserved, err := s.Reserved.Add(calculation.Amount)
-	if err != nil {
-		return err
+	if err := s.reserveAmount(calculation.Amount); err != nil {
+		return Calculation{}, err
 	}
-	s.Assigned, s.Reserved = assigned, reserved
-	s.bind(o.Fact.Kind, calculation)
-	o.Calculation = &calculation
-	if calculation.Amount.IsZero() {
-		o.State = NotRequired
-		o.deferWork("", "", nil)
-		return nil
-	}
-	o.deferWork(Queued, "", nil)
-	return nil
+	s.Assigned = assigned
+	s.bind(fact.Kind, calculation)
+	return calculation, nil
 }
 
 func (s *Share) bind(kind string, calculation Calculation) {
@@ -104,30 +95,27 @@ func unitRange(line PaidLine, start, end int) (Range, error) {
 	return Range{ItemID: line.ItemID, Start: start, End: end, Amount: amount}, err
 }
 
-// Finalize снимает активный резерв по авторитетному результату кассы.
-func (s *Share) Finalize(o *Operation, state string) error {
-	reserved, err := s.Reserved.Sub(o.Calculation.Amount)
+func (s *Share) settle(amount money.Money, state string) error {
+	reserved, err := s.Reserved.Sub(amount)
 	if err != nil || reserved.IsNegative() {
 		return ErrConflict
 	}
-	s.Reserved = reserved
 	if state == Succeeded {
-		s.Succeeded, err = s.Succeeded.Add(o.Calculation.Amount)
+		succeeded, err := s.Succeeded.Add(amount)
+		if err != nil {
+			return err
+		}
+		s.Succeeded = succeeded
 	}
-	o.State, o.Stage, o.NextCheckAt = state, "", nil
-	return err
+	s.Reserved = reserved
+	return nil
 }
 
-// Retry повторно резервирует ту же сумму в прежнем обязательстве.
-func (s *Share) Retry(o *Operation) error {
-	if !o.CanRetry(*s) || o.Calculation == nil {
-		return ErrConflict
-	}
-	reserved, err := s.Reserved.Add(o.Calculation.Amount)
+func (s *Share) reserveAmount(amount money.Money) error {
+	reserved, err := s.Reserved.Add(amount)
 	if err != nil {
 		return err
 	}
 	s.Reserved = reserved
-	o.State, o.Stage, o.Failure, o.ReceiptStatus = Pending, Queued, "", ""
 	return nil
 }

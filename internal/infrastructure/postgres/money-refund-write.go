@@ -128,6 +128,7 @@ const (
 		    outbound = $14,
 		    ranges = $15,
 		    delivery = 'pending',
+		    projection_error = NULL,
 		    failure_changed_at = CASE WHEN (state = 'failed') <> ($2 = 'failed')
 		        THEN clock_timestamp() ELSE failure_changed_at END
 		WHERE id = $1 AND state = $16 AND version = $4 - 1`
@@ -142,25 +143,36 @@ const (
 		    checked_at = EXCLUDED.checked_at,
 		    result = EXCLUDED.result
 		WHERE money_refund_attempts.attempt_key = EXCLUDED.attempt_key`
-	// Сначала фиксируем адресную версию операции, затем удаляем только нашу аренду.
+	matchProjectionTask = ` AND o.kind = $6 AND o.payload = to_jsonb(r.refund_id)`
+	// Сначала фиксируем адресную версию операции, затем отмечаем только нашу аренду.
 	// Такой порядок совпадает с сохранением операции и постановкой проекции.
-	completeMoneyRefundDelivery = `
+	saveMoneyRefundDelivery = `
 		WITH locked AS MATERIALIZED (
 			SELECT id FROM money_refunds WHERE id = $3 AND version = $4 FOR NO KEY UPDATE
 		), scope AS MATERIALIZED (
 			SELECT coalesce((SELECT id FROM locked), $3::uuid) AS id,
 			       EXISTS (SELECT 1 FROM locked) AS matched
+		), results AS MATERIALIZED (
+			SELECT $1::bigint AS id, $2::integer AS attempts, $7::timestamptz AS at, $8::timestamptz AS next_at,
+			       $9::text AS failure_reason, $10::integer AS unknown_failures, $11::text AS error, s.id AS refund_id
+			FROM scope s
 		), done AS (
-			DELETE FROM outbox t USING scope s
-			WHERE t.id = $1 AND t.attempts = $2 AND t.attempts > 0 AND t.failed_at IS NULL
-			  AND t.kind = $6 AND t.payload = to_jsonb(s.id)
-			RETURNING s.id, s.matched
+			` + deleteResolvedTasks + matchProjectionTask + `
+			RETURNING o.id
+		), kept AS (
+			` + keepResolvedTasks + matchProjectionTask + `
+			RETURNING o.id
+		), resolved AS (
+			SELECT id FROM done UNION ALL SELECT id FROM kept
 		), marked AS (
 			UPDATE money_refunds mr
-			SET delivery = $5
-			FROM done d WHERE d.matched AND mr.id = d.id AND mr.version = $4
+			SET delivery = coalesce(nullif($5, ''), mr.delivery),
+			    projection_error = nullif($12, '')
+			FROM scope s
+			WHERE s.matched AND mr.id = s.id AND mr.version = $4 AND mr.delivery = 'pending'
+			  AND EXISTS (SELECT 1 FROM resolved)
 		)
-		SELECT EXISTS (SELECT 1 FROM done)`
+		SELECT EXISTS (SELECT 1 FROM resolved)`
 	selectMoneyRetry = `
 		SELECT refund_id, expected_version, actor, accepted_version, accepted_at
 		FROM money_refund_commands WHERE id = $1`
@@ -389,16 +401,32 @@ func (r refundWrites) SaveAttempt(ctx context.Context, id ids.UUID, a moneyrefun
 	return r.writeOne(ctx, saveMoneyAttempt, args...)
 }
 
-func (r refundWrites) CompleteDelivery(
-	ctx context.Context, task ports.Task, id ids.UUID, version int64, state string,
+func (r refundWrites) SaveDelivery(
+	ctx context.Context, delivery ports.RefundDelivery, resolution ports.TaskResolution,
 ) error {
 	var done bool
-	args := []any{task.ID, task.Attempts, id, version, state, ports.TaskProjectMoneyRefund}
-	if err := rawSQL(ctx, r.db, completeMoneyRefundDelivery, args...).Row().Scan(&done); err != nil {
+	args := []any{
+		resolution.ID,
+		resolution.Attempts,
+		delivery.RefundID,
+		delivery.Version,
+		delivery.State,
+		ports.TaskProjectMoneyRefund,
+		resolution.At,
+		resolution.NextAt,
+		resolution.FailureReason,
+		resolution.UnknownFailures,
+		resolution.Error,
+		delivery.Error,
+	}
+	if err := rawSQL(ctx, r.db, saveMoneyRefundDelivery, args...).Row().Scan(&done); err != nil {
 		return err
 	}
 	if !done {
 		return ports.ErrTaskClaimConflict
+	}
+	if resolution.NextAt != nil && r.wake != nil {
+		r.wake(ports.TaskProjectMoneyRefund, *resolution.NextAt)
 	}
 	return nil
 }
