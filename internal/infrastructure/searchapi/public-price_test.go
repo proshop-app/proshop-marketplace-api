@@ -36,7 +36,7 @@ func TestPublicPriceDocumentWire(t *testing.T) {
 			t.Fatal(actual, err)
 		}
 	}
-	if contractVersion != 19 {
+	if contractVersion != 20 {
 		t.Fatal(contractVersion)
 	}
 }

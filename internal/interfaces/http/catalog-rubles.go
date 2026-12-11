@@ -10,6 +10,7 @@ import (
 
 type variantItemJSON struct {
 	ID        string                    `json:"id"`
+	URL       string                    `json:"url"`
 	Attrs     []appcatalog.VariantValue `json:"attrs"`
 	Position  int                       `json:"position"`
 	Price     rubles                    `json:"price"`
@@ -58,6 +59,7 @@ func variantResponse(block *appcatalog.VariantBlock) *variantBlockJSON {
 	for _, item := range block.Items {
 		result.Items = append(result.Items, variantItemJSON{
 			ID:        item.ID,
+			URL:       item.URL,
 			Attrs:     item.Attrs,
 			Position:  item.Position,
 			Price:     rubles(item.Price),

@@ -84,6 +84,7 @@ type ProductState struct {
 type Product struct {
 	state         ProductState
 	originVersion int64
+	originURL     string
 }
 
 // NewProduct заводит запись из первого снимка.
@@ -100,7 +101,11 @@ func NewProduct(snapshot Snapshot, now time.Time) (*Product, error) {
 // RestoreProduct поднимает запись из хранилища.
 func RestoreProduct(state ProductState) *Product {
 	state.Card.Assets = append([]string(nil), state.Card.Assets...)
-	return &Product{state: state, originVersion: state.Version}
+	return &Product{
+		state:         state,
+		originVersion: state.Version,
+		originURL:     state.Card.URL,
+	}
 }
 
 // Apply применяет снимок с ревизией больше текущей; повтор и старые ревизии
@@ -169,8 +174,20 @@ func (p *Product) State() ProductState { return p.state }
 // OriginVersion — версия на момент чтения; у новой записи — ноль.
 func (p *Product) OriginVersion() int64 { return p.originVersion }
 
-// MarkSaved фиксирует сохранённую версию.
-func (p *Product) MarkSaved() { p.originVersion = p.state.Version }
+// OriginURL — адрес на момент чтения.
+func (p *Product) OriginURL() string { return p.originURL }
+
+// MarkSaved фиксирует сохранённую версию и адрес.
+func (p *Product) MarkSaved() {
+	p.originVersion = p.state.Version
+	p.originURL = p.state.Card.URL
+}
+
+// MarkSavedURL принимает адрес, выделенный хранилищем с учётом занятых адресов магазина.
+func (p *Product) MarkSavedURL(url string) {
+	p.state.Card.URL = url
+	p.MarkSaved()
+}
 
 // Version — версия записи: растёт на каждое применённое изменение.
 func (p *Product) Version() int64 { return p.state.Version }

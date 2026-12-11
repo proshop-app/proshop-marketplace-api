@@ -59,6 +59,7 @@ type Queries struct {
 	recommendations     ports.RecommendationOffers
 	uow                 ports.UnitOfWork
 	index               ports.OfferIndex
+	urls                ports.OfferURLs
 }
 
 // PublicationView объединяет структурные и модерационные причины скрытия.
@@ -81,11 +82,13 @@ func NewQueries(
 	interests ports.BuyerInterests,
 	recommendations ports.RecommendationOffers,
 	clock ports.Clock,
+	urls ports.OfferURLs,
 ) *Queries {
 	return &Queries{
 		clock:           clock,
 		uow:             uow,
 		index:           index,
+		urls:            urls,
 		platform:        platform,
 		interests:       interests,
 		recommendations: recommendations,

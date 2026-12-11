@@ -55,7 +55,7 @@ const (
 				WHERE category <> '' AND kind = CASE WHEN t.visible > 0 THEN 'visible' ELSE 'candidate' END), '{}'),
 			COALESCE((SELECT jsonb_agg(row) FROM (
 				SELECT product_id AS "productId", ($1 || '~' || product_id) AS "offerId",
-					name, NULLIF(image, '') AS image
+					name, NULLIF(image, '') AS image, url
 				FROM store_summary_products WHERE tenant_id = $1 AND visible AND t.visible > 0
 				ORDER BY sales DESC, (image <> '') DESC, ranked_at DESC, ranked_revision DESC, product_id LIMIT 3
 			) row), '[]'),

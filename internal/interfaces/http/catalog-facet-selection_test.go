@@ -48,6 +48,7 @@ func facetSelectionHandler(t *testing.T) catalogHandlers {
 	if err := index.Put(context.Background(), []ports.OfferDocument{
 		{
 			ID:         "t1~p1",
+			URL:        "tovar",
 			TenantID:   "t1",
 			CategoryID: "c1",
 			Visible:    true,

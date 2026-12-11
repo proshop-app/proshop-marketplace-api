@@ -28,6 +28,8 @@ const (
  card = card || '{"offers":7,"fromPrice":500,"rating":{"value":5,"count":7},
  "products":[{"productId":"p1","offerId":"t1~p1","name":"Товар","image":null}]}'::jsonb
  WHERE tenant_id = 't1'`
+	cacheGenerationURL = `UPDATE store_cards SET card = jsonb_set(card, '{products,0,url}', '"tovar"')
+ WHERE tenant_id = 't1'`
 	cacheGenerationSignature = `UPDATE store_cards SET cache_signature = $1 WHERE tenant_id = 't1'`
 	cacheGenerationLogo      = `UPDATE store_cards SET card =
  jsonb_set(card,'{logo}','"new-logo"') WHERE tenant_id = 't1'`
@@ -99,6 +101,7 @@ func TestStoreCardCacheGenerationCommittedPublicChanges(t *testing.T) {
 	}
 	for i, query := range []string{
 		cacheGenerationSignature,
+		cacheGenerationURL,
 		cacheGenerationLogo,
 		cacheGenerationHide,
 		cacheGenerationDelete,

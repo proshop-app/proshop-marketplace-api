@@ -18,9 +18,10 @@ type category struct {
 }
 
 type tileDocument struct {
-	Key     string                       `json:"key"`
-	Base    map[string]json.RawMessage   `json:"base,omitempty"`
-	Members []map[string]json.RawMessage `json:"members"`
+	Key        string                       `json:"key"`
+	HiddenURLs []string                     `json:"hiddenUrls,omitempty"`
+	Base       map[string]json.RawMessage   `json:"base,omitempty"`
+	Members    []map[string]json.RawMessage `json:"members"`
 }
 
 type offerDocument struct {
@@ -116,6 +117,11 @@ type offerCorrection struct {
 type offerBatch struct {
 	ContractVersion int             `json:"contractVersion"`
 	Offers          []offerDocument `json:"offers"`
+}
+
+type offerAddress struct {
+	SellerSlug string `json:"sellerSlug"`
+	URL        string `json:"url"`
 }
 
 type offerIdentity struct {

@@ -49,6 +49,11 @@ type OfferKey struct {
 	ProductID ids.ProductID
 }
 
+// OfferURLs разрешает прежний адрес в ключ предложения.
+type OfferURLs interface {
+	ByURL(context.Context, string, string) (ids.OfferID, error)
+}
+
 // OfferStates — чтение проекции для индекса.
 type OfferStates interface {
 	Tiles(context.Context, []ids.OfferID, []TileKey) ([]TileState, error)
@@ -218,6 +223,8 @@ type OfferReader interface {
 // OfferIndex — индекс предложений.
 type OfferIndex interface {
 	OfferReader
+	// GetByURL читает текущий адрес. Скрытый владелец адреса даёт found=true и Visible=false.
+	GetByURL(ctx context.Context, slug, url string) (doc OfferDocument, found bool, err error)
 	GetMany(context.Context, []ids.OfferID) ([]OfferDocument, error)
 	ItemCounts(context.Context, []string) (map[string]int, error)
 	ItemSellers(context.Context, ItemSellersQuery) (ItemSellersPage, error)

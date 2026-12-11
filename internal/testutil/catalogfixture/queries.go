@@ -14,7 +14,7 @@ func NewCatalogQueries(
 	uow ports.UnitOfWork, index ports.OfferIndex, platform ports.PlatformAPI,
 	interests ports.BuyerInterests,
 	recommendations ports.RecommendationOffers, clock ports.Clock) *appcatalog.Queries {
-	queries := appcatalog.NewQueries(uow, index, platform, interests, recommendations, clock)
+	queries := appcatalog.NewQueries(uow, index, platform, interests, recommendations, clock, nil)
 	if uow == nil {
 		return queries
 	}

@@ -17,8 +17,14 @@ const (
 	selectCart = `
 		SELECT c.id, c.buyer_id, c.version, c.created_at, c.updated_at, c.expires_at, c.promos,
 			COALESCE((
-				SELECT jsonb_agg(to_jsonb(l) - 'cart_id' ORDER BY l.position)
-				FROM cart_lines l WHERE l.cart_id = c.id
+				SELECT jsonb_agg(to_jsonb(l) - 'cart_id' ||
+                    jsonb_build_object('url', COALESCE(p.url, '')) ORDER BY l.position)
+                FROM cart_lines l
+                LEFT JOIN LATERAL (
+                    SELECT card->>'url' AS url FROM catalog_products
+                    WHERE tenant_id = l.tenant_id AND product_id = l.product_id OFFSET 0
+                ) p ON true
+                WHERE l.cart_id = c.id
 			), '[]'::jsonb)
 		FROM carts c
 		WHERE c.buyer_id = $1`
@@ -76,6 +82,7 @@ type cartLineChange struct {
 	Product   ids.ProductID   `json:"product_id"`
 	Position  int64           `json:"position"`
 	Name      string          `json:"name"`
+	URL       string          `json:"url,omitempty"`
 	Quantity  int             `json:"quantity"`
 	Price     int64           `json:"price"`
 	Issue     cart.Issue      `json:"issue"`
@@ -126,6 +133,7 @@ func (r *Carts) ByBuyer(ctx context.Context, buyerID ids.UUID) (*cart.Cart, erro
 			Offer:     ids.OfferID{Tenant: line.Tenant, Product: line.Product},
 			Position:  line.Position,
 			Name:      line.Name,
+			URL:       line.URL,
 			Quantity:  line.Quantity,
 			Price:     money.FromKopecks(line.Price),
 			Issue:     line.Issue,

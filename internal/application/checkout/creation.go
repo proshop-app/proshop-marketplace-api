@@ -95,6 +95,7 @@ func (s *Service) readCartSnapshot(ctx context.Context, buyerID ids.UUID) (cartS
 				checkout.Line{
 					Offer:     line.Offer,
 					Name:      line.Name,
+					URL:       line.URL,
 					Quantity:  line.Quantity,
 					Price:     line.Price,
 					Discounts: line.Discounts,

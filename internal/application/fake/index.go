@@ -3,6 +3,7 @@ package fake
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ type Index struct {
 	ReadItemSellers func(context.Context, ports.ItemSellersQuery) (ports.ItemSellersPage, error)
 	BeforeGetMany   func(context.Context, []ids.OfferID) error
 	BeforeGet       func(context.Context, string) error
+	BeforeGetByURL  func(context.Context, string, string) error
 	Facets          []ports.Facet
 	mu              sync.Mutex
 	generations     map[string]map[string]ports.OfferDocument
@@ -103,6 +105,35 @@ func (x *Index) Get(ctx context.Context, id string) (ports.OfferDocument, bool, 
 
 	doc, found := x.getLocked(id)
 	return doc, found, nil
+}
+
+// GetByURL читает текущий адрес из снимка рабочего поколения.
+func (x *Index) GetByURL(ctx context.Context, slug, url string) (ports.OfferDocument, bool, error) {
+	if x.BeforeGetByURL != nil {
+		if err := x.BeforeGetByURL(ctx, slug, url); err != nil {
+			return ports.OfferDocument{}, false, err
+		}
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+
+	for _, doc := range x.generations[x.active] {
+		if doc.Tile == nil {
+			if doc.SellerSlug == slug && doc.URL == url {
+				return doc, true, nil
+			}
+			continue
+		}
+		for _, member := range doc.Tile.Members {
+			if member.SellerSlug == slug && member.URL == url {
+				return member, true, nil
+			}
+		}
+		if doc.SellerSlug == slug && slices.Contains(doc.Tile.HiddenURLs, url) {
+			return ports.OfferDocument{}, true, nil
+		}
+	}
+	return ports.OfferDocument{}, false, nil
 }
 
 func (x *Index) getLocked(id string) (ports.OfferDocument, bool) {

@@ -18,7 +18,7 @@ func TestOfferBatchCarriesRankingFieldsAndContractVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, err := json.Marshal(batch)
-	if err != nil || batch.ContractVersion != 19 ||
+	if err != nil || batch.ContractVersion != contractVersion ||
 		!bytes.Contains(raw, []byte(`"salesCount":0`)) ||
 		!bytes.Contains(raw, []byte(`"salesCount":9007199254740993`)) ||
 		!bytes.Contains(raw, []byte(`"firstPublishedAt":"2026-12-08T00:00:00Z"`)) {

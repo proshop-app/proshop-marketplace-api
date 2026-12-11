@@ -19,14 +19,34 @@ const (
 
 	// saveProducts заводит новые товары и обновляет прежние условно по исходной версии одним
 	// оператором — и для одного товара, и для пачки. Записано меньше строк — конфликт.
+	// В смешанной пачке ключи магазинов берутся в одном порядке до записи строк.
+	// Подзапрос count ждёт захвата всех ключей до первой вставки или обновления.
 	saveProducts = `
-		WITH rows AS (
-			SELECT * FROM unnest(
+		WITH incoming AS MATERIALIZED (
+			SELECT tenant_id, product_id, revision, deleted, card::jsonb AS card, price, base_price, available,
+				projected_at, version, updated_at, sales_count, average_rating, ratings_count, stock_revision,
+				origin, NULLIF(origin_url, '') AS origin_url
+			FROM unnest(
 				$1::text[], $2::text[], $3::bigint[], $4::boolean[], $5::text[], $6::bigint[], $7::bigint[],
 				$8::integer[], $9::timestamptz[], $10::bigint[], $11::timestamptz[], $12::bigint[],
-				$13::float8[], $14::bigint[], $15::bigint[], $16::bigint[]
+				$13::float8[], $14::bigint[], $15::bigint[], $16::bigint[], $17::text[]
 			) AS r(tenant_id, product_id, revision, deleted, card, price, base_price, available, projected_at,
-				version, updated_at, sales_count, average_rating, ratings_count, stock_revision, origin)
+				version, updated_at, sales_count, average_rating, ratings_count, stock_revision, origin, origin_url)
+		), url_locks AS MATERIALIZED (
+			SELECT pg_advisory_xact_lock(lock_key)
+			FROM (
+				SELECT DISTINCT marketplace_offer_url_lock_key(tenant_id) AS lock_key
+				FROM incoming
+				WHERE CASE
+					WHEN deleted THEN false
+					WHEN origin = 0 THEN true
+					WHEN card->>'url' = origin_url THEN false
+					ELSE marketplace_offer_url_base(card, product_id) IS DISTINCT FROM origin_url
+				END
+				ORDER BY lock_key
+			) AS shops
+		), rows AS MATERIALIZED (
+			SELECT * FROM incoming WHERE (SELECT count(*) FROM url_locks) >= 0
 		), inserted AS (
 			INSERT INTO catalog_products (
 				tenant_id,
@@ -45,17 +65,17 @@ const (
 				ratings_count,
 				stock_revision
 			)
-			SELECT tenant_id, product_id, revision, deleted, card::jsonb, price, base_price, available,
+			SELECT tenant_id, product_id, revision, deleted, card, price, base_price, available,
 				projected_at, version, updated_at, sales_count, average_rating, ratings_count, stock_revision
 			FROM rows
 			WHERE origin = 0
-			ON CONFLICT DO NOTHING
-			RETURNING 1
+			ON CONFLICT (tenant_id, product_id) DO NOTHING
+			RETURNING tenant_id, product_id, card->>'url' AS url
 		), updated AS (
 			UPDATE catalog_products p
 			SET revision = r.revision,
 				deleted = r.deleted,
-				card = r.card::jsonb,
+				card = r.card,
 				price = r.price,
 				base_price = r.base_price,
 				available = r.available,
@@ -68,9 +88,12 @@ const (
 				stock_revision = r.stock_revision
 			FROM rows r
 			WHERE r.origin > 0 AND p.tenant_id = r.tenant_id AND p.product_id = r.product_id AND p.version = r.origin
-			RETURNING 1
-		)
-		SELECT (SELECT count(*) FROM inserted) + (SELECT count(*) FROM updated)`
+			RETURNING p.tenant_id, p.product_id, p.card->>'url' AS url
+        ), saved AS (
+            SELECT * FROM inserted UNION ALL SELECT * FROM updated
+        )
+        SELECT s.tenant_id, s.product_id, COALESCE(s.url, '')
+        FROM saved s`
 )
 
 // productWrites — колонки записи товаров; одна строка на товар, порядок — по ключу.
@@ -87,6 +110,7 @@ type productWrites struct {
 	ratingsCounts         []int64
 	stockRevisions        []int64
 	origins               []int64
+	originURLs            []string
 }
 
 // Save заводит товар или обновляет его условно по версии — пачкой из одного.
@@ -109,18 +133,36 @@ func (r *Products) SaveMany(ctx context.Context, products []*catalog.Product) er
 	if err != nil {
 		return err
 	}
-	var written int64
-	if err := rawSQL(ctx, r.db, saveProducts, writes.args()...).Row().Scan(&written); err != nil {
-		first := sorted[0].State()
-		return fmt.Errorf("товар %s/%s: %w", first.TenantID, first.ProductID, err)
+	urls, err := r.saveURLs(ctx, writes)
+	if err != nil {
+		return err
 	}
-	if written != int64(len(sorted)) {
+	if len(urls) != len(sorted) {
 		return catalog.ErrConflict
 	}
 	for _, product := range sorted {
-		product.MarkSaved()
+		state := product.State()
+		product.MarkSavedURL(urls[ids.OfferID{Tenant: state.TenantID, Product: state.ProductID}])
 	}
 	return nil
+}
+
+func (r *Products) saveURLs(ctx context.Context, writes productWrites) (_ map[ids.OfferID]string, err error) {
+	rows, err := rawSQL(ctx, r.db, saveProducts, writes.args()...).Rows()
+	if err != nil {
+		return nil, fmt.Errorf("запись пачки товаров: %w", err)
+	}
+	defer func() { keepRowsCloseError(&err, rows.Close()) }()
+	urls := make(map[ids.OfferID]string, len(writes.products))
+	for rows.Next() {
+		var key ids.OfferID
+		var url string
+		if err := rows.Scan(&key.Tenant, &key.Product, &url); err != nil {
+			return nil, fmt.Errorf("адрес сохранённого товара: %w", err)
+		}
+		urls[key] = url
+	}
+	return urls, rows.Err()
 }
 
 // GetMany читает товары списка одним запросом по первичному ключу.
@@ -171,6 +213,7 @@ func productWritesOf(products []*catalog.Product) (productWrites, error) {
 		w.ratingsCounts = append(w.ratingsCounts, s.RatingsCount)
 		w.stockRevisions = append(w.stockRevisions, s.StockRevision)
 		w.origins = append(w.origins, product.OriginVersion())
+		w.originURLs = append(w.originURLs, product.OriginURL())
 	}
 	return w, nil
 }
@@ -210,5 +253,6 @@ func (w productWrites) args() []any {
 		w.ratingsCounts,
 		w.stockRevisions,
 		w.origins,
+		w.originURLs,
 	}
 }

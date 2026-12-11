@@ -142,7 +142,12 @@ func NewHandler(deps Deps) http.Handler {
 	mux := http.NewServeMux()
 
 	for _, r := range routes(deps) {
-		mux.HandleFunc(r.method+" "+r.path, requestBudget(r.class, deps, moneyContract(r.path, r.handler)))
+		handler := requestBudget(r.class, deps, moneyContract(r.path, r.handler))
+		mux.HandleFunc(r.method+" "+r.path, handler)
+		if r.path == shopOfferPath {
+			mux.HandleFunc(r.method+" "+emptyShopOfferPath, handler)
+			mux.HandleFunc(r.method+" "+emptyShopOfferPath+"/{$}", handler)
+		}
 	}
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeError(w, r, ErrRouteNotFound) })

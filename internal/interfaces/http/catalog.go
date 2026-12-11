@@ -40,7 +40,7 @@ type offerJSON struct {
 	Name              string                      `json:"name"`
 	Description       string                      `json:"description,omitempty"`
 	Image             string                      `json:"image,omitempty"`
-	URL               string                      `json:"url,omitempty"`
+	URL               string                      `json:"url"`
 	SKU               string                      `json:"sku,omitempty"`
 	Categories        []categoryJSON              `json:"categories"`
 	Price             rubles                      `json:"price"`
@@ -210,6 +210,19 @@ func (h *catalogHandlers) card(w http.ResponseWriter, r *http.Request) {
 	}
 
 	card, err := h.queries.Offer(r.Context(), offerID)
+	h.writeCard(w, r, card, err)
+}
+
+func (h *catalogHandlers) cardByURL(w http.ResponseWriter, r *http.Request) {
+	if err := validateDeliveryContext(r); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	card, err := h.queries.OfferByURL(r.Context(), r.PathValue("slug"), r.PathValue("url"))
+	h.writeCard(w, r, card, err)
+}
+
+func (h *catalogHandlers) writeCard(w http.ResponseWriter, r *http.Request, card ports.OfferDocument, err error) {
 	if err != nil {
 		writeError(w, r, err)
 

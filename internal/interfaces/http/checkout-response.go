@@ -19,6 +19,7 @@ type trackingJSON struct {
 
 type checkoutLineJSON struct {
 	OfferID         string `json:"offerId"`
+	URL             string `json:"url"`
 	ProductID       string `json:"productId"`
 	Name            string `json:"name"`
 	Quantity        int    `json:"quantity"`
@@ -236,6 +237,7 @@ func checkoutLineResponses(source []appcheckout.LineView) []checkoutLineJSON {
 	for _, line := range source {
 		lines = append(lines, checkoutLineJSON{
 			OfferID:         line.Offer.String(),
+			URL:             line.URL,
 			ProductID:       string(line.Offer.Product),
 			Name:            line.Name,
 			Quantity:        line.Quantity,

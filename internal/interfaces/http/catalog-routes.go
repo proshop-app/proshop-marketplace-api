@@ -2,6 +2,11 @@ package http
 
 import "net/http"
 
+const (
+	shopOfferPath      = "/api/v1/shops/{slug}/offers/{url}"
+	emptyShopOfferPath = "/api/v1/shops/{slug}/offers"
+)
+
 func catalogRoutes(deps Deps) []route {
 	search := &searchHandlers{
 		feedback:       deps.SearchFeedback,
@@ -21,6 +26,7 @@ func catalogRoutes(deps Deps) []route {
 		{readRequest, http.MethodGet, "/api/v1/catalog/offers", catalog.list},
 		{writeRequest, http.MethodPost, "/api/v1/search/feedback", search.record},
 		{readRequest, http.MethodGet, "/api/v1/catalog/offers/{offerId}", catalog.card},
+		{readRequest, http.MethodGet, shopOfferPath, catalog.cardByURL},
 		{readRequest, http.MethodGet, "/api/v1/catalog/variants/{tenantId}/{groupId}", catalog.variants},
 	}
 }

@@ -14,7 +14,19 @@ import (
 )
 
 const selectCheckoutListGroups = `
-	SELECT c.id, g.checkout_id IS NOT NULL, ` + groupColumns + `, g.next_work_at, g.work_deferred_at IS NOT NULL
+    SELECT c.id, g.checkout_id IS NOT NULL,
+        g.tenant_id, g.external_checkout_id,
+        CASE WHEN jsonb_typeof(g.lines) = 'array' THEN COALESCE((
+            SELECT jsonb_agg(CASE WHEN jsonb_typeof(line) = 'object' THEN
+                line || jsonb_build_object('url', COALESCE(p.url, '')) ELSE line END ORDER BY n)
+            FROM jsonb_array_elements(g.lines) WITH ORDINALITY AS items(line, n)
+            LEFT JOIN LATERAL (
+                SELECT card->>'url' AS url FROM catalog_products
+                WHERE tenant_id = g.tenant_id AND product_id = line->>'productId' OFFSET 0
+            ) p ON true
+        ), '[]') ELSE g.lines END,
+        g.goods, g.quote_status, g.quote_reason, g.delivery_cost, g.min_days, g.max_days,
+        g.quote_expires_at, g.order_progress, g.tracking, g.next_work_at, g.work_deferred_at IS NOT NULL
 	FROM unnest($1::uuid[], $2::bigint[]) AS selected (id, version)
 	JOIN checkouts c ON c.id = selected.id AND c.version = selected.version
 	LEFT JOIN LATERAL (

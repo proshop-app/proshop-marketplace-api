@@ -107,14 +107,21 @@ func tileDocument(tile ports.TileState, content map[ids.OfferID]*ports.VariantCo
 	updatedAt := tile.UpdatedAt
 	var firstPublishedAt time.Time
 	var salesCount int64
+	var sellerSlug string
+	var hiddenURLs []string
 	for _, member := range tile.Members {
 		if doc, ok := offerview.Document(member.State); ok {
 			published := doc.FirstPublishedAt
 			if !published.IsZero() && (firstPublishedAt.IsZero() || published.Before(firstPublishedAt)) {
 				firstPublishedAt = published
 			}
-			if !member.State.Product.State().Deleted {
+			product := member.State.Product.State()
+			if !product.Deleted {
 				salesCount += min(doc.SalesCount, math.MaxInt64-salesCount)
+				sellerSlug = member.State.Participant.Slug()
+				if !doc.Visible && product.Card.URL != "" {
+					hiddenURLs = append(hiddenURLs, product.Card.URL)
+				}
 			}
 			if doc.UpdatedAt.After(updatedAt) {
 				updatedAt = doc.UpdatedAt
@@ -135,6 +142,11 @@ func tileDocument(tile ports.TileState, content map[ids.OfferID]*ports.VariantCo
 		UpdatedAt:        updatedAt,
 		FirstPublishedAt: firstPublishedAt,
 		SalesCount:       salesCount,
-		Tile:             &ports.TileDocument{Key: tile.Key.Key, Members: members},
+		SellerSlug:       sellerSlug,
+		Tile: &ports.TileDocument{
+			Key:        tile.Key.Key,
+			Members:    members,
+			HiddenURLs: hiddenURLs,
+		},
 	}
 }
