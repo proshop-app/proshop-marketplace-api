@@ -40,6 +40,7 @@ func TestOfferByURLThroughSearchClient(t *testing.T) {
 	member := representative
 	member.ID, member.ProductID, member.URL = "t1~p2", "p2", "second-variant"
 	member.Price, member.Description = 23456, "Описание варианта"
+	member.Assets = []string{"variant/front.webp", "variant/back.webp"}
 	member.TileKey = representative.ProductID
 	tile := singleOfferTile(representative)
 	tile.Tile.Members = append(tile.Tile.Members, member)
@@ -76,7 +77,8 @@ func TestOfferByURLThroughSearchClient(t *testing.T) {
 	}
 
 	byID, found, err := index.Get(ctx, member.ID)
-	if err != nil || !found || byID.Description != member.Description {
+	if err != nil || !found || byID.Description != member.Description ||
+		!reflect.DeepEqual(byID.Assets, member.Assets) {
 		t.Fatal(byID, found, err)
 	}
 	byURL, found, err := index.GetByURL(ctx, "shop", "second-variant")

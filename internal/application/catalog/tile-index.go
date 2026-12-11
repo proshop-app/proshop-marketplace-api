@@ -124,6 +124,9 @@ func tileDocument(tile ports.TileState, content map[ids.OfferID]*ports.VariantCo
 			if !product.Deleted {
 				salesCount += min(doc.SalesCount, math.MaxInt64-salesCount)
 			}
+			if doc.Visible {
+				doc.VariantContent = content[tileMemberID(member.State)]
+			}
 			if member.Changed && (product.Deleted || product.Card.URL != "") {
 				addresses = append(addresses, addressDocument(doc, product, member.State.Participant.Slug()))
 			}
@@ -131,7 +134,6 @@ func tileDocument(tile ports.TileState, content map[ids.OfferID]*ports.VariantCo
 				updatedAt = doc.UpdatedAt
 			}
 			if doc.Visible {
-				doc.VariantContent = content[tileMemberID(member.State)]
 				members = append(members, doc)
 			}
 		}

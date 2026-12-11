@@ -125,6 +125,10 @@ func assertMovedOfferURL(ctx context.Context, t *testing.T, index *searchapi.Ind
 			err,
 		)
 	}
+	byID, found, err := index.Get(ctx, member.ID)
+	if err != nil || !found || byID.Description != member.Description {
+		t.Fatalf("карточка SKU по ID после записи: найдена=%v, описание=%q, ошибка=%v", found, byID.Description, err)
+	}
 }
 
 func assertOfferURLCollision(ctx context.Context, t *testing.T, index *searchapi.Index, member ports.OfferDocument) {
