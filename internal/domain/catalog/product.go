@@ -84,7 +84,6 @@ type ProductState struct {
 type Product struct {
 	state         ProductState
 	originVersion int64
-	originURL     string
 }
 
 // NewProduct заводит запись из первого снимка.
@@ -104,7 +103,6 @@ func RestoreProduct(state ProductState) *Product {
 	return &Product{
 		state:         state,
 		originVersion: state.Version,
-		originURL:     state.Card.URL,
 	}
 }
 
@@ -174,13 +172,9 @@ func (p *Product) State() ProductState { return p.state }
 // OriginVersion — версия на момент чтения; у новой записи — ноль.
 func (p *Product) OriginVersion() int64 { return p.originVersion }
 
-// OriginURL — адрес на момент чтения.
-func (p *Product) OriginURL() string { return p.originURL }
-
-// MarkSaved фиксирует сохранённую версию и адрес.
+// MarkSaved фиксирует сохранённую версию.
 func (p *Product) MarkSaved() {
 	p.originVersion = p.state.Version
-	p.originURL = p.state.Card.URL
 }
 
 // MarkSavedURL принимает адрес, выделенный хранилищем с учётом занятых адресов магазина.
