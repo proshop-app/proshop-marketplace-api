@@ -50,6 +50,12 @@ type buyerListLockProbe struct {
 	signaled bool
 }
 
+type buyerCollectionSQLFixture struct {
+	ctx     context.Context
+	service *appbuyer.Features
+	counter *checkoutQueryCounter
+}
+
 func seedBuyerFeatureOffers(t *testing.T, uow *postgres.UnitOfWork, products ...ids.ProductID) {
 	t.Helper()
 	seedBuyer(t, uow, buyerA, "79990000001")
@@ -277,36 +283,62 @@ func (p *buyerListLockProbe) Do(ctx context.Context, run func(context.Context, p
 	}
 }
 
+// TestBuyerPriceDropSQLAndFavoritePage проверяет стоимость страницы и счётчика уведомлений.
 func TestBuyerPriceDropSQLAndFavoritePage(t *testing.T) {
-	uow := postgres.NewUnitOfWork(pgtest.Pool(t))
+	counter := &checkoutQueryCounter{}
+	uow := postgres.NewUnitOfWork(tracedSQLPool(t, pgtest.Pool(t), counter))
 	seedBuyerFeatureOffers(t, uow)
 	ctx := context.Background()
 	service := appbuyer.NewFeatures(uow, nil, &fake.PickupLookup{})
+	fixture := buyerCollectionSQLFixture{ctx: ctx, service: service, counter: counter}
+	assertFavoritePages(t, fixture)
+	assertPriceWatch(t, uow, fixture)
+}
+
+func assertFavoritePages(t *testing.T, f buyerCollectionSQLFixture) {
+	t.Helper()
 	for _, id := range []ids.ProductID{"p1", "p2"} {
 		offer := ids.OfferID{Tenant: "t1", Product: id}
-		if err := service.PutSaved(ctx, buyerA, ports.Favorites, offer, nil); err != nil {
+		if err := f.service.PutSaved(f.ctx, buyerA, ports.Favorites, offer, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, offset := range []int{0, 1, 2, 100} {
-		items, total, err := service.Favorites(ctx, buyerA, 1, offset)
+		f.counter.reset()
+		items, total, err := f.service.Favorites(f.ctx, buyerA, 1, offset)
+		want := map[string]int{"BEGIN": 1, "COMMIT": 1, "SELECT": 2}
 		expected := 0
 		if offset < 2 {
 			expected = 1
+			want = map[string]int{"BEGIN": 2, "COMMIT": 2, "SELECT": 3}
 		}
 		if err != nil || total != 2 || len(items) != expected {
 			t.Fatal(items, total, err)
 		}
+		f.counter.assert(t, fmt.Sprintf("избранное, offset=%d", offset), want)
 	}
+}
+
+func assertPriceWatch(t *testing.T, uow *postgres.UnitOfWork, fixture buyerCollectionSQLFixture) {
+	t.Helper()
+	ctx, service := fixture.ctx, fixture.service
 	target := money.FromKopecks(12000)
 	offer := ids.OfferID{Tenant: "t1", Product: "p1"}
 	if err := service.PutSaved(ctx, buyerA, ports.PriceWatches, offer, &target); err != nil {
 		t.Fatal(err)
 	}
-	profile, err := service.Profile(ctx, buyerA)
-	if err != nil || profile.Alerts.PriceDrops != 0 {
-		t.Fatal(profile, err)
+	assertPriceDrops(t, fixture, 0)
+	lowerPriceForWatch(ctx, t, uow)
+	assertPriceDrops(t, fixture, 1)
+	target = money.FromKopecks(8000)
+	if err := service.PutSaved(ctx, buyerA, ports.PriceWatches, offer, &target); err != nil {
+		t.Fatal(err)
 	}
+	assertPriceDrops(t, fixture, 0)
+}
+
+func lowerPriceForWatch(ctx context.Context, t *testing.T, uow *postgres.UnitOfWork) {
+	t.Helper()
 	if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		product, err := tx.Products().Get(ctx, "t1", "p1")
 		if err != nil {
@@ -322,18 +354,16 @@ func TestBuyerPriceDropSQLAndFavoritePage(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	profile, err = service.Profile(ctx, buyerA)
-	if err != nil || profile.Alerts.PriceDrops != 1 {
+}
+
+func assertPriceDrops(t *testing.T, f buyerCollectionSQLFixture, want int) {
+	t.Helper()
+	f.counter.reset()
+	profile, err := f.service.Profile(f.ctx, buyerA)
+	if err != nil || profile.Alerts.PriceDrops != want {
 		t.Fatal(profile, err)
 	}
-	target = money.FromKopecks(8000)
-	if err := service.PutSaved(ctx, buyerA, ports.PriceWatches, offer, &target); err != nil {
-		t.Fatal(err)
-	}
-	profile, err = service.Profile(ctx, buyerA)
-	if err != nil || profile.Alerts.PriceDrops != 0 {
-		t.Fatal(profile, err)
-	}
+	f.counter.assert(t, "профиль покупателя", map[string]int{"BEGIN": 1, "COMMIT": 1, "SELECT": 2})
 }
 
 func TestPriceDropCounterMatchesList(t *testing.T) {

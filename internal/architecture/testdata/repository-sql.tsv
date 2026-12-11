@@ -1,0 +1,3 @@
+internal/infrastructure/postgres/Checkouts.one rawSQL selectCheckout + where	1
+internal/infrastructure/postgres/Promotions.Select rawSQL query + order	1
+internal/infrastructure/postgres/rawSQL Raw "?"	1
