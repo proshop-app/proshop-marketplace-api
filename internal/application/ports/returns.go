@@ -5,6 +5,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -92,6 +93,7 @@ type ReturnPickupPage struct {
 
 // SellerReturns — доверенный канал команд и адресных чтений у магазина.
 type SellerReturns interface {
+	ReturnCarriers(context.Context, returns.Address, ids.UUID) ([]delivery.Carrier, error)
 	ReturnPickupPoints(context.Context, returns.Address, ids.UUID, ReturnPickupQuery) (ReturnPickupPage, error)
 	CreateReturn(context.Context, returns.Address, CreateReturn) (returns.Record, error)
 	UploadReturnPhoto(context.Context, returns.Address, ids.UUID, ReturnUpload) (ReturnPhoto, error)

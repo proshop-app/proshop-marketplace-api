@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -46,6 +47,24 @@ var returnRefusals = map[string]error{
 	"RETURN_SHIPMENT_ROUTE_UNSUPPORTED":   returns.ErrRouteUnsupported,
 	"RETURN_SHIPMENT_CARRIER_UNAVAILABLE": returns.ErrCarrierUnavailable,
 	"RETURN_PICKUP_POINTS_FAILED":         returns.ErrUnavailable,
+	"RETURN_CARRIERS_READ_FAILED":         returns.ErrUnavailable,
+}
+
+// ReturnCarriers читает список перевозчиков для заказа у продавца.
+func (c *Client) ReturnCarriers(
+	ctx context.Context, address returns.Address, buyer ids.UUID,
+) ([]delivery.Carrier, error) {
+	params := url.Values{"buyerId": {string(buyer)}}
+	carriers, err := getReturn[[]delivery.Carrier](ctx, c, address, "/carriers?"+params.Encode())
+	if err != nil {
+		return nil, err
+	}
+	for _, carrier := range carriers {
+		if !returns.ValidCarrier(carrier) {
+			return nil, ErrInvalidResponse
+		}
+	}
+	return carriers, nil
 }
 
 // ReturnPickupPoints запрашивает адресную страницу точек сдачи магазина.

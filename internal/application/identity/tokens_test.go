@@ -32,6 +32,7 @@ type hub struct {
 type mappings struct {
 	err     error
 	bindErr error
+	finds   atomic.Int32
 }
 
 type cipher struct{}
@@ -96,10 +97,14 @@ func (h *hub) Refresh(_ context.Context, token string, subject string) (ports.Hu
 	}, nil
 }
 
-func (h *hub) Revoke(context.Context, string) error                        { return h.revokeErr }
-func (m *mappings) Bind(context.Context, string, string) error             { return m.bindErr }
-func (m *mappings) Find(_ context.Context, subject string) (string, error) { return subject, m.err }
-func (cipher) Seal(plain, binding string) (string, error)                  { return plain + ":" + binding, nil }
+func (h *hub) Revoke(context.Context, string) error            { return h.revokeErr }
+func (m *mappings) Bind(context.Context, string, string) error { return m.bindErr }
+func (m *mappings) Find(_ context.Context, subject string) (string, error) {
+	m.finds.Add(1)
+	return subject, m.err
+}
+
+func (cipher) Seal(plain, binding string) (string, error) { return plain + ":" + binding, nil }
 func (cipher) Open(encrypted, binding string) (string, error) {
 	plain, ok := strings.CutSuffix(encrypted, ":"+binding)
 	if !ok {
@@ -168,6 +173,31 @@ func (s *refreshStore) Discard(_ context.Context, _, owner string) error {
 
 func service(h *hub, m *mappings, s *refreshStore) *appidentity.Tokens {
 	return appidentity.NewTokens(h, m, s, cipher{}, &fake.IDs{}, fake.NewClock(time.Now()), time.Hour)
+}
+
+func TestAdmissionRunsAfterJWTVerificationAndBeforeMapping(t *testing.T) {
+	m := &mappings{}
+	tokens := service(&hub{}, m, nil)
+	ctx := context.Background()
+	refused := errors.New("лимит исчерпан")
+	calls := 0
+	admit := func(_ context.Context, subject string) error {
+		calls++
+		if subject != "account-one" {
+			t.Fatalf("допуск проверен для %q", subject)
+		}
+		return refused
+	}
+	_, err := tokens.AuthenticateAfter(ctx, "forged", admit)
+	if !errors.Is(err, identity.ErrUnauthorized) || calls != 0 {
+		t.Fatalf("непроверенный JWT: %v, вызовов допуска %d", err, calls)
+	}
+	if _, err := tokens.AuthenticateAfter(ctx, "jwt", admit); !errors.Is(err, refused) || calls != 1 {
+		t.Fatalf("проверенный JWT: %v, вызовов допуска %d", err, calls)
+	}
+	if m.finds.Load() != 0 {
+		t.Fatalf("чтений привязки после отказа: %d", m.finds.Load())
+	}
 }
 
 func TestFailedCleanupIsObservable(t *testing.T) {

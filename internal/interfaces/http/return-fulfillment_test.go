@@ -121,7 +121,7 @@ func TestReturnFulfillmentBuyerViews(t *testing.T) {
 func returnFulfillmentEnv(t *testing.T, store *fake.Store, shop ports.SellerReturns) *env {
 	t.Helper()
 	return newEnv(t, func(deps *transport.Deps) {
-		deps.Returns = appreturns.NewService(store, store, shop, nil, nil)
+		deps.Returns = appreturns.NewService(store, store, shop, fake.NewLimiter(), nil)
 	})
 }
 

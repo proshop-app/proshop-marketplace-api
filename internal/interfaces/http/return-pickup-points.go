@@ -5,20 +5,29 @@ import (
 	"net/url"
 
 	appreturns "github.com/proshop-app/proshop-marketplace/internal/application/returns"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-func (h returnHandlers) pickupPoints(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
-	purchase, err := ids.ParseUUID(r.PathValue("checkoutId"))
+type returnCarriersJSON struct {
+	ReturnCarriers []delivery.Carrier `json:"returnCarriers"`
+}
+
+func (h returnHandlers) carriers(w http.ResponseWriter, r *http.Request) {
+	purchase, tenant, err := returnGroupFromPath(r)
 	if err != nil {
-		writeError(w, r, returns.ErrNotFound)
+		writeError(w, r, err)
 		return
 	}
-	tenant, err := ids.ParseTenantID(r.PathValue("tenantId"))
+	carriers, err := h.service.Carriers(r.Context(), BuyerID(r.Context()), purchase, tenant)
+	returnResponseJSON(w, r, http.StatusOK, returnCarriersJSON{ReturnCarriers: carriers}, err)
+}
+
+func (h returnHandlers) pickupPoints(w http.ResponseWriter, r *http.Request) {
+	purchase, tenant, err := returnGroupFromPath(r)
 	if err != nil {
-		writeError(w, r, returns.ErrNotFound)
+		writeError(w, r, err)
 		return
 	}
 	input, err := returnPickupInput(r.URL.RawQuery)
@@ -28,6 +37,15 @@ func (h returnHandlers) pickupPoints(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := h.service.PickupPoints(r.Context(), BuyerID(r.Context()), purchase, tenant, input)
 	returnResponseJSON(w, r, http.StatusOK, page, err)
+}
+
+func returnGroupFromPath(r *http.Request) (ids.UUID, ids.TenantID, error) {
+	purchase, purchaseErr := ids.ParseUUID(r.PathValue("checkoutId"))
+	tenant, tenantErr := ids.ParseTenantID(r.PathValue("tenantId"))
+	if purchaseErr != nil || tenantErr != nil {
+		return "", "", returns.ErrNotFound
+	}
+	return purchase, tenant, nil
 }
 
 func returnPickupInput(raw string) (appreturns.PickupInput, error) {

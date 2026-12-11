@@ -75,6 +75,20 @@ func (s *IdentityTokens) Authenticate(_ context.Context, token string) (ports.Id
 	}, nil
 }
 
+// AuthenticateAfter использует постоянный идентификатор тестового покупателя как subject.
+func (s *IdentityTokens) AuthenticateAfter(
+	ctx context.Context, token string, admit func(context.Context, string) error,
+) (ports.IdentityAccess, error) {
+	access, err := s.Authenticate(ctx, token)
+	if err == nil && admit != nil {
+		err = admit(ctx, access.LocalID)
+	}
+	if err != nil {
+		return ports.IdentityAccess{}, err
+	}
+	return access, nil
+}
+
 // Refresh сохраняет абсолютный срок.
 func (s *IdentityTokens) Refresh(_ context.Context, key string) (ports.IdentityAccess, error) {
 	s.mu.Lock()

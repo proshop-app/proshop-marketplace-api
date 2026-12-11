@@ -210,7 +210,17 @@ func (a *Auth) Authenticate(ctx context.Context, token string) (buyer.Session, e
 
 // BuyerIDFromAccess возвращает привязку из проверенного access для псевдонима поиска.
 func (a *Auth) BuyerIDFromAccess(ctx context.Context, token string) (ids.UUID, error) {
-	access, err := a.tokens.Authenticate(ctx, token)
+	return buyerID(a.tokens.Authenticate(ctx, token))
+}
+
+// BuyerIDFromAccessAfter применяет допуск по проверенному subject до чтения привязки.
+func (a *Auth) BuyerIDFromAccessAfter(
+	ctx context.Context, token string, admit func(context.Context, string) error,
+) (ids.UUID, error) {
+	return buyerID(a.tokens.AuthenticateAfter(ctx, token, admit))
+}
+
+func buyerID(access ports.IdentityAccess, err error) (ids.UUID, error) {
 	if err != nil {
 		return "", err
 	}

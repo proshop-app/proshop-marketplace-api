@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -12,6 +13,16 @@ import (
 func (c *Client) WithReturns(upstream ports.SellerReturns) *Client {
 	c.returns = upstream
 	return c
+}
+
+// ReturnCarriers проводит чтение перевозчиков по квоте магазина.
+func (c *Client) ReturnCarriers(
+	ctx context.Context, address returns.Address, buyer ids.UUID,
+) ([]delivery.Carrier, error) {
+	load := func(ctx context.Context) ([]delivery.Carrier, error) {
+		return c.returns.ReturnCarriers(ctx, address, buyer)
+	}
+	return returnCall(ctx, c, address, "list_return_carriers", load)
 }
 
 // ReturnPickupPoints проводит чтение одной страницы по квоте магазина.

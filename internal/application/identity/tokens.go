@@ -90,9 +90,21 @@ func (s *Tokens) Open(ctx context.Context, id string) (ports.IdentityAccess, err
 
 // Authenticate не читает Redis и не обращается за userinfo.
 func (s *Tokens) Authenticate(ctx context.Context, token string) (ports.IdentityAccess, error) {
+	return s.AuthenticateAfter(ctx, token, nil)
+}
+
+// AuthenticateAfter проверяет допуск до обращения к хранилищу привязок.
+func (s *Tokens) AuthenticateAfter(
+	ctx context.Context, token string, admit func(context.Context, string) error,
+) (ports.IdentityAccess, error) {
 	claims, err := s.hub.Claims(ctx, token, false)
 	if err != nil {
 		return ports.IdentityAccess{}, err
+	}
+	if admit != nil {
+		if err := admit(ctx, claims.Subject); err != nil {
+			return ports.IdentityAccess{}, err
+		}
 	}
 
 	id, err := s.identities.Find(ctx, claims.Subject)
