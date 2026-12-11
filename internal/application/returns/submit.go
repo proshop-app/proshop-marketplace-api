@@ -27,17 +27,18 @@ const (
 
 // Selection задаёт выбранные позиции и вложения одной группы покупки.
 type Selection struct {
-	TenantID ids.TenantID   `json:"tenantId"`
-	Items    []returns.Item `json:"items"`
-	PhotoIDs []ids.UUID     `json:"photoIds,omitempty"`
+	TenantID    ids.TenantID         `json:"tenantId"`
+	Items       []returns.Item       `json:"items"`
+	PhotoIDs    []ids.UUID           `json:"photoIds,omitempty"`
+	PickupPoint *returns.PickupPoint `json:"pickupPoint,omitempty"`
 }
 
 // Submission описывает одну подачу покупателя по покупке.
 type Submission struct {
-	Groups      []Selection         `json:"groups"`
-	PickupPoint returns.PickupPoint `json:"pickupPoint"`
-	Reason      string              `json:"reason"`
-	Comment     string              `json:"comment,omitempty"`
+	Groups      []Selection          `json:"groups"`
+	PickupPoint *returns.PickupPoint `json:"pickupPoint,omitempty"`
+	Reason      string               `json:"reason"`
+	Comment     string               `json:"comment,omitempty"`
 }
 
 // GroupResult содержит отдельный итог команды продавцу.
@@ -104,6 +105,10 @@ func makeCommands(
 	for _, group := range groups {
 		selection := selections[group.TenantID]
 		address := returnAddress(purchase, key, group)
+		point := selection.PickupPoint
+		if point == nil {
+			point = input.PickupPoint
+		}
 		commands = append(commands, groupCommand{
 			address: address,
 			body: ports.CreateReturn{
@@ -113,7 +118,7 @@ func makeCommands(
 				Reason:  input.Reason,
 				Details: returns.Details{
 					Comment:     input.Comment,
-					PickupPoint: &input.PickupPoint,
+					PickupPoint: point,
 					PhotoIDs:    selection.PhotoIDs,
 				},
 			},
@@ -201,13 +206,20 @@ func returnAddress(purchase, key ids.UUID, address returns.Address) returns.Addr
 
 func (input *Submission) normalize() error {
 	input.Comment = strings.TrimSpace(input.Comment)
-	input.PickupPoint.ID = strings.TrimSpace(input.PickupPoint.ID)
-	input.PickupPoint.Address = strings.TrimSpace(input.PickupPoint.Address)
 	if !returns.ValidReason(input.Reason) || len(input.Groups) == 0 || len(input.Groups) > cart.MaxLines ||
-		len(utf16.Encode([]rune(input.Comment))) > returns.MaxCommentUnits ||
-		!within(input.PickupPoint.ID, returns.MaxPickupIDUnits) ||
-		!within(input.PickupPoint.Address, returns.MaxPickupAddressUnits) {
+		len(utf16.Encode([]rune(input.Comment))) > returns.MaxCommentUnits {
 		return returns.ErrInput
+	}
+	legacy := input.PickupPoint != nil
+	if legacy {
+		if input.PickupPoint.Carrier != "" {
+			return returns.ErrInput
+		}
+		point, err := normalizePickupPoint(*input.PickupPoint)
+		if err != nil {
+			return err
+		}
+		input.PickupPoint = &point
 	}
 	input.Groups = slices.Clone(input.Groups)
 	slices.SortFunc(input.Groups, func(a, b Selection) int { return cmp.Compare(a.TenantID, b.TenantID) })
@@ -218,6 +230,9 @@ func (input *Submission) normalize() error {
 		if err != nil || (i > 0 && selection.TenantID == input.Groups[i-1].TenantID) {
 			return returns.ErrInput
 		}
+		if err := selection.normalizePickup(legacy); err != nil {
+			return err
+		}
 		if err := selection.normalize(); err != nil {
 			return err
 		}
@@ -227,6 +242,33 @@ func (input *Submission) normalize() error {
 		return returns.ErrItems
 	}
 	return nil
+}
+
+func (selection *Selection) normalizePickup(legacy bool) error {
+	if legacy {
+		if selection.PickupPoint != nil {
+			return returns.ErrInput
+		}
+		return nil
+	}
+	if selection.PickupPoint == nil || !returns.ValidCarrier(selection.PickupPoint.Carrier) {
+		return returns.ErrInput
+	}
+	point, err := normalizePickupPoint(*selection.PickupPoint)
+	if err != nil {
+		return err
+	}
+	selection.PickupPoint = &point
+	return nil
+}
+
+func normalizePickupPoint(point returns.PickupPoint) (returns.PickupPoint, error) {
+	point.ID = strings.TrimSpace(point.ID)
+	point.Address = strings.TrimSpace(point.Address)
+	if !within(point.ID, returns.MaxPickupIDUnits) || !within(point.Address, returns.MaxPickupAddressUnits) {
+		return returns.PickupPoint{}, returns.ErrInput
+	}
+	return point, nil
 }
 
 func (selection *Selection) normalize() error {

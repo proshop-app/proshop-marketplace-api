@@ -75,8 +75,24 @@ type ResolveReturn struct {
 	Comment    string `json:"comment"`
 }
 
+// ReturnPickupQuery задаёт одну страницу доступных точек сдачи.
+type ReturnPickupQuery struct {
+	Carrier string
+	City    string
+	Search  string
+	Limit   int
+	Cursor  string
+}
+
+// ReturnPickupPage содержит страницу магазина и его непрозрачный курсор.
+type ReturnPickupPage struct {
+	Items      []returns.PickupPoint `json:"items"`
+	NextCursor string                `json:"nextCursor,omitempty"`
+}
+
 // SellerReturns — доверенный канал команд и адресных чтений у магазина.
 type SellerReturns interface {
+	ReturnPickupPoints(context.Context, returns.Address, ids.UUID, ReturnPickupQuery) (ReturnPickupPage, error)
 	CreateReturn(context.Context, returns.Address, CreateReturn) (returns.Record, error)
 	UploadReturnPhoto(context.Context, returns.Address, ids.UUID, ReturnUpload) (ReturnPhoto, error)
 	ReturnDispute(context.Context, returns.Address, string) (returns.Card, error)

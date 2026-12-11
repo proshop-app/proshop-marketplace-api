@@ -450,7 +450,8 @@ DELIVERY_UNAVAILABLE; ненулевой `deliveryPrice` — 409 DELIVERY_CHANGE
 
 | Метод и суффикс | Вход | Успех |
 |---|---|---|
-| POST /returns | `id,buyerId,items[{itemId,quantity}],reason,comment?,pickupPoint:{id,address},photoIds?` | 201, заявка |
+| POST /returns | `id,buyerId,items[{itemId,quantity}],reason,comment?,pickupPoint:{id,address,carrier?},photoIds?` | 201, заявка |
+| GET /returns/pickup-points | `buyerId,carrier,city,q?,limit?,cursor?` | 200, `{items:[{id,address,carrier}],nextCursor?}` |
 | POST /returns/{id}/uploads | `buyerId` в query, JPEG/PNG/WebP, Content-Length до 5 МиБ, бинарный поток | 201, `{id,expiresAt}` |
 | GET /returns/{id} | `operatorId` в query, заявка со спором | 200, карточка с журналом |
 | GET /returns/{id}/photos | Ровно один из `buyerId` или `operatorId` в query | 200, `[{photoId,url,expiresAt}]` |
@@ -464,6 +465,10 @@ DELIVERY_UNAVAILABLE; ненулевой `deliveryPrice` — 409 DELIVERY_CHANGE
 Оба параметра или отсутствие обоих дают 400 `REQUEST_QUERY_INVALID`. Чужой `buyerId` или запрос
 оператора по заявке без спора дают 404 `RETURN_NOT_FOUND`. Ссылки подписаны на пять минут.
 
+Площадка проверяет владельца покупки и группу перед чтением пунктов сдачи. Лимит 20 по умолчанию,
+максимум 50. Курсор магазина передаётся без изменений, даже если промежуточная страница пуста.
+При смене перевозчика, города или поисковой строки клиент запрашивает первую страницу.
+
 В ответах подачи, чтения и решения спора магазин передаёт видимый номер заказа `orderNumber`
 и позиции `items[{itemId,name,variantLabel?,quantity,orderedQuantity}]`. Магазин сохраняет
 эти значения из исходного заказа при первом создании заявки. Команда подачи передаёт
@@ -471,10 +476,16 @@ DELIVERY_UNAVAILABLE; ненулевой `deliveryPrice` — 409 DELIVERY_CHANGE
 
 Топик `orders.return.marketplace-changed` несёт снимок версии 1, ключ `tenantId:id`.
 В снимке `tenantId,id,orderId,orderNumber,checkoutId,groupId,items,reason,requestedAt,deadlineAt,status,revision`,
-и при наличии `decision,shippingPayer,dispute,completedAt`. В событии позиции имеют форму
+и при наличии `decision,shippingPayer,dispute,completedAt,pickupPoint,shipmentCreation,shipment,receipt`.
+`shipmentCreation` содержит только `state`. `shipment` передаёт `id,carrier,status,statusChangedAt,number?,trackingUrl?,handover?`.
+В `handover` входят номер, опциональные код и срок, адрес точки и инструкция. Публичная `receipt` содержит
+`acceptedAt` и строки `{itemId,quantity,acceptedQuantity,differenceQuantity}`. Комментарии к строкам приёмки
+приходят оператору в адресной карточке магазина. В списках площадки из логистики остаётся `shipmentStatus`.
+В событии позиции имеют форму
 `items[{itemId,name,variantLabel?,quantity}]`. Площадка сопоставляет событие по исходным ключам
-покупки и заказа и сохраняет снимок только при увеличении ревизии. Покупатель и оператор получают
-номер и названия из уже полученного снимка. В снимках прежнего формата номер и названия могут отсутствовать.
+покупки и заказа и сохраняет снимок только при увеличении ревизии. Покупатель получает
+номер и названия из локальной проекции. В снимках прежнего формата номер и названия могут отсутствовать.
+Карточку спора оператор получает адресным запросом магазина.
 У возвратов площадки расходы несёт продавец.
 Решение о споре сохраняет только магазин. Событие возврата публикует outbox магазина.
 

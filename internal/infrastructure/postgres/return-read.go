@@ -142,20 +142,23 @@ func (r *ReturnQueries) page(ctx context.Context, query string, args []any) ([]r
 }
 
 func readReturn(row returnScanner) (returns.Record, error) {
-	var result returns.Record
+	var record returns.Record
 	var snapshot, details []byte
 	var purchase string
 	err := row.Scan(&purchase, &snapshot, &details)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return result, returns.ErrNotFound
+		return record, returns.ErrNotFound
 	}
 	if err != nil || snapshot == nil {
-		return result, err
+		return record, err
 	}
-	result.PurchaseID = ids.UUID(purchase)
-	if err := json.Unmarshal(snapshot, &result.Snapshot); err != nil {
-		return result, err
+	var state returns.Snapshot
+	if err := json.Unmarshal(snapshot, &state); err != nil {
+		return record, err
 	}
-	err = json.Unmarshal(details, &result.Details)
-	return result, err
+	var submission returns.Details
+	if err := json.Unmarshal(details, &submission); err != nil {
+		return record, err
+	}
+	return state.WithDetails(ids.UUID(purchase), submission), nil
 }

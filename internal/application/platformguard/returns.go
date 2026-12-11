@@ -14,6 +14,16 @@ func (c *Client) WithReturns(upstream ports.SellerReturns) *Client {
 	return c
 }
 
+// ReturnPickupPoints проводит чтение одной страницы по квоте магазина.
+func (c *Client) ReturnPickupPoints(
+	ctx context.Context, address returns.Address, buyer ids.UUID, query ports.ReturnPickupQuery,
+) (ports.ReturnPickupPage, error) {
+	load := func(ctx context.Context) (ports.ReturnPickupPage, error) {
+		return c.returns.ReturnPickupPoints(ctx, address, buyer, query)
+	}
+	return returnCall(ctx, c, address, "list_return_pickup_points", load)
+}
+
 // CreateReturn проводит подачу по квоте магазина.
 func (c *Client) CreateReturn(
 	ctx context.Context, address returns.Address, request ports.CreateReturn,

@@ -22,6 +22,16 @@ var (
 	ErrPhotoSize   = errs.New(errs.PayloadTooLarge, "returns.photo_too_large", "Размер фото превышает 5 МиБ")
 	ErrInput       = errs.New(errs.Invalid, "returns.invalid_input", "Проверьте обязательные поля заявки")
 	ErrPage        = errs.New(errs.Invalid, "returns.invalid_page", "Некорректные параметры страницы")
-	ErrUnavailable = errs.New(errs.Unavailable, "returns.unavailable", "Магазин недоступен. Повторите запрос позже")
-	ErrLimited     = errs.New(errs.TooManyRequests, "returns.rate_limit", "Слишком много запросов. Повторите позже")
+	ErrUnavailable = errs.New(
+		errs.Unavailable,
+		"returns.unavailable",
+		"Магазин недоступен. Повторите запрос позже",
+	)
+	ErrRouteUnsupported   = errs.New(errs.Unprocessable, "returns.route_unsupported", "Этот пункт сдачи недоступен")
+	ErrCarrierUnavailable = errs.New(
+		errs.Unprocessable,
+		"returns.carrier_unavailable",
+		"Перевозчик возврата недоступен",
+	)
+	ErrLimited = errs.New(errs.TooManyRequests, "returns.rate_limit", "Слишком много запросов. Повторите позже")
 )
