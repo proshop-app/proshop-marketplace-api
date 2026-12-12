@@ -1,4 +1,4 @@
-package http
+package httpkit
 
 import (
 	"encoding/json"
@@ -7,20 +7,9 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-
-	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
-	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-func checkoutPathID(r *http.Request) (ids.UUID, error) {
-	id, err := ids.ParseUUID(r.PathValue("checkoutId"))
-	if err != nil {
-		return "", checkout.ErrNotFound.Wrap(err)
-	}
-	return id, nil
-}
-
-func parsePage(query url.Values, defaultLimit int, nonnegative bool) (int, int, error) {
+func ParsePage(query url.Values, defaultLimit int, nonnegative bool) (int, int, error) {
 	limit, err := pageNumber(query.Get("limit"), defaultLimit, nonnegative)
 	if err != nil {
 		return 0, 0, err
@@ -43,8 +32,8 @@ func pageNumber(raw string, fallback int, nonnegative bool) (int, error) {
 	return value, nil
 }
 
-// decodeLimited — строгий разбор тела со своим потолком размера.
-func decodeLimited(w http.ResponseWriter, r *http.Request, out any, limit int64) error {
+// DecodeLimited — строгий разбор тела со своим потолком размера.
+func DecodeLimited(w http.ResponseWriter, r *http.Request, out any, limit int64) error {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(out); err != nil {

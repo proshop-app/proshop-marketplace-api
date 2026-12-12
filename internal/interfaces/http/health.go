@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/pkg/safego"
 )
 
@@ -47,11 +49,11 @@ func health(checks []Check, readiness bool) http.HandlerFunc {
 						recordCheck(r, &body, &status, checkResult{check: check, err: ctx.Err()}, readiness)
 					}
 				}
-				writeJSON(w, status, body)
+				httpkit.WriteJSON(w, status, body)
 				return
 			}
 		}
-		writeJSON(w, status, body)
+		httpkit.WriteJSON(w, status, body)
 	}
 }
 
@@ -66,7 +68,7 @@ func recordCheck(r *http.Request, body *healthJSON, status *int, result checkRes
 	} else if *status == http.StatusOK {
 		body.Status = "degraded"
 	}
-	loggerFrom(r.Context()).Warn(
+	httpkit.LoggerFrom(r.Context()).Warn(
 		"health: зависимость не отвечает",
 		slog.String("check", result.check.Name),
 		slog.Any("error", result.err),

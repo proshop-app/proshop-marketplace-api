@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
@@ -90,7 +92,7 @@ func TestOfferIDsResponse(t *testing.T) {
 	for _, buyer := range []ids.UUID{"", "buyer"} {
 		query := "/offers?ids=t1~p2&ids=t1~p1&ids=t1~p2&ids=t1~missing&deliveryCarrier=cdek&deliveryRegion=RU-MOW"
 		r := httptest.NewRequest(http.MethodGet, query, nil)
-		r = r.WithContext(context.WithValue(r.Context(), keyBuyer, buyer))
+		r = httpkit.WithBuyer(r, buyer)
 		w := httptest.NewRecorder()
 		h.list(w, r)
 		var page offerPageJSON
@@ -104,7 +106,7 @@ func TestOfferIDsResponse(t *testing.T) {
 		if page.Items[0].ID != "t1~p2" || page.Items[1].ID != "t1~p1" {
 			t.Fatal(page.Items)
 		}
-		wantPrice := rubles(10000)
+		wantPrice := httpkit.Rubles(10000)
 		for _, item := range page.Items {
 			if item.Price != wantPrice || item.DeliveryAvailable == nil || !*item.DeliveryAvailable {
 				t.Fatal(item)

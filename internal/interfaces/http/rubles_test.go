@@ -1,7 +1,6 @@
 package http
 
 import (
-	"context"
 	"encoding/json"
 	"log/slog"
 	"math"
@@ -10,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -34,15 +35,15 @@ func TestRublesExactJSONAndBoundary(t *testing.T) {
 		{10, "0.10"},
 		{12345, "123.45"},
 		{-12345, "-123.45"},
-		{maxPublicKopecks, "9999999999999.99"},
-		{-maxPublicKopecks, "-9999999999999.99"},
+		{httpkit.MaxPublicKopecks, "9999999999999.99"},
+		{-httpkit.MaxPublicKopecks, "-9999999999999.99"},
 	} {
-		raw, err := json.Marshal(rubles(tc.kopecks))
+		raw, err := json.Marshal(httpkit.Rubles(tc.kopecks))
 		if err != nil || string(raw) != tc.json {
 			t.Fatalf("%d: %s, %v", tc.kopecks, raw, err)
 		}
-		var restored rubles
-		if err := json.Unmarshal(raw, &restored); err != nil || restored != rubles(tc.kopecks) {
+		var restored httpkit.Rubles
+		if err := json.Unmarshal(raw, &restored); err != nil || restored != httpkit.Rubles(tc.kopecks) {
 			t.Fatalf("%s: %d, %v", raw, restored, err)
 		}
 	}
@@ -62,12 +63,12 @@ func TestRublesExactJSONAndBoundary(t *testing.T) {
 		"9223372036854775807",
 		"0.000",
 	} {
-		var value rubles
+		var value httpkit.Rubles
 		if err := json.Unmarshal([]byte(raw), &value); err == nil {
 			t.Fatalf("принята некорректная публичная сумма %s", raw)
 		}
 	}
-	if _, err := json.Marshal(rubles(maxPublicKopecks + 1)); err == nil {
+	if _, err := json.Marshal(httpkit.Rubles(httpkit.MaxPublicKopecks + 1)); err == nil {
 		t.Fatal("сумма выше публичного диапазона сериализована")
 	}
 	// JSON домена, БД, провайдеров и индекса не меняет единицу и диапазон.
@@ -262,9 +263,9 @@ func TestPriceFacetConvertsOnlyMoney(t *testing.T) {
 
 func TestMoneyEncodingFailureNeverSendsPartialSuccess(t *testing.T) {
 	response := httptest.NewRecorder()
-	writeJSON(response, http.StatusOK, struct {
-		Price rubles `json:"price"`
-	}{Price: rubles(maxPublicKopecks + 1)})
+	httpkit.WriteJSON(response, http.StatusOK, struct {
+		Price httpkit.Rubles `json:"price"`
+	}{Price: httpkit.Rubles(httpkit.MaxPublicKopecks + 1)})
 	if response.Code != http.StatusInternalServerError || !json.Valid(response.Body.Bytes()) ||
 		strings.Contains(response.Body.String(), `"price"`) {
 		t.Fatalf("частичный ответ: %d %s", response.Code, response.Body.String())
@@ -298,7 +299,7 @@ func TestCartMutationsUseServerPriceAndKeepStoredKopecks(t *testing.T) {
 		{`{"offerId":"t1~p1","quantity":2}`, http.StatusOK},
 	} {
 		request := httptest.NewRequest(http.MethodPost, "/api/v1/cart/lines", strings.NewReader(tc.body))
-		request = request.WithContext(context.WithValue(request.Context(), keyBuyer, ids.UUID("buyer")))
+		request = httpkit.WithBuyer(request, ids.UUID("buyer"))
 		request.Header.Set("Idempotency-Key", handler.carts.NewAddKey("buyer"))
 		response := httptest.NewRecorder()
 		handler.add(response, request)

@@ -1,6 +1,10 @@
 package http
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+)
 
 func (h *referenceHandlers) discovery(w http.ResponseWriter, r *http.Request) {
 	dictionaries, err := h.service.Dictionaries(r.Context())
@@ -9,5 +13,5 @@ func (h *referenceHandlers) discovery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, discoveryJSON{SchemaVersion: 1, Dictionaries: dictionaries})
+	httpkit.WriteJSON(w, http.StatusOK, discoveryJSON{SchemaVersion: 1, Dictionaries: dictionaries})
 }

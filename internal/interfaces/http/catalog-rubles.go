@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strconv"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 )
@@ -13,8 +15,8 @@ type variantItemJSON struct {
 	URL       string                    `json:"url"`
 	Attrs     []appcatalog.VariantValue `json:"attrs"`
 	Position  int                       `json:"position"`
-	Price     rubles                    `json:"price"`
-	BasePrice rubles                    `json:"basePrice"`
+	Price     httpkit.Rubles            `json:"price"`
+	BasePrice httpkit.Rubles            `json:"basePrice"`
 	Available int                       `json:"available"`
 	InStock   bool                      `json:"inStock"`
 	Image     string                    `json:"image,omitempty"`
@@ -28,9 +30,9 @@ type variantBlockJSON struct {
 }
 
 type priceBucketJSON struct {
-	From  rubles `json:"from"`
-	To    rubles `json:"to"`
-	Count int    `json:"count"`
+	From  httpkit.Rubles `json:"from"`
+	To    httpkit.Rubles `json:"to"`
+	Count int            `json:"count"`
 }
 
 type facetJSON struct {
@@ -62,8 +64,8 @@ func variantResponse(block *appcatalog.VariantBlock) *variantBlockJSON {
 			URL:       item.URL,
 			Attrs:     item.Attrs,
 			Position:  item.Position,
-			Price:     rubles(item.Price),
-			BasePrice: rubles(item.BasePrice),
+			Price:     httpkit.Rubles(item.Price),
+			BasePrice: httpkit.Rubles(item.BasePrice),
 			Available: item.Available,
 			InStock:   item.InStock,
 			Image:     item.Image,
@@ -103,8 +105,8 @@ func facetResponses(facets []ports.Facet) ([]facetJSON, error) {
 			}
 			for _, bucket := range facet.Buckets {
 				item.Buckets = append(item.Buckets, priceBucketJSON{
-					From:  rubles(bucket.From),
-					To:    rubles(bucket.To),
+					From:  httpkit.Rubles(bucket.From),
+					To:    httpkit.Rubles(bucket.To),
 					Count: bucket.Count,
 				})
 			}
@@ -122,5 +124,5 @@ func priceBoundResponse(value *json.Number) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return rubles(kopecks), nil
+	return httpkit.Rubles(kopecks), nil
 }

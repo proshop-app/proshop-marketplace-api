@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
@@ -19,25 +21,25 @@ type trackingJSON struct {
 }
 
 type checkoutLineJSON struct {
-	OfferID         string `json:"offerId"`
-	URL             string `json:"url"`
-	ProductID       string `json:"productId"`
-	Name            string `json:"name"`
-	Quantity        int    `json:"quantity"`
-	Price           rubles `json:"price"`
-	Amount          rubles `json:"amount"`
-	BaseAmount      rubles `json:"baseAmount"`
-	Discount        rubles `json:"discount"`
-	DiscountPercent int    `json:"discountPercent"`
+	OfferID         string         `json:"offerId"`
+	URL             string         `json:"url"`
+	ProductID       string         `json:"productId"`
+	Name            string         `json:"name"`
+	Quantity        int            `json:"quantity"`
+	Price           httpkit.Rubles `json:"price"`
+	Amount          httpkit.Rubles `json:"amount"`
+	BaseAmount      httpkit.Rubles `json:"baseAmount"`
+	Discount        httpkit.Rubles `json:"discount"`
+	DiscountPercent int            `json:"discountPercent"`
 }
 
 type quoteJSON struct {
-	Status    string    `json:"status"`
-	Reason    string    `json:"reason,omitempty"`
-	BuyerCost rubles    `json:"buyerCost"`
-	MinDays   int       `json:"minDays"`
-	MaxDays   int       `json:"maxDays"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	Status    string         `json:"status"`
+	Reason    string         `json:"reason,omitempty"`
+	BuyerCost httpkit.Rubles `json:"buyerCost"`
+	MinDays   int            `json:"minDays"`
+	MaxDays   int            `json:"maxDays"`
+	ExpiresAt time.Time      `json:"expiresAt"`
 }
 
 type checkoutGroupJSON struct {
@@ -54,17 +56,17 @@ type checkoutGroupJSON struct {
 	TenantID                  string               `json:"tenantId"`
 	ExternalCheckoutID        string               `json:"externalCheckoutId"`
 	Lines                     []checkoutLineJSON   `json:"lines"`
-	BaseTotal                 rubles               `json:"baseTotal"`
-	Discount                  rubles               `json:"discount"`
-	Total                     rubles               `json:"total"`
-	Goods                     rubles               `json:"goods"`
+	BaseTotal                 httpkit.Rubles       `json:"baseTotal"`
+	Discount                  httpkit.Rubles       `json:"discount"`
+	Total                     httpkit.Rubles       `json:"total"`
+	Goods                     httpkit.Rubles       `json:"goods"`
 	Quote                     *quoteJSON           `json:"quote"`
 	Status                    checkout.GroupStatus `json:"status"`
 	OrderID                   string               `json:"orderId,omitempty"`
 	OrderNumber               string               `json:"orderNumber,omitempty"`
 	Steps                     []checkout.OrderStep `json:"steps"`
 	ExpiresAt                 *time.Time           `json:"expiresAt,omitempty"`
-	DeliveryPrice             rubles               `json:"deliveryPrice"`
+	DeliveryPrice             httpkit.Rubles       `json:"deliveryPrice"`
 	Reason                    string               `json:"reason,omitempty"`
 	CurrentPrices             []priceChangeJSON    `json:"currentPrices,omitempty"`
 	ReturnFailed              bool                 `json:"returnFailed"`
@@ -80,8 +82,8 @@ type checkoutGroupJSON struct {
 }
 
 type priceChangeJSON struct {
-	ProductID ids.ProductID `json:"productId"`
-	Price     rubles        `json:"price"`
+	ProductID ids.ProductID  `json:"productId"`
+	Price     httpkit.Rubles `json:"price"`
 }
 
 type selectionJSON struct {
@@ -104,13 +106,13 @@ type checkoutJSON struct {
 	Status               string              `json:"status"`
 	Groups               []checkoutGroupJSON `json:"groups"`
 	Delivery             *selectionJSON      `json:"delivery"`
-	BaseTotal            rubles              `json:"baseTotal"`
-	Discount             rubles              `json:"discount"`
-	PaidTotal            rubles              `json:"paidTotal"`
-	GoodsTotal           rubles              `json:"goodsTotal"`
-	DeliveryTotal        rubles              `json:"deliveryTotal"`
-	Total                rubles              `json:"total"`
-	PayableTotal         rubles              `json:"payableTotal"`
+	BaseTotal            httpkit.Rubles      `json:"baseTotal"`
+	Discount             httpkit.Rubles      `json:"discount"`
+	PaidTotal            httpkit.Rubles      `json:"paidTotal"`
+	GoodsTotal           httpkit.Rubles      `json:"goodsTotal"`
+	DeliveryTotal        httpkit.Rubles      `json:"deliveryTotal"`
+	Total                httpkit.Rubles      `json:"total"`
+	PayableTotal         httpkit.Rubles      `json:"payableTotal"`
 	Version              int64               `json:"version"`
 	CreatedAt            time.Time           `json:"createdAt"`
 	UpdatedAt            time.Time           `json:"updatedAt"`
@@ -139,17 +141,17 @@ func checkoutResponse(state appcheckout.View) checkoutJSON {
 		ConfirmationRequired: state.ConfirmationRequired,
 		ID:                   string(state.ID),
 		Recipient:            state.Recipient,
-		PaidTotal:            rubles(state.Paid.Kopecks()),
-		BaseTotal:            rubles(state.Base.Kopecks()),
-		Discount:             rubles(state.Discount.Kopecks()),
+		PaidTotal:            httpkit.Rubles(state.Paid.Kopecks()),
+		BaseTotal:            httpkit.Rubles(state.Base.Kopecks()),
+		Discount:             httpkit.Rubles(state.Discount.Kopecks()),
 		Number:               strconv.FormatInt(state.Number, 10),
 		CreationComplete:     state.CreationComplete,
 		Status:               string(state.Status),
 		Groups:               make([]checkoutGroupJSON, 0, len(state.GroupViews)),
-		GoodsTotal:           rubles(state.GoodsTotal.Kopecks()),
-		DeliveryTotal:        rubles(state.DeliveryTotal.Kopecks()),
-		Total:                rubles(state.Total.Kopecks()),
-		PayableTotal:         rubles(state.Payable.Kopecks()),
+		GoodsTotal:           httpkit.Rubles(state.GoodsTotal.Kopecks()),
+		DeliveryTotal:        httpkit.Rubles(state.DeliveryTotal.Kopecks()),
+		Total:                httpkit.Rubles(state.Total.Kopecks()),
+		PayableTotal:         httpkit.Rubles(state.Payable.Kopecks()),
 		Version:              state.Version,
 		CreatedAt:            state.CreatedAt.UTC(),
 		UpdatedAt:            state.UpdatedAt.UTC(),
@@ -183,16 +185,16 @@ func checkoutGroupResponse(group appcheckout.GroupView) checkoutGroupJSON {
 		ExternalCheckoutID:        group.ExternalCheckoutID,
 		Seller:                    group.Seller,
 		Lines:                     checkoutLineResponses(group.LineViews),
-		BaseTotal:                 rubles(group.Base.Kopecks()),
-		Discount:                  rubles(group.Discount.Kopecks()),
-		Total:                     rubles(group.Total.Kopecks()),
+		BaseTotal:                 httpkit.Rubles(group.Base.Kopecks()),
+		Discount:                  httpkit.Rubles(group.Discount.Kopecks()),
+		Total:                     httpkit.Rubles(group.Total.Kopecks()),
 		Quote:                     checkoutQuoteResponse(group.Quote),
-		Goods:                     rubles(group.Goods.Kopecks()),
+		Goods:                     httpkit.Rubles(group.Goods.Kopecks()),
 		Status:                    group.Status,
 		OrderID:                   group.OrderID,
 		OrderNumber:               group.OrderNumber,
 		Steps:                     append([]checkout.OrderStep{}, group.Steps...),
-		DeliveryPrice:             rubles(group.DeliveryPrice.Kopecks()),
+		DeliveryPrice:             httpkit.Rubles(group.DeliveryPrice.Kopecks()),
 		Reason:                    group.Reason,
 		PaymentHold:               group.PaymentHold,
 		Tracking:                  trackingResponse(group.Tracking),
@@ -212,7 +214,7 @@ func checkoutGroupResponse(group appcheckout.GroupView) checkoutGroupJSON {
 			g.CurrentPrices,
 			priceChangeJSON{
 				ProductID: change.ProductID,
-				Price:     rubles(change.Price.Kopecks()),
+				Price:     httpkit.Rubles(change.Price.Kopecks()),
 			},
 		)
 	}
@@ -246,10 +248,10 @@ func checkoutLineResponses(source []appcheckout.LineView) []checkoutLineJSON {
 			ProductID:       string(line.Offer.Product),
 			Name:            line.Name,
 			Quantity:        line.Quantity,
-			Price:           rubles(line.Price.Kopecks()),
-			Amount:          rubles(line.Amount.Kopecks()),
-			BaseAmount:      rubles(line.Base.Kopecks()),
-			Discount:        rubles(line.Discount.Kopecks()),
+			Price:           httpkit.Rubles(line.Price.Kopecks()),
+			Amount:          httpkit.Rubles(line.Amount.Kopecks()),
+			BaseAmount:      httpkit.Rubles(line.Base.Kopecks()),
+			Discount:        httpkit.Rubles(line.Discount.Kopecks()),
 			DiscountPercent: line.Percent,
 		})
 	}

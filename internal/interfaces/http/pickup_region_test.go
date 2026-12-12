@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	appdelivery "github.com/proshop-app/proshop-marketplace/internal/application/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
@@ -68,7 +70,7 @@ func TestCheckoutPickupRegionRefusalIsExplicitHTTPError(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/?carrier=cdek&city=Москва", nil)
 	request.SetPathValue("checkoutId", string(checkoutID))
 	response := httptest.NewRecorder()
-	handler.checkoutPickupPoints(response, withBuyer(request, buyerID))
+	handler.checkoutPickupPoints(response, httpkit.WithBuyer(request, buyerID))
 	var body struct {
 		Error struct {
 			Code string `json:"code"`

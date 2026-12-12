@@ -3,6 +3,8 @@ package http
 import (
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 )
 
@@ -45,7 +47,7 @@ func (h returnHandlers) resolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body resolveReturnJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}

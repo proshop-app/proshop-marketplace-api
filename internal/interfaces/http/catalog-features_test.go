@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -115,7 +117,7 @@ func TestRecommendationsPrivateResponse(t *testing.T) {
 	for _, buyer := range []ids.UUID{"", "buyer"} {
 		request := httptest.NewRequest(http.MethodGet, "/recommendations?context=home", nil)
 		request.Header.Set("X-Marketplace-Money-Unit", "RUB")
-		request = request.WithContext(context.WithValue(request.Context(), keyBuyer, buyer))
+		request = httpkit.WithBuyer(request, buyer)
 		response := httptest.NewRecorder()
 		h.recommendations(response, request)
 		if response.Code != 200 || response.Header().Get("Cache-Control") != "private, no-store" {

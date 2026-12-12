@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"gopkg.in/yaml.v3"
 
 	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
@@ -47,7 +49,7 @@ func (h *referenceHandlers) summaries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, referenceSummariesResponse{SchemaVersion: 1, Dictionaries: dictionaries})
+	httpkit.WriteJSON(w, http.StatusOK, referenceSummariesResponse{SchemaVersion: 1, Dictionaries: dictionaries})
 }
 
 func (h *referenceHandlers) importPackage(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +68,7 @@ func (h *referenceHandlers) importPackage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, referenceImportResponse{SchemaVersion: 1, Dictionaries: results})
+	httpkit.WriteJSON(w, http.StatusOK, referenceImportResponse{SchemaVersion: 1, Dictionaries: results})
 }
 
 // referenceImportBudget после проверки оператора продлевает сроки соединения
@@ -103,14 +105,14 @@ func decodeReferenceImport(w http.ResponseWriter, r *http.Request) (reference.Im
 	var input reference.ImportPackage
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || (mediaType != "application/json" && mediaType != "application/yaml" && mediaType != "text/yaml") {
-		return input, ErrInvalidBody.WithMessage("нужен Content-Type application/json или application/yaml")
+		return input, httpkit.ErrInvalidBody.WithMessage("нужен Content-Type application/json или application/yaml")
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxReferenceImportBody))
 	if err != nil {
-		return input, ErrInvalidBody.WithMessage("пакет не прочитан или превышает 32 МиБ")
+		return input, httpkit.ErrInvalidBody.WithMessage("пакет не прочитан или превышает 32 МиБ")
 	}
 	if mediaType == "application/json" && !json.Valid(body) {
-		return input, ErrInvalidBody.WithMessage("некорректный JSON")
+		return input, httpkit.ErrInvalidBody.WithMessage("некорректный JSON")
 	}
 	node, err := referenceImportNode(body)
 	if err != nil {
@@ -119,17 +121,17 @@ func decodeReferenceImport(w http.ResponseWriter, r *http.Request) (reference.Im
 	if mediaType != "application/json" {
 		var value any
 		if err := node.Decode(&value); err != nil {
-			return input, ErrInvalidBody.Wrap(err)
+			return input, httpkit.ErrInvalidBody.Wrap(err)
 		}
 		body, err = json.Marshal(value)
 		if err != nil {
-			return input, ErrInvalidBody.Wrap(err)
+			return input, httpkit.ErrInvalidBody.Wrap(err)
 		}
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
-		return input, ErrInvalidBody.Wrap(err)
+		return input, httpkit.ErrInvalidBody.Wrap(err)
 	}
 	return input, nil
 }
@@ -138,14 +140,14 @@ func referenceImportNode(body []byte) (*yaml.Node, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(body))
 	var node yaml.Node
 	if err := decoder.Decode(&node); err != nil {
-		return nil, ErrInvalidBody.Wrap(err)
+		return nil, httpkit.ErrInvalidBody.Wrap(err)
 	}
 	if err := validateImportNode(&node, 0); err != nil {
 		return nil, err
 	}
 	var extra yaml.Node
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, ErrInvalidBody.WithMessage("нужен один документ без дополнительных данных")
+		return nil, httpkit.ErrInvalidBody.WithMessage("нужен один документ без дополнительных данных")
 	}
 	return &node, nil
 }
@@ -153,21 +155,21 @@ func referenceImportNode(body []byte) (*yaml.Node, error) {
 // validateImportNode запрещает неоднозначные ключи и раскрытие ссылок до разбора DTO.
 func validateImportNode(node *yaml.Node, depth int) error {
 	if depth > maxReferenceImportDepth || node.Anchor != "" || node.Kind == yaml.AliasNode {
-		return ErrInvalidBody.WithMessage("слишком глубокий YAML, якоря и ссылки запрещены")
+		return httpkit.ErrInvalidBody.WithMessage("слишком глубокий YAML, якоря и ссылки запрещены")
 	}
 	if node.Kind == yaml.MappingNode {
 		seen := map[string]bool{}
 		for i := 0; i < len(node.Content); i += 2 {
 			key := node.Content[i]
 			if key.Tag != "!!str" || seen[key.Value] {
-				return ErrInvalidBody.WithMessage("ключи — уникальные строки")
+				return httpkit.ErrInvalidBody.WithMessage("ключи — уникальные строки")
 			}
 			seen[key.Value] = true
 		}
 	}
 	if node.Kind == yaml.ScalarNode && node.Tag != "!!str" && node.Tag != "!!null" &&
 		node.Tag != "!!int" && node.Tag != "!!float" && node.Tag != "!!bool" {
-		return ErrInvalidBody.WithMessage("специальные теги YAML запрещены")
+		return httpkit.ErrInvalidBody.WithMessage("специальные теги YAML запрещены")
 	}
 	for _, child := range node.Content {
 		if err := validateImportNode(child, depth+1); err != nil {

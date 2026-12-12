@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
@@ -75,7 +77,7 @@ func (h *referenceHandlers) review(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("ETag", dictionaryRevisionETag(result.Revision))
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, referenceReviewResponse{
+	httpkit.WriteJSON(w, http.StatusOK, referenceReviewResponse{
 		SchemaVersion: appreference.SchemaVersion,
 		Dictionary:    result.Dictionary,
 		Revision:      result.Revision,
@@ -105,7 +107,7 @@ func dictionaryRevisionETag(revision int64) string {
 
 func decodeReferenceReview(w http.ResponseWriter, r *http.Request) (appreference.ReviewCommand, error) {
 	var raw json.RawMessage
-	if err := decodeLimited(w, r, &raw, maxReferenceReviewBody); err != nil {
+	if err := httpkit.DecodeLimited(w, r, &raw, maxReferenceReviewBody); err != nil {
 		return appreference.ReviewCommand{}, err
 	}
 	// Общий строгий разбор документа запрещает повторные ключи до декодирования DTO.
@@ -116,7 +118,7 @@ func decodeReferenceReview(w http.ResponseWriter, r *http.Request) (appreference
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil || request.Selection == nil {
-		return appreference.ReviewCommand{}, ErrInvalidBody.WithMessage("нужны status и selection известной формы")
+		return appreference.ReviewCommand{}, httpkit.ErrInvalidBody.WithMessage("нужны status и selection известной формы")
 	}
 	selection := reference.ReviewSelection{Mode: request.Selection.Mode}
 	target := &selection.IDs
@@ -131,13 +133,13 @@ func decodeReferenceReview(w http.ResponseWriter, r *http.Request) (appreference
 		return appreference.ReviewCommand{}, reference.ErrInvalid
 	}
 	if err := json.Unmarshal(source, target); err != nil || *target == nil {
-		return appreference.ReviewCommand{}, ErrInvalidBody.WithMessage("выбор требует массив идентификаторов")
+		return appreference.ReviewCommand{}, httpkit.ErrInvalidBody.WithMessage("выбор требует массив идентификаторов")
 	}
 	command := appreference.ReviewCommand{Status: request.Status, Selection: selection}
 	if request.Reason != nil {
 		if err := json.Unmarshal(request.Reason, &command.Meta.Reason); err != nil ||
 			bytes.Equal(bytes.TrimSpace(request.Reason), []byte("null")) {
-			return appreference.ReviewCommand{}, ErrInvalidBody.WithMessage("reason — строка")
+			return appreference.ReviewCommand{}, httpkit.ErrInvalidBody.WithMessage("reason — строка")
 		}
 	}
 	return command, nil

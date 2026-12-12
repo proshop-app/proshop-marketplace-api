@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
@@ -60,7 +62,7 @@ func TestPayableTotal(t *testing.T) {
 			}
 			for _, snapshot := range []checkout.State{state, order.Snapshot(state).State()} {
 				view, err := toCheckoutJSON(snapshot)
-				if err != nil || view.PayableTotal != rubles(tc.want) || view.Total != rubles(25090) {
+				if err != nil || view.PayableTotal != httpkit.Rubles(tc.want) || view.Total != httpkit.Rubles(25090) {
 					t.Fatal(view, err)
 				}
 				if tc.want > 0 {

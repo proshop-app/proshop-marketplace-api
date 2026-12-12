@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
@@ -59,11 +61,7 @@ type buyerJSON struct {
 }
 
 // BuyerID — покупатель сессии из контекста запроса.
-func BuyerID(ctx context.Context) ids.UUID {
-	id, _ := ctx.Value(keyBuyer).(ids.UUID)
-
-	return id
-}
+func BuyerID(ctx context.Context) ids.UUID { return httpkit.BuyerID(ctx) }
 
 func challengeOf(view appbuyer.ChallengeView) challengeJSON {
 	return challengeJSON{
@@ -81,20 +79,20 @@ func (h *authHandlers) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body startLoginJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 
 		return
 	}
 
-	view, err := h.auth.StartLogin(r.Context(), body.Phone, clientIP(r, h.trustedProxies))
+	view, err := h.auth.StartLogin(r.Context(), body.Phone, httpkit.ClientIP(r, h.trustedProxies))
 	if err != nil {
 		writeError(w, r, err)
 
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, challengeOf(view))
+	httpkit.WriteJSON(w, http.StatusCreated, challengeOf(view))
 }
 
 // check — состояние проверки; подтверждённый звонок выдаёт сессию в куке.
@@ -103,7 +101,7 @@ func (h *authHandlers) check(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body checkLoginJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 
 		return
@@ -135,7 +133,7 @@ func (h *authHandlers) check(w http.ResponseWriter, r *http.Request) {
 		out.SessionExpiresAt = &expires
 	}
 
-	writeJSON(w, http.StatusOK, out)
+	httpkit.WriteJSON(w, http.StatusOK, out)
 }
 
 // logout закрывает только refresh; JWT остаётся действителен до exp.
@@ -172,7 +170,7 @@ func (h *authHandlers) refresh(w http.ResponseWriter, r *http.Request) {
 	}
 
 	setBuyerCookies(w, session)
-	writeJSON(w, http.StatusOK, buyerOf(session))
+	httpkit.WriteJSON(w, http.StatusOK, buyerOf(session))
 }
 
 // me — единственная GET-ручка, допускающая silent refresh при загрузке.
@@ -196,16 +194,16 @@ func (h *authHandlers) me(w http.ResponseWriter, r *http.Request) {
 		setBuyerCookies(w, session)
 	}
 
-	writeJSON(w, http.StatusOK, buyerOf(session))
+	httpkit.WriteJSON(w, http.StatusOK, buyerOf(session))
 }
 
 // smsruWebhook — оповещение sms.ru: форма с записями data[N] вида
 // «callcheck_status\n<check_id>\n<код>\n<время>». Телу не верим: состояние
 // перечитывается у шлюза. Ответ «100» — иначе шлюз повторяет доставку.
 func (h *authHandlers) smsruWebhook(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, httpkit.MaxBodyBytes)
 	if err := r.ParseForm(); err != nil {
-		writeError(w, r, ErrInvalidBody.Wrap(err))
+		writeError(w, r, httpkit.ErrInvalidBody.Wrap(err))
 
 		return
 	}
@@ -223,7 +221,7 @@ func (h *authHandlers) smsruWebhook(w http.ResponseWriter, r *http.Request) {
 			}
 
 			if err := h.auth.RefreshByProvider(r.Context(), strings.TrimSpace(lines[1])); err != nil {
-				loggerFrom(r.Context()).Warn("sms.ru: оповещение не обработано", slog.Any("error", err))
+				httpkit.LoggerFrom(r.Context()).Warn("sms.ru: оповещение не обработано", slog.Any("error", err))
 			}
 		}
 	}
@@ -256,7 +254,7 @@ func buyerGuard(
 			writeError(w, r, err)
 			return
 		}
-		next(w, withBuyer(r, id))
+		next(w, httpkit.WithBuyer(r, id))
 	}
 }
 

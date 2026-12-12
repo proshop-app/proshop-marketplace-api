@@ -7,6 +7,8 @@ import (
 	"html/template"
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -46,7 +48,7 @@ func (h *checkoutHandlers) pay(w http.ResponseWriter, r *http.Request) {
 		h.respond(w, r, http.StatusOK, result, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"url": "/api/v1/payment-stub/" + string(id)})
+	httpkit.WriteJSON(w, http.StatusOK, map[string]string{"url": "/api/v1/payment-stub/" + string(id)})
 }
 
 func (h *checkoutHandlers) paymentStub(w http.ResponseWriter, r *http.Request) {

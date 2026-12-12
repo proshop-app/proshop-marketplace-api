@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 )
@@ -21,27 +23,27 @@ type cityHandlers struct {
 
 func (h *cityHandlers) detect(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	result, err := h.service.Detect(r.Context(), clientIP(r, h.trustedProxies))
+	result, err := h.service.Detect(r.Context(), httpkit.ClientIP(r, h.trustedProxies))
 	if err != nil {
 		writeCityError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	httpkit.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *cityHandlers) suggest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	values := r.URL.Query()
 	if len(values["value"]) != 1 {
-		writeError(w, r, ErrInvalidQuery)
+		writeError(w, r, httpkit.ErrInvalidQuery)
 		return
 	}
-	items, err := h.service.Suggest(r.Context(), clientIP(r, h.trustedProxies), values.Get("value"))
+	items, err := h.service.Suggest(r.Context(), httpkit.ClientIP(r, h.trustedProxies), values.Get("value"))
 	if err != nil {
 		writeCityError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, cityPageJSON{Items: items})
+	httpkit.WriteJSON(w, http.StatusOK, cityPageJSON{Items: items})
 }
 
 func writeCityError(w http.ResponseWriter, r *http.Request, err error) {

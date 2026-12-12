@@ -1,6 +1,10 @@
 package http
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+)
 
 const (
 	shopOfferPath      = "/api/v1/shops/{slug}/offers/{url}"
@@ -20,14 +24,14 @@ func catalogRoutes(deps Deps) []route {
 	}
 
 	return []route{
-		{readRequest, http.MethodGet, "/api/v1/recommendations", publicBuyer(deps.Auth, catalog.recommendations)},
-		{readRequest, http.MethodGet, "/api/v1/catalog/offers/{offerId}/reviews", catalog.reviews},
-		{readRequest, http.MethodGet, "/api/v1/catalog/items/{itemId}/sellers", catalog.itemSellers},
-		{readRequest, http.MethodGet, "/api/v1/catalog/offers", catalog.list},
-		{writeRequest, http.MethodPost, "/api/v1/search/feedback", search.record},
-		{readRequest, http.MethodGet, "/api/v1/catalog/offers/{offerId}", catalog.card},
-		{readRequest, http.MethodGet, shopOfferPath, catalog.cardByURL},
-		{readRequest, http.MethodGet, "/api/v1/catalog/variants/{tenantId}/{groupId}", catalog.variants},
+		{httpkit.ReadRequest, http.MethodGet, "/api/v1/recommendations", publicBuyer(deps.Auth, catalog.recommendations)},
+		{httpkit.ReadRequest, http.MethodGet, "/api/v1/catalog/offers/{offerId}/reviews", catalog.reviews},
+		{httpkit.ReadRequest, http.MethodGet, "/api/v1/catalog/items/{itemId}/sellers", catalog.itemSellers},
+		{httpkit.ReadRequest, http.MethodGet, "/api/v1/catalog/offers", catalog.list},
+		{httpkit.WriteRequest, http.MethodPost, "/api/v1/search/feedback", search.record},
+		{httpkit.ReadRequest, http.MethodGet, "/api/v1/catalog/offers/{offerId}", catalog.card},
+		{httpkit.ReadRequest, http.MethodGet, shopOfferPath, catalog.cardByURL},
+		{httpkit.ReadRequest, http.MethodGet, "/api/v1/catalog/variants/{tenantId}/{groupId}", catalog.variants},
 	}
 }
 
@@ -35,36 +39,36 @@ func taxonomyRoutes(deps Deps, operator routeGuard) []route {
 	taxonomy := &taxonomyHandlers{service: deps.Taxonomy, catalog: deps.Catalog}
 
 	return []route{
-		{readRequest, http.MethodGet, "/api/v1/taxonomy/dictionary-bindings", taxonomy.dictionaryBindings},
-		{readRequest, http.MethodGet, "/api/v1/taxonomy/dictionary-sources", taxonomy.dictionarySources},
+		{httpkit.ReadRequest, http.MethodGet, "/api/v1/taxonomy/dictionary-bindings", taxonomy.dictionaryBindings},
+		{httpkit.ReadRequest, http.MethodGet, "/api/v1/taxonomy/dictionary-sources", taxonomy.dictionarySources},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodPut,
 			"/api/v1/operator/taxonomy/dictionary-bindings/{attributeCode}",
 			operator(taxonomy.putDictionaryBinding),
 		},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodDelete,
 			"/api/v1/operator/taxonomy/dictionary-bindings/{attributeCode}",
 			operator(taxonomy.deleteDictionaryBinding),
 		},
-		{readRequest, http.MethodGet, "/api/v1/taxonomy/categories", taxonomy.categories},
-		{readRequest, http.MethodGet, "/api/v1/taxonomy/categories/{id}/schema", taxonomy.schema},
-		{readRequest, http.MethodGet, "/api/v1/taxonomy/version", taxonomy.version},
+		{httpkit.ReadRequest, http.MethodGet, "/api/v1/taxonomy/categories", taxonomy.categories},
+		{httpkit.ReadRequest, http.MethodGet, "/api/v1/taxonomy/categories/{id}/schema", taxonomy.schema},
+		{httpkit.ReadRequest, http.MethodGet, "/api/v1/taxonomy/version", taxonomy.version},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodGet,
 			"/api/v1/operator/taxonomy/revalidation-failures",
 			operator(taxonomy.revalidationFailures),
 		},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/taxonomy", operator(taxonomy.current)},
-		{backgroundRequest, http.MethodPut, "/api/v1/operator/taxonomy/{part}", operator(taxonomy.load)},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/taxonomy/{part}", operator(taxonomy.download)},
-		{readRequest, http.MethodGet, "/api/v1/taxonomy/attributes", taxonomy.attributes},
-		{readRequest, http.MethodGet, "/api/v1/taxonomy/schemas", taxonomy.schemas},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/taxonomy", operator(taxonomy.current)},
+		{httpkit.BackgroundRequest, http.MethodPut, "/api/v1/operator/taxonomy/{part}", operator(taxonomy.load)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/taxonomy/{part}", operator(taxonomy.download)},
+		{httpkit.ReadRequest, http.MethodGet, "/api/v1/taxonomy/attributes", taxonomy.attributes},
+		{httpkit.ReadRequest, http.MethodGet, "/api/v1/taxonomy/schemas", taxonomy.schemas},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodGet,
 			"/api/v1/operator/catalog/offers/{offerId}/publication",
 			operator(taxonomy.publication),

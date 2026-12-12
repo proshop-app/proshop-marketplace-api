@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
@@ -19,7 +21,7 @@ type participantDecisionJSON struct {
 func (h *participantHandlers) decision(w http.ResponseWriter, r *http.Request) {
 	var body participantDecisionJSON
 	if r.ContentLength != 0 || r.Method == http.MethodPut {
-		if err := readJSON(w, r, &body); err != nil {
+		if err := httpkit.ReadJSON(w, r, &body); err != nil {
 			writeError(w, r, err)
 			return
 		}
@@ -70,7 +72,7 @@ func (h *participantHandlers) decisions(w http.ResponseWriter, r *http.Request) 
 			"at":            d.At,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":  items,
 		"total":  page.Total,
 		"limit":  page.Limit,

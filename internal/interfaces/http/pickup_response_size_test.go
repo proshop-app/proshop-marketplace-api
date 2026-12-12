@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
@@ -125,7 +127,7 @@ func TestPickupResponsesRespectAreaAndPageLimits(t *testing.T) {
 		response := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodGet, query, nil)
 		request.SetPathValue("checkoutId", string(id))
-		request = request.WithContext(context.WithValue(request.Context(), keyBuyer, owner))
+		request = httpkit.WithBuyer(request, owner)
 		scoped.checkoutPickupPoints(response, request)
 		if response.Code == http.StatusOK {
 			var page struct {

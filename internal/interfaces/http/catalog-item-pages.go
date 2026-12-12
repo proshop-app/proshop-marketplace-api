@@ -11,6 +11,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/catalogitem"
@@ -110,7 +112,7 @@ func sendItemPage(w http.ResponseWriter, r *http.Request, rows []pageRow, limit 
 		items = append(items, raw)
 		size += len(raw) + 1
 	}
-	writeJSON(w, http.StatusOK, struct {
+	httpkit.WriteJSON(w, http.StatusOK, struct {
 		Items []json.RawMessage `json:"items"`
 		Next  *string           `json:"nextCursor"`
 	}{items, next})

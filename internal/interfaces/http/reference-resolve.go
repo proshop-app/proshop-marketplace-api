@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/prometheus/client_golang/prometheus"
 
 	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
@@ -67,7 +69,7 @@ func newReferenceHandlers(service *appreference.Service, registerer prometheus.R
 func (h *referenceHandlers) resolve(w http.ResponseWriter, r *http.Request) {
 	dictionary := r.PathValue("dict")
 	var request resolveRequest
-	err := decodeLimited(w, r, &request, maxResolveBody)
+	err := httpkit.DecodeLimited(w, r, &request, maxResolveBody)
 	if err == nil && request.TenantID != "" {
 		// частный слой магазина — этап частных записей; формат проверяется уже сейчас
 		_, err = ids.ParseTenantID(request.TenantID)
@@ -104,7 +106,7 @@ func (h *referenceHandlers) resolve(w http.ResponseWriter, r *http.Request) {
 		result = "candidates"
 	}
 	h.resolves.WithLabelValues(dictionary, result).Inc()
-	writeJSON(w, http.StatusOK, body)
+	httpkit.WriteJSON(w, http.StatusOK, body)
 }
 
 // countResolve — отказ resolve по классу ошибки. Метка словаря ставится,

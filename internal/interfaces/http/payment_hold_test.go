@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
@@ -66,7 +68,7 @@ func TestCheckoutHTTPReadsHeldGroupAndPaysAvailableRemainder(t *testing.T) {
 		t.Fatal(err)
 	}
 	if response.Code != 200 ||
-		state.PayableTotal != rubles(500) ||
+		state.PayableTotal != httpkit.Rubles(500) ||
 		state.Groups[0].PaymentHold != checkout.HoldModerationPending {
 		t.Fatal(response.Code, response.Body.String())
 	}
@@ -86,7 +88,7 @@ func TestCheckoutHTTPReadsHeldGroupAndPaysAvailableRemainder(t *testing.T) {
 	if response.Code != 200 ||
 		state.Status != "partially_paid" ||
 		state.PayableTotal != 0 ||
-		state.PaidTotal != rubles(500) {
+		state.PaidTotal != httpkit.Rubles(500) {
 		t.Fatal(response.Code, response.Body.String())
 	}
 	for _, endpoint := range []string{path + "/pay", "/api/v1/payment-stub/" + string(paymentTestID) + "/confirm"} {
@@ -98,7 +100,7 @@ func TestCheckoutHTTPReadsHeldGroupAndPaysAvailableRemainder(t *testing.T) {
 		if refused.Code != 409 ||
 			body.Checkout == nil ||
 			body.Checkout.Groups[0].PaymentHold == "" ||
-			body.Checkout.PaidTotal != rubles(500) {
+			body.Checkout.PaidTotal != httpkit.Rubles(500) {
 			t.Fatal(refused.Code, refused.Body.String())
 		}
 	}

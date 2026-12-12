@@ -3,6 +3,8 @@ package http
 import (
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -39,7 +41,7 @@ func (h *promotionHandlers) list(w http.ResponseWriter, r *http.Request) {
 		body := campaignMoneyResponse(r, state)
 		items = append(items, body)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":  items,
 		"total":  total,
 		"limit":  page.Limit,
@@ -59,7 +61,7 @@ func (h *promotionHandlers) decisions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	httpkit.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *promotionHandlers) stats(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +76,7 @@ func (h *promotionHandlers) stats(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	httpkit.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *promotionHandlers) overview(w http.ResponseWriter, r *http.Request) {
@@ -84,5 +86,5 @@ func (h *promotionHandlers) overview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, overviewMoneyResponse(result))
+	httpkit.WriteJSON(w, http.StatusOK, overviewMoneyResponse(result))
 }

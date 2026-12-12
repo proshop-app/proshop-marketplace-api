@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/application/searchfeedback"
@@ -56,16 +58,16 @@ func (h *searchHandlers) record(w http.ResponseWriter, r *http.Request) {
 	}
 	var accepted bool
 	if h.feedback != nil {
-		accepted = h.feedback.Submit(r.Context(), clientIP(r, h.trustedProxies), event, func() string {
+		accepted = h.feedback.Submit(r.Context(), httpkit.ClientIP(r, h.trustedProxies), event, func() string {
 			return h.buyerKey(r)
 		})
 	}
-	writeJSON(w, http.StatusOK, searchFeedbackResponse{Data: accepted})
+	httpkit.WriteJSON(w, http.StatusOK, searchFeedbackResponse{Data: accepted})
 }
 
 func readSearchFeedback(w http.ResponseWriter, r *http.Request) (ports.SearchFeedback, error) {
 	var body searchFeedbackInput
-	if err := decodeLimited(w, r, &body, searchfeedback.MaxBodyBytes); err != nil {
+	if err := httpkit.DecodeLimited(w, r, &body, searchfeedback.MaxBodyBytes); err != nil {
 		return ports.SearchFeedback{}, err
 	}
 	if !searchfeedback.ValidReceipt(body.Receipt) {

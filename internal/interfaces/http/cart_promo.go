@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -20,7 +22,7 @@ func (h *cartHandlers) promo(w http.ResponseWriter, r *http.Request) {
 	}
 	var body promoCodeJSON
 	if r.Method == http.MethodPut {
-		if err := readJSON(w, r, &body); err != nil {
+		if err := httpkit.ReadJSON(w, r, &body); err != nil {
 			writeError(w, r, err)
 			return
 		}

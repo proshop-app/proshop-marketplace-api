@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
 )
 
@@ -39,7 +41,7 @@ type batchSnapshotWriter struct {
 
 func (h *referenceHandlers) batchSnapshot(w http.ResponseWriter, r *http.Request) {
 	var request appreference.BatchSnapshotRequest
-	if err := decodeLimited(w, r, &request, maxBatchSnapshotBody); err != nil {
+	if err := httpkit.DecodeLimited(w, r, &request, maxBatchSnapshotBody); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -60,7 +62,7 @@ func (h *referenceHandlers) batchSnapshot(w http.ResponseWriter, r *http.Request
 		return
 	}
 	// После начала передачи оставляем JSON незавершённым: клиент не применит страницу.
-	loggerFrom(r.Context()).WarnContext(r.Context(), "оборвалась передача снимков справочников", slog.Any("error", err))
+	httpkit.LoggerFrom(r.Context()).WarnContext(r.Context(), "оборвалась передача снимков справочников", slog.Any("error", err))
 }
 
 func (s *batchSnapshotWriter) Write(p []byte) (int, error) {

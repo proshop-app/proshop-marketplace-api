@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
@@ -279,7 +281,7 @@ func TestPlatformDependencyReadRoutes(t *testing.T) {
 					request := httptest.NewRequest(http.MethodGet, route.path, nil)
 					request.SetPathValue("offerId", "t1~p1")
 					request.SetPathValue("slug", "shop")
-					request = request.WithContext(context.WithValue(request.Context(), keyBuyer, ids.UUID("b1")))
+					request = httpkit.WithBuyer(request, ids.UUID("b1"))
 					response := httptest.NewRecorder()
 					route.handler(f)(response, request)
 					if response.Code != http.StatusOK {
@@ -331,7 +333,7 @@ func TestPlatformDependencyCartVerifyStaysStrict(t *testing.T) {
 		return ctx.Err()
 	}
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/cart/verify", nil)
-	request = request.WithContext(context.WithValue(request.Context(), keyBuyer, ids.UUID("b1")))
+	request = httpkit.WithBuyer(request, ids.UUID("b1"))
 	response := httptest.NewRecorder()
 	f.cart.verify(response, request)
 	var body errorBody
@@ -348,7 +350,7 @@ func TestPublicPriceMatchesAuthenticatedResponse(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/catalog/offers", nil)
 	before := httptest.NewRecorder()
 	f.catalog.list(before, request)
-	request = request.WithContext(context.WithValue(request.Context(), keyBuyer, ids.UUID("b1")))
+	request = httpkit.WithBuyer(request, ids.UUID("b1"))
 	after := httptest.NewRecorder()
 	f.catalog.list(after, request)
 	if before.Code != http.StatusOK || before.Body.String() != after.Body.String() {

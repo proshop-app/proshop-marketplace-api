@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -166,9 +168,9 @@ func TestCatalogFacetSelectionHTTP(t *testing.T) {
 		t.Run(tc.query, func(t *testing.T) {
 			var logs bytes.Buffer
 			registry := prometheus.NewRegistry()
-			handler := observe(
+			handler := httpkit.Observe(
 				slog.New(slog.NewJSONHandler(&logs, nil)),
-				newHTTPMetrics(registry),
+				httpkit.NewMetrics(registry),
 				http.HandlerFunc(h.list),
 			)
 			response := httptest.NewRecorder()
@@ -235,9 +237,9 @@ func TestCatalogFacetSelectionHTTP(t *testing.T) {
 		response := httptest.NewRecorder()
 		var logs bytes.Buffer
 		registry := prometheus.NewRegistry()
-		handler := observe(
+		handler := httpkit.Observe(
 			slog.New(slog.NewJSONHandler(&logs, nil)),
-			newHTTPMetrics(registry),
+			httpkit.NewMetrics(registry),
 			http.HandlerFunc(h.list),
 		)
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/offers"+query, nil))

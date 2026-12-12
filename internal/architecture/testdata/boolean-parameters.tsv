@@ -73,11 +73,11 @@ bool internal/interfaces/http/buyerFeatureHandlers.subscription/state	1
 bool internal/interfaces/http/checkoutHandlers.finishPayment/confirm	1
 bool internal/interfaces/http/decodePromotion/tenant	1
 bool internal/interfaces/http/health/readiness	1
+bool internal/interfaces/http/httpkit/ParsePage/nonnegative	1
+bool internal/interfaces/http/httpkit/pageNumber/nonnegative	1
 bool internal/interfaces/http/moderationFilter/verdict	1
 bool internal/interfaces/http/operatorHandlers.decide/retry	1
 bool internal/interfaces/http/operatorOrderCursor/stuck	1
-bool internal/interfaces/http/pageNumber/nonnegative	1
-bool internal/interfaces/http/parsePage/nonnegative	1
 bool internal/interfaces/http/recordCheck/readiness	1
 bool internal/interfaces/http/taxonomyHandlers.readPart/asYAML	1
 bool internal/interfaces/jobs/CheckoutMetrics.RecordCheckoutReadFailure/log	1

@@ -3,6 +3,8 @@ package http
 import (
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -17,7 +19,7 @@ type itemSellerJSON struct {
 	TenantID string             `json:"tenantId"`
 	OfferID  string             `json:"offerId"`
 	Seller   itemSellerNameJSON `json:"seller"`
-	MinPrice rubles             `json:"minPrice"`
+	MinPrice httpkit.Rubles     `json:"minPrice"`
 	InStock  bool               `json:"inStock"`
 }
 
@@ -49,12 +51,12 @@ func (h *catalogHandlers) itemSellers(w http.ResponseWriter, r *http.Request) {
 				Slug: shop.SellerSlug,
 				Name: shop.SellerName,
 			},
-			MinPrice: rubles(shop.MinPrice.Kopecks()),
+			MinPrice: httpkit.Rubles(shop.MinPrice.Kopecks()),
 			InStock:  shop.InStock,
 		})
 	}
-	w.Header().Set("Cache-Control", publicCatalogCacheControl)
-	writeJSON(w, http.StatusOK, body)
+	w.Header().Set("Cache-Control", httpkit.PublicCatalogCacheControl)
+	httpkit.WriteJSON(w, http.StatusOK, body)
 }
 
 func parseItemSellersQuery(r *http.Request) (ports.ItemSellersQuery, error) {

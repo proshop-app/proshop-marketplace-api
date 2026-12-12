@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appdelivery "github.com/proshop-app/proshop-marketplace/internal/application/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
@@ -45,7 +47,7 @@ func (h *deliveryHandlers) carriers(w http.ResponseWriter, _ *http.Request) {
 		body = append(body, carrierJSON{Code: string(carrier.Code), Name: carrier.Name})
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"items": body})
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"items": body})
 }
 
 // pickupPoints — пункты перевозчика: ?carrier=&city=
@@ -105,7 +107,7 @@ func (h *deliveryHandlers) checkoutPickupPoints(w http.ResponseWriter, r *http.R
 func pickupQuery(r *http.Request) (appdelivery.PickupQuery, error) {
 	values := r.URL.Query()
 	if values.Has("tenantId") || values.Has("tenantIds") {
-		return appdelivery.PickupQuery{}, ErrInvalidQuery
+		return appdelivery.PickupQuery{}, httpkit.ErrInvalidQuery
 	}
 	if len(values["carrier"]) != 1 {
 		return appdelivery.PickupQuery{}, delivery.ErrInvalidCarrier
@@ -118,13 +120,13 @@ func pickupQuery(r *http.Request) (appdelivery.PickupQuery, error) {
 	if values.Has("offset") {
 		query.Offset, err = strconv.Atoi(values.Get("offset"))
 		if err != nil || query.Offset < 0 {
-			return query, ErrInvalidQuery
+			return query, httpkit.ErrInvalidQuery
 		}
 	}
 	if values.Has("limit") {
 		query.Limit, err = strconv.Atoi(values.Get("limit"))
 		if err != nil || query.Limit < 1 || query.Limit > 200 {
-			return query, ErrInvalidQuery
+			return query, httpkit.ErrInvalidQuery
 		}
 	}
 	if values.Has("bbox") {
@@ -149,7 +151,7 @@ func writePickupArea(
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(
+	httpkit.WriteJSON(
 		w,
 		http.StatusOK,
 		map[string]any{
@@ -167,17 +169,17 @@ func parsePickupBounds(raw string) (delivery.Bounds, error) {
 	var bounds delivery.Bounds
 	parts := strings.Split(raw, ",")
 	if len(parts) != len(bounds) {
-		return bounds, ErrInvalidQuery
+		return bounds, httpkit.ErrInvalidQuery
 	}
 	for index, value := range parts {
 		parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
 		if err != nil {
-			return bounds, ErrInvalidQuery
+			return bounds, httpkit.ErrInvalidQuery
 		}
 		bounds[index] = parsed
 	}
 	if !bounds.Valid() {
-		return bounds, ErrInvalidQuery
+		return bounds, httpkit.ErrInvalidQuery
 	}
 	return bounds, nil
 }

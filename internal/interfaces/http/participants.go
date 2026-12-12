@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
@@ -113,13 +115,13 @@ func (h *participantHandlers) list(w http.ResponseWriter, r *http.Request) {
 	if raw := r.URL.Query().Get("queue"); raw != "" {
 		value, err := strconv.ParseBool(raw)
 		if err != nil {
-			writeError(w, r, ErrInvalidQuery)
+			writeError(w, r, httpkit.ErrInvalidQuery)
 			return
 		}
 		page.Queue = value
 	}
 
-	limit, offset, err := parsePage(r.URL.Query(), page.Limit, false)
+	limit, offset, err := httpkit.ParsePage(r.URL.Query(), page.Limit, false)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -147,12 +149,12 @@ func (h *participantHandlers) list(w http.ResponseWriter, r *http.Request) {
 		body.Items = append(body.Items, toParticipantJSON(view))
 	}
 
-	writeJSON(w, http.StatusOK, body)
+	httpkit.WriteJSON(w, http.StatusOK, body)
 }
 
 func (h *participantHandlers) create(w http.ResponseWriter, r *http.Request) {
 	var body createParticipantJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 
 		return
@@ -202,12 +204,12 @@ func respond(w http.ResponseWriter, r *http.Request, status int, view apppartici
 		return
 	}
 
-	writeJSON(w, status, toParticipantJSON(view))
+	httpkit.WriteJSON(w, status, toParticipantJSON(view))
 }
 
 func (h *participantHandlers) delivery(w http.ResponseWriter, r *http.Request) {
 	var body participantDeliveryJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}

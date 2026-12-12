@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	app "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
@@ -170,7 +172,7 @@ func TestPromotionM12SessionEventsAndSponsored(t *testing.T) {
 		raw := `{"events":[` + beacon + `]}`
 		req := httptest.NewRequest("POST", "/", strings.NewReader(raw))
 		if i != 0 {
-			req = req.WithContext(context.WithValue(req.Context(), keyBuyer, ids.UUID("buyer")))
+			req = httpkit.WithBuyer(req, ids.UUID("buyer"))
 		}
 		result := httptest.NewRecorder()
 		h.events(result, req)

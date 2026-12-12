@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -19,15 +21,15 @@ type moderationCaseJSON struct {
 }
 
 type moderationOfferSummary struct {
-	Name  string `json:"name"`
-	Image string `json:"image"`
-	Price rubles `json:"price"`
+	Name  string         `json:"name"`
+	Image string         `json:"image"`
+	Price httpkit.Rubles `json:"price"`
 }
 
 type moderationOfferJSON struct {
 	moderation.ReviewCard
-	Price     rubles `json:"price"`
-	BasePrice rubles `json:"basePrice"`
+	Price     httpkit.Rubles `json:"price"`
+	BasePrice httpkit.Rubles `json:"basePrice"`
 }
 
 type moderationRequest struct {
@@ -51,7 +53,7 @@ func caseJSON(c moderation.CaseState) moderationCaseJSON {
 		OfferID:   ids.OfferID{Tenant: c.TenantID, Product: c.ProductID}.String(),
 	}
 	if card != nil {
-		result.Offer = moderationOfferSummary{Name: card.Name, Image: card.Image, Price: rubles(card.Price)}
+		result.Offer = moderationOfferSummary{Name: card.Name, Image: card.Image, Price: httpkit.Rubles(card.Price)}
 		result.Seller = card.Seller
 	}
 	return result
@@ -68,7 +70,7 @@ func verdictJSON(v *moderation.VerdictState) any {
 	var offer moderationOfferSummary
 	var seller moderation.ReviewSeller
 	if v.Card != nil {
-		offer = moderationOfferSummary{Name: v.Card.Name, Image: v.Card.Image, Price: rubles(v.Card.Price)}
+		offer = moderationOfferSummary{Name: v.Card.Name, Image: v.Card.Image, Price: httpkit.Rubles(v.Card.Price)}
 		seller = v.Card.Seller
 	}
 	return map[string]any{
@@ -104,7 +106,7 @@ func (h *moderationHandlers) cases(w http.ResponseWriter, r *http.Request) {
 	for _, c := range page.Items {
 		items = append(items, caseJSON(c))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":  items,
 		"total":  page.Total,
 		"limit":  page.Limit,
@@ -127,7 +129,7 @@ func (h *moderationHandlers) verdicts(w http.ResponseWriter, r *http.Request) {
 	for _, v := range page.Items {
 		items = append(items, verdictJSON(&v))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":  items,
 		"total":  page.Total,
 		"limit":  page.Limit,
@@ -194,7 +196,7 @@ func (h *moderationHandlers) getCase(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
 		"case":     caseJSON(view.Case),
 		"offer":    moderationOfferResponse(view.Offer),
 		"decision": decisionJSON(view.Decision),
@@ -204,7 +206,7 @@ func (h *moderationHandlers) getCase(w http.ResponseWriter, r *http.Request) {
 
 func (h *moderationHandlers) open(w http.ResponseWriter, r *http.Request) {
 	var body moderationRequest
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -220,12 +222,12 @@ func (h *moderationHandlers) open(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, caseJSON(c))
+	httpkit.WriteJSON(w, http.StatusCreated, caseJSON(c))
 }
 
 func (h *moderationHandlers) decide(w http.ResponseWriter, r *http.Request) {
 	var body moderationRequest
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -256,7 +258,7 @@ func (h *moderationHandlers) decide(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, caseJSON(c))
+	httpkit.WriteJSON(w, http.StatusOK, caseJSON(c))
 }
 
 func (h *moderationHandlers) offer(w http.ResponseWriter, r *http.Request) {
@@ -275,7 +277,7 @@ func (h *moderationHandlers) offer(w http.ResponseWriter, r *http.Request) {
 		value := caseJSON(*view.Case)
 		c = &value
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
 		"offer":       moderationOfferResponse(view.Offer),
 		"participant": view.Participant,
 		"verdicts":    verdictHistory(view.Verdicts),
@@ -294,12 +296,12 @@ func (h *moderationHandlers) phrases(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []moderation.StopPhrase{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *moderationHandlers) addPhrase(w http.ResponseWriter, r *http.Request) {
 	var body moderationRequest
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -310,7 +312,7 @@ func (h *moderationHandlers) addPhrase(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, phrase)
+	httpkit.WriteJSON(w, http.StatusCreated, phrase)
 }
 
 func (h *moderationHandlers) removePhrase(w http.ResponseWriter, r *http.Request) {
@@ -330,12 +332,12 @@ func (h *moderationHandlers) reasons(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []moderation.ReasonCode{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *moderationHandlers) putReason(w http.ResponseWriter, r *http.Request) {
 	var body moderationRequest
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -344,12 +346,12 @@ func (h *moderationHandlers) putReason(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, reason)
+	httpkit.WriteJSON(w, http.StatusOK, reason)
 }
 
 func (h *moderationHandlers) addReason(w http.ResponseWriter, r *http.Request) {
 	var body moderationRequest
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -358,7 +360,7 @@ func (h *moderationHandlers) addReason(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, reason)
+	httpkit.WriteJSON(w, http.StatusCreated, reason)
 }
 
 func decisionHistory(history []moderation.Decision) []any {
@@ -391,7 +393,7 @@ func (h *moderationHandlers) rules(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, view)
+	httpkit.WriteJSON(w, http.StatusOK, view)
 }
 
 func verdictHistory(history []moderation.VerdictState) []any {
@@ -414,7 +416,7 @@ func verdictHistory(history []moderation.VerdictState) []any {
 func moderationOfferResponse(card moderation.ReviewCard) moderationOfferJSON {
 	return moderationOfferJSON{
 		ReviewCard: card,
-		Price:      rubles(card.Price),
-		BasePrice:  rubles(card.BasePrice),
+		Price:      httpkit.Rubles(card.Price),
+		BasePrice:  httpkit.Rubles(card.BasePrice),
 	}
 }

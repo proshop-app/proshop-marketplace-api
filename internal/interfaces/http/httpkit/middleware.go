@@ -1,4 +1,4 @@
-package http
+package httpkit
 
 import (
 	"context"
@@ -22,32 +22,32 @@ import (
 
 const (
 	headerRequestID = "X-Request-Id"
-	maxBodyBytes    = 64 << 10
+	MaxBodyBytes    = 64 << 10
 )
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
-type contextKey int
+type ContextKey int
 
 const (
-	keyLogger contextKey = iota
+	keyLogger ContextKey = iota
 	keyBuyer
 	keyFacts
 )
 
-// requestFacts — что обработчики узнали о запросе; observe дописывает это
+// requestFacts — что обработчики узнали о запросе; Observe дописывает это
 // в строку журнала запроса.
 type requestFacts struct {
 	tenantID      ids.TenantID
 	buyerID       ids.UUID
-	catalogFacets *catalogFacetFacts
+	catalogFacets *CatalogFacetFacts
 }
 
-type catalogFacetFacts struct {
-	selector   string
-	class      string
-	total      int
-	attributes int
+type CatalogFacetFacts struct {
+	Selector   string
+	Class      string
+	Total      int
+	Attributes int
 }
 
 type statusRecorder struct {
@@ -56,14 +56,14 @@ type statusRecorder struct {
 	written bool
 }
 
-type httpMetrics struct {
+type Metrics struct {
 	catalogOffers *prometheus.CounterVec
 	requests      *prometheus.CounterVec
 	duration      *prometheus.HistogramVec
 	panics        *prometheus.CounterVec
 }
 
-func loggerFrom(ctx context.Context) *slog.Logger {
+func LoggerFrom(ctx context.Context) *slog.Logger {
 	if logger, ok := ctx.Value(keyLogger).(*slog.Logger); ok {
 		return logger
 	}
@@ -87,8 +87,8 @@ func (s *statusRecorder) Unwrap() http.ResponseWriter {
 	return s.ResponseWriter
 }
 
-func newHTTPMetrics(registerer prometheus.Registerer) *httpMetrics {
-	m := &httpMetrics{
+func NewMetrics(registerer prometheus.Registerer) *Metrics {
+	m := &Metrics{
 		catalogOffers: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
 				Name: "marketplace_catalog_offers_total",
@@ -127,8 +127,8 @@ func newHTTPMetrics(registerer prometheus.Registerer) *httpMetrics {
 	return m
 }
 
-// observe — идентификатор запроса, журнал, метрики и перехват паники.
-func observe(logger *slog.Logger, metrics *httpMetrics, next http.Handler) http.Handler {
+// Observe — идентификатор запроса, журнал, метрики и перехват паники.
+func Observe(logger *slog.Logger, metrics *Metrics, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 
@@ -170,7 +170,7 @@ func recoverHandler(
 	recorder *statusRecorder,
 	r *http.Request,
 	logger *slog.Logger,
-	metrics *httpMetrics,
+	metrics *Metrics,
 ) bool {
 	if recovered == nil {
 		return false
@@ -183,10 +183,10 @@ func recoverHandler(
 	if recorder.written {
 		return true
 	}
-	writeJSON(
+	WriteJSON(
 		recorder,
 		http.StatusInternalServerError,
-		errorBody{Error: errorDetail{Code: "internal", Message: "внутренняя ошибка"}},
+		ErrorBody{Error: ErrorDetail{Code: "internal", Message: "внутренняя ошибка"}},
 	)
 	return false
 }
@@ -205,7 +205,7 @@ func logRequest(
 	facts *requestFacts,
 	elapsed time.Duration,
 	logger *slog.Logger,
-	metrics *httpMetrics,
+	metrics *Metrics,
 ) {
 	route := routeOf(r)
 	metrics.requests.WithLabelValues(route, strconv.Itoa(recorder.status)).Inc()
@@ -224,13 +224,13 @@ func logRequest(
 	}
 	if facts.catalogFacets != nil {
 		if recorder.status == http.StatusOK {
-			metrics.catalogOffers.WithLabelValues(facts.catalogFacets.class).Inc()
+			metrics.catalogOffers.WithLabelValues(facts.catalogFacets.Class).Inc()
 		}
 		attrs = append(
 			attrs,
-			slog.String("catalogFacetSelector", facts.catalogFacets.selector),
-			slog.Int("catalogFacetCount", facts.catalogFacets.total),
-			slog.Int("catalogAttributeFacetCount", facts.catalogFacets.attributes),
+			slog.String("catalogFacetSelector", facts.catalogFacets.Selector),
+			slog.Int("catalogFacetCount", facts.catalogFacets.Total),
+			slog.Int("catalogAttributeFacetCount", facts.catalogFacets.Attributes),
 		)
 	}
 
@@ -246,25 +246,25 @@ func newRequestID() string {
 	return hex.EncodeToString(buf)
 }
 
-func writeJSON(w http.ResponseWriter, status int, body any) {
+func WriteJSON(w http.ResponseWriter, status int, body any) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		// Ошибка транспорта не должна отдавать 200 или частичный денежный ответ.
 		status = http.StatusInternalServerError
 		raw = []byte(`{"error":{"code":"internal","message":"внутренняя ошибка"}}`)
 	}
-	writeJSONBytes(w, status, raw)
+	WriteJSONBytes(w, status, raw)
 }
 
-func writeJSONBytes(w http.ResponseWriter, status int, raw []byte) {
+func WriteJSONBytes(w http.ResponseWriter, status int, raw []byte) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_, _ = w.Write(append(raw, '\n'))
 }
 
-// readJSON разбирает тело строго: неизвестные поля и мусор после объекта — ошибка.
-func readJSON(w http.ResponseWriter, r *http.Request, out any) error {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+// ReadJSON разбирает тело строго: неизвестные поля и мусор после объекта — ошибка.
+func ReadJSON(w http.ResponseWriter, r *http.Request, out any) error {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxBodyBytes))
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(out); err != nil {
@@ -284,9 +284,34 @@ func rememberBuyer(ctx context.Context, buyerID ids.UUID) {
 	}
 }
 
-// rememberTenant отмечает магазин для строки журнала запроса.
-func rememberTenant(ctx context.Context, tenantID ids.TenantID) {
+// RememberTenant отмечает магазин для строки журнала запроса.
+func RememberTenant(ctx context.Context, tenantID ids.TenantID) {
 	if facts, ok := ctx.Value(keyFacts).(*requestFacts); ok {
 		facts.tenantID = tenantID
+	}
+}
+
+// WithBuyer добавляет личность покупателя в запрос и его журнал.
+func WithBuyer(r *http.Request, id ids.UUID) *http.Request {
+	rememberBuyer(r.Context(), id)
+	logger := LoggerFrom(r.Context()).With(slog.String("buyerId", string(id)))
+	ctx := context.WithValue(r.Context(), keyBuyer, id)
+	ctx = context.WithValue(ctx, keyLogger, logger)
+	return r.WithContext(ctx)
+}
+
+func BuyerID(ctx context.Context) ids.UUID {
+	id, _ := ctx.Value(keyBuyer).(ids.UUID)
+	return id
+}
+
+func HasRequestFacts(ctx context.Context) bool {
+	facts, _ := ctx.Value(keyFacts).(*requestFacts)
+	return facts != nil
+}
+
+func RememberCatalogFacets(ctx context.Context, counts CatalogFacetFacts) {
+	if facts, ok := ctx.Value(keyFacts).(*requestFacts); ok {
+		facts.catalogFacets = &counts
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	appdelivery "github.com/proshop-app/proshop-marketplace/internal/application/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
@@ -24,7 +26,7 @@ type checkoutReadResponse struct {
 	Items  []json.RawMessage       `json:"items"`
 	Issues []appcheckout.ReadIssue `json:"issues"`
 	Next   string                  `json:"next"`
-	Error  errorDetail             `json:"error"`
+	Error  httpkit.ErrorDetail     `json:"error"`
 }
 
 func TestUnreadableCheckoutListHTTP(t *testing.T) {
@@ -70,7 +72,7 @@ func TestUnreadableCheckoutListHTTP(t *testing.T) {
 		t.Fatalf("курсор повторил уже прочитанную покупку: %d %+v", code, next)
 	}
 	code, old := callCheckoutRead(t, handlers.operatorList, "?stuck=true&after="+string(id), "", id)
-	if code != http.StatusBadRequest || old.Error.Code != ErrInvalidQuery.Key() {
+	if code != http.StatusBadRequest || old.Error.Code != httpkit.ErrInvalidQuery.Key() {
 		t.Fatalf("курсор зависших из одного ID: %d %+v", code, old)
 	}
 	code, cabinet := callCheckoutRead(t, handlers.orders, "", owner, id)
@@ -109,7 +111,7 @@ func callCheckoutRead(
 	t.Helper()
 	request := httptest.NewRequest(http.MethodGet, "/"+query, nil)
 	request.SetPathValue("checkoutId", string(id))
-	request = request.WithContext(context.WithValue(request.Context(), keyBuyer, buyer))
+	request = httpkit.WithBuyer(request, buyer)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	var body checkoutReadResponse
@@ -205,7 +207,7 @@ func TestCheckoutGetClassifiesInvalidSnapshotHTTP(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			req.SetPathValue("checkoutId", string(id))
 			record := httptest.NewRecorder()
-			handlers.get(record, withBuyer(req, owner))
+			handlers.get(record, httpkit.WithBuyer(req, owner))
 			var body checkoutReadResponse
 			if err := json.Unmarshal(record.Body.Bytes(), &body); err != nil ||
 				record.Code != http.StatusInternalServerError || body.Error.Code != checkout.ErrUnreadable.Key() {

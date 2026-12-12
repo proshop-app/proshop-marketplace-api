@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -31,17 +33,17 @@ func returnRoutes(deps Deps, operator routeGuard) []route {
 	}
 	h := returnHandlers{service: deps.Returns}
 	return []route{
-		{writeRequest, http.MethodPost, buyerReturnsPath, signedIn(h.submit)},
-		{readRequest, http.MethodGet, buyerReturnsPath, privateBuyer(signedIn(h.list))},
-		{readRequest, http.MethodGet, buyerReturnPath, privateBuyer(signedIn(h.get))},
-		{readRequest, http.MethodGet, returnPickupPath, admitted(h.pickupPoints)},
-		{readRequest, http.MethodGet, returnCarriersPath, admitted(h.carriers)},
-		{readRequest, http.MethodGet, buyerPhotoPath, signedIn(h.buyerPhotos)},
-		{writeRequest, http.MethodPost, buyerUploadPath, signedIn(h.upload)},
-		{readRequest, http.MethodGet, returnDisputesPath, operator(h.disputes)},
-		{readRequest, http.MethodGet, returnDisputePath, operator(h.dispute)},
-		{readRequest, http.MethodGet, returnDisputePath + "/photos", operator(h.photos)},
-		{writeRequest, http.MethodPost, returnDisputePath + "/resolve", operator(h.resolve)},
+		{httpkit.WriteRequest, http.MethodPost, buyerReturnsPath, signedIn(h.submit)},
+		{httpkit.ReadRequest, http.MethodGet, buyerReturnsPath, privateBuyer(signedIn(h.list))},
+		{httpkit.ReadRequest, http.MethodGet, buyerReturnPath, privateBuyer(signedIn(h.get))},
+		{httpkit.ReadRequest, http.MethodGet, returnPickupPath, admitted(h.pickupPoints)},
+		{httpkit.ReadRequest, http.MethodGet, returnCarriersPath, admitted(h.carriers)},
+		{httpkit.ReadRequest, http.MethodGet, buyerPhotoPath, signedIn(h.buyerPhotos)},
+		{httpkit.WriteRequest, http.MethodPost, buyerUploadPath, signedIn(h.upload)},
+		{httpkit.ReadRequest, http.MethodGet, returnDisputesPath, operator(h.disputes)},
+		{httpkit.ReadRequest, http.MethodGet, returnDisputePath, operator(h.dispute)},
+		{httpkit.ReadRequest, http.MethodGet, returnDisputePath + "/photos", operator(h.photos)},
+		{httpkit.WriteRequest, http.MethodPost, returnDisputePath + "/resolve", operator(h.resolve)},
 	}
 }
 

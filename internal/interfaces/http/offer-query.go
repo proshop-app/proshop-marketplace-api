@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
@@ -124,7 +126,7 @@ func rublesParam(raw string) (*int64, error) {
 		return nil, nil
 	}
 
-	amount, err := parseRubles(raw)
+	amount, err := httpkit.ParseRubles(raw)
 	if err != nil {
 		return nil, err
 	}

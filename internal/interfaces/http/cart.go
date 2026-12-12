@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcart "github.com/proshop-app/proshop-marketplace/internal/application/cart"
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -49,7 +51,7 @@ func (h *cartHandlers) respond(w http.ResponseWriter, r *http.Request, view appc
 	}
 
 	logSellerReadFailures(r.Context(), view.SellerFailures, &appcheckout.ReadDiagnostics{})
-	writeJSON(w, http.StatusOK, cartResponse(view))
+	httpkit.WriteJSON(w, http.StatusOK, cartResponse(view))
 }
 
 func (h *cartHandlers) get(w http.ResponseWriter, r *http.Request) {
@@ -59,12 +61,12 @@ func (h *cartHandlers) get(w http.ResponseWriter, r *http.Request) {
 
 func (h *cartHandlers) newAddKey(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, addKeyJSON{Key: h.carts.NewAddKey(BuyerID(r.Context()))})
+	httpkit.WriteJSON(w, http.StatusOK, addKeyJSON{Key: h.carts.NewAddKey(BuyerID(r.Context()))})
 }
 
 func (h *cartHandlers) add(w http.ResponseWriter, r *http.Request) {
 	var body addLineJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 
 		return
@@ -84,7 +86,7 @@ func (h *cartHandlers) add(w http.ResponseWriter, r *http.Request) {
 
 func (h *cartHandlers) setQuantity(w http.ResponseWriter, r *http.Request) {
 	var body quantityJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 
 		return

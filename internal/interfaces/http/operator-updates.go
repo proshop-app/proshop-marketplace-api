@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 )
 
@@ -18,7 +20,7 @@ func (h *operatorHandlers) snapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, snapshot)
+	httpkit.WriteJSON(w, http.StatusOK, snapshot)
 }
 
 func (h *operatorHandlers) arrivals(w http.ResponseWriter, r *http.Request) {
@@ -26,7 +28,7 @@ func (h *operatorHandlers) arrivals(w http.ResponseWriter, r *http.Request) {
 	after, afterErr := strconv.ParseInt(query.Get("after"), 10, 64)
 	through, throughErr := strconv.ParseInt(query.Get("through"), 10, 64)
 	if afterErr != nil || throughErr != nil {
-		writeError(w, r, ErrInvalidQuery)
+		writeError(w, r, httpkit.ErrInvalidQuery)
 		return
 	}
 
@@ -36,5 +38,5 @@ func (h *operatorHandlers) arrivals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, operatorArrivalsResponse{Added: count})
+	httpkit.WriteJSON(w, http.StatusOK, operatorArrivalsResponse{Added: count})
 }

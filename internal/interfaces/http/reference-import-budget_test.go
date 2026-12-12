@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -49,15 +51,15 @@ func TestReferenceImportBudgetExtendsOnlyItsConnectionDeadlines(t *testing.T) {
 			return
 		}
 		time.Sleep(delayed)
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		httpkit.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
-	mux.HandleFunc("POST /import", requestBudget(importRequest, deps, importHandler))
+	mux.HandleFunc("POST /import", httpkit.RequestBudget(httpkit.ImportRequest, requestTimeouts(deps), importHandler))
 	mux.HandleFunc("GET /regular", func(w http.ResponseWriter, _ *http.Request) {
 		time.Sleep(delayed)
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		httpkit.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	server := httptest.NewUnstartedServer(observe(logger, newHTTPMetrics(prometheus.NewRegistry()), mux))
+	server := httptest.NewUnstartedServer(httpkit.Observe(logger, httpkit.NewMetrics(prometheus.NewRegistry()), mux))
 	server.Config.ReadTimeout = ordinaryTimeout
 	server.Config.WriteTimeout = ordinaryTimeout
 	server.Start()
@@ -95,7 +97,7 @@ func TestReferenceImportBudgetRespectsEarlierContextAndReports503(t *testing.T) 
 		<-r.Context().Done()
 		writeReferenceImportError(w, r, r.Context().Err())
 	})
-	handler := requestBudget(importRequest, Deps{ReferenceImportTimeout: time.Second}, next)
+	handler := httpkit.RequestBudget(httpkit.ImportRequest, httpkit.Budget{ReferenceImportTimeout: time.Second}, next)
 	request := httptest.NewRequest(http.MethodPost, "/import", nil).WithContext(ctx)
 	recorder := httptest.NewRecorder()
 	handler(recorder, request)

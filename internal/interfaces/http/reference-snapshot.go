@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
@@ -58,7 +60,7 @@ func (h *referenceHandlers) snapshot(w http.ResponseWriter, r *http.Request) {
 	if raw := query.Get("since"); raw != "" {
 		value, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || value < 0 {
-			writeError(w, r, ErrInvalidQuery.WithMessage("since — неотрицательная ревизия"))
+			writeError(w, r, httpkit.ErrInvalidQuery.WithMessage("since — неотрицательная ревизия"))
 			return
 		}
 		since = &value
@@ -83,7 +85,7 @@ func (h *referenceHandlers) snapshot(w http.ResponseWriter, r *http.Request) {
 		body.Entries = append(body.Entries, snapshotEntry(r.Context(), entry))
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, body)
+	httpkit.WriteJSON(w, http.StatusOK, body)
 }
 
 func snapshotEntry(ctx context.Context, entry appreference.SnapshotEntryView) snapshotEntryJSON {
@@ -97,7 +99,7 @@ func snapshotEntry(ctx context.Context, entry appreference.SnapshotEntryView) sn
 	}
 	item.Directions, item.Order, item.Label, item.Meta = entry.Directions, entry.Order, entry.Label, entry.Meta
 	if entry.MetadataError != nil {
-		loggerFrom(ctx).WarnContext(
+		httpkit.LoggerFrom(ctx).WarnContext(
 			ctx,
 			"не удалось прочитать метаданные записи справочника",
 			slog.String("entryId", string(entry.ID)),

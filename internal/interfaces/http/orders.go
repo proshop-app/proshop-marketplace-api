@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -28,7 +30,7 @@ func (h *checkoutHandlers) createOrders(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var body createOrdersJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -47,7 +49,7 @@ func (h *checkoutHandlers) paymentReturn(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{
+	httpkit.WriteJSON(w, http.StatusOK, map[string]string{
 		"status":     "checking_payment",
 		"message":    "Проверяем оплату",
 		"checkoutId": string(id),
@@ -75,13 +77,13 @@ func (h *checkoutHandlers) pickupHistory(w http.ResponseWriter, r *http.Request)
 	for _, point := range points {
 		items = append(items, toSelectionJSON(point))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *checkoutHandlers) operatorList(w http.ResponseWriter, r *http.Request) {
 	filter := r.URL.Query().Get("stuck")
 	if filter != "" && filter != "true" && filter != "false" {
-		writeError(w, r, ErrInvalidQuery)
+		writeError(w, r, httpkit.ErrInvalidQuery)
 		return
 	}
 	after, err := operatorOrderCursor(r, filter == "true")
@@ -100,7 +102,7 @@ func orderCursor(r *http.Request) (ids.UUID, error) {
 	}
 	id, err := ids.ParseUUID(raw)
 	if err != nil {
-		return "", ErrInvalidQuery
+		return "", httpkit.ErrInvalidQuery
 	}
 	return id, nil
 }
@@ -116,7 +118,7 @@ func operatorOrderCursor(r *http.Request, stuck bool) (checkout.ListCursor, erro
 	at, timeErr := time.Parse(time.RFC3339Nano, date)
 	id, idErr := ids.ParseUUID(rawID)
 	if !found || timeErr != nil || idErr != nil || !checkout.ValidStuckCursor(&at) {
-		return checkout.ListCursor{}, ErrInvalidQuery
+		return checkout.ListCursor{}, httpkit.ErrInvalidQuery
 	}
 	return checkout.ListCursor{ID: id, StuckAt: &at}, nil
 }
@@ -131,7 +133,7 @@ func writeOrderList(w http.ResponseWriter, r *http.Request, page appcheckout.Ord
 	for _, item := range page.Items {
 		items = append(items, item)
 	}
-	writeJSON(w, http.StatusOK, checkoutListJSON{
+	httpkit.WriteJSON(w, http.StatusOK, checkoutListJSON{
 		Items:  items,
 		Next:   listCursorText(page.Next),
 		Issues: page.Issues,

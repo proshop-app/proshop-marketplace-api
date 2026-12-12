@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 )
 
@@ -31,7 +33,7 @@ func (h *taxonomyHandlers) dictionaryBindings(w http.ResponseWriter, r *http.Req
 	if rules == nil {
 		rules = []taxonomy.DictionaryBinding{}
 	}
-	writeJSON(w, http.StatusOK, dictionaryBindingsResponse{Version: current.Version, DictionaryBindings: rules})
+	httpkit.WriteJSON(w, http.StatusOK, dictionaryBindingsResponse{Version: current.Version, DictionaryBindings: rules})
 }
 
 func (h *taxonomyHandlers) putDictionaryBinding(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +43,7 @@ func (h *taxonomyHandlers) putDictionaryBinding(w http.ResponseWriter, r *http.R
 		return
 	}
 	var input dictionaryBindingInput
-	if err := readJSON(w, r, &input); err != nil {
+	if err := httpkit.ReadJSON(w, r, &input); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -100,5 +102,5 @@ func writeBindingVersion(w http.ResponseWriter, r *http.Request, version int64, 
 	}
 	w.Header().Set("ETag", `"taxonomy-`+strconv.FormatInt(version, 10)+`"`)
 	w.Header().Set("X-Taxonomy-Version", strconv.FormatInt(version, 10))
-	writeJSON(w, http.StatusOK, map[string]int64{"version": version})
+	httpkit.WriteJSON(w, http.StatusOK, map[string]int64{"version": version})
 }

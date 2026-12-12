@@ -1,7 +1,6 @@
 package http
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -9,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
 
 	appcart "github.com/proshop-app/proshop-marketplace/internal/application/cart"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
@@ -31,7 +32,7 @@ func TestCartPostRequiresAndReplaysKey(t *testing.T) {
 	clock := fake.NewClock(now)
 	h := cartHandlers{carts: appcart.NewService(store, platform, &fake.IDs{}, clock, time.Hour, "test-cart-key")}
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/cart/add-key", nil)
-	request = request.WithContext(context.WithValue(request.Context(), keyBuyer, ids.UUID("buyer")))
+	request = httpkit.WithBuyer(request, ids.UUID("buyer"))
 	issued := httptest.NewRecorder()
 	h.newAddKey(issued, request)
 	var token addKeyJSON
@@ -50,7 +51,7 @@ func TestCartPostRequiresAndReplaysKey(t *testing.T) {
 			req.Header.Set("Idempotency-Key", token.Key)
 			req.Header.Set("Date", now.Add(2*time.Minute).Format(http.TimeFormat))
 		}
-		req = req.WithContext(context.WithValue(req.Context(), keyBuyer, ids.UUID("buyer")))
+		req = httpkit.WithBuyer(req, ids.UUID("buyer"))
 		resp := httptest.NewRecorder()
 		h.add(resp, req)
 		if resp.Code != expected {

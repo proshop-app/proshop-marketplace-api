@@ -1,6 +1,10 @@
 package http
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+)
 
 type healthJSON struct {
 	Status string            `json:"status"`
@@ -11,79 +15,79 @@ func moderationRoutes(deps Deps, operator routeGuard) []route {
 	moderation := &moderationHandlers{service: deps.Moderation}
 
 	return []route{
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/moderation/cases", operator(moderation.cases)},
-		{backgroundRequest, http.MethodPost, "/api/v1/operator/moderation/cases", operator(moderation.open)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/moderation/cases", operator(moderation.cases)},
+		{httpkit.BackgroundRequest, http.MethodPost, "/api/v1/operator/moderation/cases", operator(moderation.open)},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodPost,
 			"/api/v1/operator/moderation/cases/bulk-allow",
 			operator(moderation.bulkAllow),
 		},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodGet,
 			"/api/v1/operator/moderation/cases/bulk-count",
 			operator(moderation.bulkCount),
 		},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/moderation/cases/{caseId}", operator(moderation.getCase)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/moderation/cases/{caseId}", operator(moderation.getCase)},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodPost,
 			"/api/v1/operator/moderation/cases/{caseId}/allow",
 			operator(moderation.decide),
 		},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodPost,
 			"/api/v1/operator/moderation/cases/{caseId}/reject",
 			operator(moderation.decide),
 		},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/moderation/offers/{offerId}", operator(moderation.offer)},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/moderation/verdicts", operator(moderation.verdicts)},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/moderation/rules", operator(moderation.rules)},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/moderation/stop-phrases", operator(moderation.phrases)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/moderation/offers/{offerId}", operator(moderation.offer)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/moderation/verdicts", operator(moderation.verdicts)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/moderation/rules", operator(moderation.rules)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/moderation/stop-phrases", operator(moderation.phrases)},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodPost,
 			"/api/v1/operator/moderation/stop-phrases",
 			operator(moderation.addPhrase),
 		},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodDelete,
 			"/api/v1/operator/moderation/stop-phrases/{key}",
 			operator(moderation.removePhrase),
 		},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/moderation/reasons", operator(moderation.reasons)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/moderation/reasons", operator(moderation.reasons)},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodPut,
 			"/api/v1/operator/moderation/reasons/{code}",
 			operator(moderation.putReason),
 		},
-		{backgroundRequest, http.MethodPost, "/api/v1/operator/moderation/reasons", operator(moderation.addReason)},
+		{httpkit.BackgroundRequest, http.MethodPost, "/api/v1/operator/moderation/reasons", operator(moderation.addReason)},
 	}
 }
 
 func operatorRoutes(gateway *operatorHandlers, operator routeGuard) []route {
 	return []route{
-		{backgroundRequest, http.MethodPost, "/api/v1/operator/session", gateway.login},
-		{backgroundRequest, http.MethodPost, "/api/v1/operator/session/refresh", gateway.refresh},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/session", gateway.session},
-		{backgroundRequest, http.MethodDelete, "/api/v1/operator/session", gateway.logout},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/outbox/failures", operator(gateway.outboxFailures)},
-		{backgroundRequest, http.MethodPost, "/api/v1/operator/outbox/failures/retry", operator(gateway.requeueTasks)},
+		{httpkit.BackgroundRequest, http.MethodPost, "/api/v1/operator/session", gateway.login},
+		{httpkit.BackgroundRequest, http.MethodPost, "/api/v1/operator/session/refresh", gateway.refresh},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/session", gateway.session},
+		{httpkit.BackgroundRequest, http.MethodDelete, "/api/v1/operator/session", gateway.logout},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/outbox/failures", operator(gateway.outboxFailures)},
+		{httpkit.BackgroundRequest, http.MethodPost, "/api/v1/operator/outbox/failures/retry", operator(gateway.requeueTasks)},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodPost,
 			"/api/v1/operator/outbox/failures/{taskId}/retry",
 			operator(gateway.requeueTask),
 		},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/updates", operator(gateway.snapshot)},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/updates/arrivals", operator(gateway.arrivals)},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/events", operator(gateway.listEvents)},
-		{backgroundRequest, http.MethodPost, "/api/v1/operator/events/{eventId}/retry", operator(gateway.retry)},
-		{backgroundRequest, http.MethodPost, "/api/v1/operator/events/{eventId}/resolve", operator(gateway.resolve)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/updates", operator(gateway.snapshot)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/updates/arrivals", operator(gateway.arrivals)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/events", operator(gateway.listEvents)},
+		{httpkit.BackgroundRequest, http.MethodPost, "/api/v1/operator/events/{eventId}/retry", operator(gateway.retry)},
+		{httpkit.BackgroundRequest, http.MethodPost, "/api/v1/operator/events/{eventId}/resolve", operator(gateway.resolve)},
 	}
 }
 
@@ -91,9 +95,9 @@ func healthRoutes(deps Deps) []route {
 	metrics := func(w http.ResponseWriter, r *http.Request) { deps.Metrics.ServeHTTP(w, r) }
 
 	return []route{
-		{readRequest, http.MethodGet, "/live", health(nil, false)},
-		{readRequest, http.MethodGet, "/ready", health(deps.Checks, true)},
-		{readRequest, http.MethodGet, "/health", health(deps.Checks, false)},
-		{readRequest, http.MethodGet, "/metrics", metrics},
+		{httpkit.ReadRequest, http.MethodGet, "/live", health(nil, false)},
+		{httpkit.ReadRequest, http.MethodGet, "/ready", health(deps.Checks, true)},
+		{httpkit.ReadRequest, http.MethodGet, "/health", health(deps.Checks, false)},
+		{httpkit.ReadRequest, http.MethodGet, "/metrics", metrics},
 	}
 }

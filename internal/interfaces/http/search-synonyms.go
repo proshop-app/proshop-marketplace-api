@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appsynonyms "github.com/proshop-app/proshop-marketplace/internal/application/synonyms"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/synonyms"
 )
@@ -44,7 +46,7 @@ func (h synonymHandlers) snapshot(w http.ResponseWriter, r *http.Request) {
 	current := synonymETag(rev)
 	w.Header().Set("ETag", current)
 	w.Header().Set("Cache-Control", "private, no-cache")
-	if etagMatches(etag, current) {
+	if httpkit.ETagMatches(etag, current) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -85,7 +87,7 @@ func (h synonymHandlers) list(w http.ResponseWriter, r *http.Request) {
 
 func (h synonymHandlers) disable(w http.ResponseWriter, r *http.Request) {
 	var data synonymDisable
-	if err := decodeLimited(w, r, &data, synonymCommandsBody); err != nil {
+	if err := httpkit.DecodeLimited(w, r, &data, synonymCommandsBody); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -104,7 +106,7 @@ func (h synonymHandlers) stopList(w http.ResponseWriter, r *http.Request) {
 
 func (h synonymHandlers) replaceStopList(w http.ResponseWriter, r *http.Request) {
 	var data synonymStopList
-	if err := decodeLimited(w, r, &data, synonymCommandsBody); err != nil {
+	if err := httpkit.DecodeLimited(w, r, &data, synonymCommandsBody); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -130,5 +132,5 @@ func writeSynonymResult(w http.ResponseWriter, r *http.Request, result any, err 
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, result)
+	httpkit.WriteJSON(w, http.StatusOK, result)
 }

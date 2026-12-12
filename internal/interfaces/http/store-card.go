@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -27,7 +29,7 @@ type shopHeaderJSON struct {
 // shopCardJSON отделяет денежный контракт витрины от служебной карточки магазина.
 type shopCardJSON struct {
 	ports.ShopCard
-	FromPrice *rubles `json:"fromPrice"`
+	FromPrice *httpkit.Rubles `json:"fromPrice"`
 }
 
 type shopPageJSON struct {
@@ -65,7 +67,7 @@ func (h *participantHandlers) storeCard(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	httpkit.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *participantHandlers) moderateCard(w http.ResponseWriter, r *http.Request) {
@@ -77,7 +79,7 @@ func (h *participantHandlers) moderateCard(w http.ResponseWriter, r *http.Reques
 	body := hideCardJSON{Key: r.PathValue("key")}
 	hide := r.Method == http.MethodPost
 	if hide {
-		if err := readJSON(w, r, &body); err != nil {
+		if err := httpkit.ReadJSON(w, r, &body); err != nil {
 			writeError(w, r, err)
 			return
 		}
@@ -105,14 +107,14 @@ func (h *participantHandlers) shop(w http.ResponseWriter, r *http.Request) {
 
 	if id != "" {
 		w.Header().Set("Cache-Control", "private, no-store")
-		writeJSON(w, http.StatusOK, result)
+		httpkit.WriteJSON(w, http.StatusOK, result)
 		return
 	}
 	writeShopJSON(w, r, result)
 }
 
 func (h *participantHandlers) shops(w http.ResponseWriter, r *http.Request) {
-	limit, offset, err := parsePage(r.URL.Query(), shopDefaultLimit, true)
+	limit, offset, err := httpkit.ParsePage(r.URL.Query(), shopDefaultLimit, true)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -137,7 +139,7 @@ func (h *participantHandlers) shopDirectory(w http.ResponseWriter, r *http.Reque
 		var err error
 		previous, err = strconv.ParseInt(raw, 10, 64)
 		if err != nil || previous <= 0 {
-			writeError(w, r, ErrInvalidQuery)
+			writeError(w, r, httpkit.ErrInvalidQuery)
 			return
 		}
 	}
@@ -147,7 +149,7 @@ func (h *participantHandlers) shopDirectory(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if previous > result.Revision {
-		writeError(w, r, ErrInvalidQuery)
+		writeError(w, r, httpkit.ErrInvalidQuery)
 		return
 	}
 	etag := `"` + shopDirectoryTag + strconv.FormatInt(result.Revision, 10) + `"`
@@ -157,13 +159,13 @@ func (h *participantHandlers) shopDirectory(w http.ResponseWriter, r *http.Reque
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	httpkit.WriteJSON(w, http.StatusOK, result)
 }
 
 func shopCardResponses(cards []ports.ShopCard) []shopCardJSON {
 	result := make([]shopCardJSON, 0, len(cards))
 	for _, card := range cards {
-		result = append(result, shopCardJSON{ShopCard: card, FromPrice: rublesPointer(card.FromPrice)})
+		result = append(result, shopCardJSON{ShopCard: card, FromPrice: httpkit.RublesPointer(card.FromPrice)})
 	}
 	return result
 }
@@ -176,7 +178,7 @@ func writeShopJSON(w http.ResponseWriter, r *http.Request, result any) {
 		return
 	}
 	etag := fmt.Sprintf(`"%x"`, sha256.Sum256(raw))
-	if publicCached(w, r, etag) {
+	if httpkit.PublicCached(w, r, etag) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

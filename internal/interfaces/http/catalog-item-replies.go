@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 )
 
@@ -76,7 +78,7 @@ func sendItem(w http.ResponseWriter, r *http.Request, i catalog.ItemRecord, err 
 		Job         *string                `json:"mergeJobId"`
 	}{itemSummary(i), i.Description, i.Images, i.Barcodes, i.Attributes, i.Created.UTC(), i.Updated.UTC(), job}
 	w.Header().Set("ETag", strconv.Quote(decimal(i.Version)))
-	writeJSON(w, http.StatusOK, reply)
+	httpkit.WriteJSON(w, http.StatusOK, reply)
 }
 
 func mergeJob(i catalog.ItemRecord) mergeJobReply {

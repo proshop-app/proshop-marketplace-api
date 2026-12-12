@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -54,12 +56,12 @@ func (h *promotionHandlers) campaign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := campaignMoneyResponse(r, state)
-	writeJSON(w, http.StatusOK, body)
+	httpkit.WriteJSON(w, http.StatusOK, body)
 }
 
 func (h *promotionHandlers) create(w http.ResponseWriter, r *http.Request) {
 	var raw json.RawMessage
-	if err := readJSON(w, r, &raw); err != nil {
+	if err := httpkit.ReadJSON(w, r, &raw); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -75,7 +77,7 @@ func (h *promotionHandlers) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := campaignMoneyResponse(r, state)
-	writeJSON(w, http.StatusCreated, result)
+	httpkit.WriteJSON(w, http.StatusCreated, result)
 }
 
 func (h *promotionHandlers) edit(w http.ResponseWriter, r *http.Request) {
@@ -85,7 +87,7 @@ func (h *promotionHandlers) edit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var patch promotionPatch
-	if err := readJSON(w, r, &patch); err != nil {
+	if err := httpkit.ReadJSON(w, r, &patch); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -104,7 +106,7 @@ func (h *promotionHandlers) edit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := campaignMoneyResponse(r, state)
-	writeJSON(w, http.StatusOK, result)
+	httpkit.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *promotionHandlers) decide(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +155,7 @@ func (h *promotionHandlers) decide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := campaignMoneyResponse(r, state)
-	writeJSON(w, http.StatusOK, result)
+	httpkit.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *promotionHandlers) delete(w http.ResponseWriter, r *http.Request) {

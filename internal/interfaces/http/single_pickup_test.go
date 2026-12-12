@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -64,7 +66,7 @@ func TestQuoteResponseHasOnePurchasePickupAndIndependentShopDurations(t *testing
 			`{"carrier":"cdek","pickupPointCode":"p1","city":"Город"`+suffix+`}`,
 		))
 		request.SetPathValue("checkoutId", string(id))
-		request = request.WithContext(context.WithValue(request.Context(), keyBuyer, owner))
+		request = httpkit.WithBuyer(request, owner)
 		response := httptest.NewRecorder()
 		handler.quote(response, request)
 		if suffix != "" {

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -87,7 +89,7 @@ type entriesResponse struct {
 func (h *referenceHandlers) list(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	filter := reference.ListFilter{Status: reference.Status(query.Get("status"))}
-	limit, offset, err := parsePage(r.URL.Query(), 0, false)
+	limit, offset, err := httpkit.ParsePage(r.URL.Query(), 0, false)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -109,7 +111,7 @@ func (h *referenceHandlers) list(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("ETag", dictionaryRevisionETag(page.Revision))
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, body)
+	httpkit.WriteJSON(w, http.StatusOK, body)
 }
 
 func (h *referenceHandlers) get(w http.ResponseWriter, r *http.Request) {
@@ -132,7 +134,7 @@ func (h *referenceHandlers) get(w http.ResponseWriter, r *http.Request) {
 
 func (h *referenceHandlers) create(w http.ResponseWriter, r *http.Request) {
 	var request createEntryRequest
-	if err := readJSON(w, r, &request); err != nil {
+	if err := httpkit.ReadJSON(w, r, &request); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -179,7 +181,7 @@ func (h *referenceHandlers) update(w http.ResponseWriter, r *http.Request) {
 	ifMatch, err := revisionOf(r)
 	var request updateEntryRequest
 	if err == nil {
-		err = readJSON(w, r, &request)
+		err = httpkit.ReadJSON(w, r, &request)
 	}
 	if err != nil {
 		writeError(w, r, err)
@@ -201,7 +203,7 @@ func (h *referenceHandlers) merge(w http.ResponseWriter, r *http.Request) {
 	ifMatch, err := revisionOf(r)
 	var request mergeRequest
 	if err == nil {
-		err = readJSON(w, r, &request)
+		err = httpkit.ReadJSON(w, r, &request)
 	}
 	if err != nil {
 		writeError(w, r, err)
@@ -219,7 +221,7 @@ func (h *referenceHandlers) merge(w http.ResponseWriter, r *http.Request) {
 
 func (h *referenceHandlers) addAlias(w http.ResponseWriter, r *http.Request) {
 	var request aliasRequest
-	if err := readJSON(w, r, &request); err != nil {
+	if err := httpkit.ReadJSON(w, r, &request); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -274,7 +276,7 @@ func (h *referenceHandlers) writeChanged(
 func writeEntry(w http.ResponseWriter, status int, body entryResponse) {
 	w.Header().Set("ETag", `"`+strconv.FormatInt(body.Entry.Revision, 10)+`"`)
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, status, body)
+	httpkit.WriteJSON(w, status, body)
 }
 
 // revisionOf — ревизия записи из If-Match: "12", W/"12" или 12.

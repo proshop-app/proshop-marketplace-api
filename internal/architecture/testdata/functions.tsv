@@ -251,7 +251,6 @@ lines internal/interfaces/http/referenceRoutes	63
 lines internal/interfaces/http/routes	42
 lines internal/interfaces/http/taxonomyHandlers.readPart	41
 lines internal/interfaces/http/tenantCampaignRoutes	58
-lines internal/interfaces/http/writeErrorWithState	41
 lines internal/interfaces/jobs/RunTaxonomyWork	43
 lines internal/interfaces/kafka/Consumer.dispatch	49
 lines internal/interfaces/kafka/Consumer.park	41
@@ -460,9 +459,9 @@ parameters internal/infrastructure/storecache/cachedCards	5
 parameters internal/infrastructure/storecache/fillCardCache	6
 parameters internal/infrastructure/storecache/readCards	8
 parameters internal/interfaces/http/checkoutHandlers.respond	5
-parameters internal/interfaces/http/logRequest	6
+parameters internal/interfaces/http/httpkit/logRequest	6
+parameters internal/interfaces/http/httpkit/recoverHandler	5
 parameters internal/interfaces/http/recordCheck	5
-parameters internal/interfaces/http/recoverHandler	5
 parameters internal/interfaces/http/referenceHandlers.writeChanged	5
 parameters internal/interfaces/http/respond	5
 parameters internal/interfaces/http/returnResponseJSON	5

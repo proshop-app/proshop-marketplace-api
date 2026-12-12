@@ -3,6 +3,8 @@ package http
 import (
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -36,19 +38,19 @@ func (h *promotionHandlers) sponsored(w http.ResponseWriter, r *http.Request) {
 			Offer:       offer,
 		})
 	}
-	w.Header().Set("Cache-Control", publicCatalogCacheControl)
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	w.Header().Set("Cache-Control", httpkit.PublicCatalogCacheControl)
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *promotionHandlers) events(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Events []promotion.Beacon `json:"events"`
 	}
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
-	if err := h.service.RecordEvents(r.Context(), clientIP(r, h.trustedProxies), body.Events); err != nil {
+	if err := h.service.RecordEvents(r.Context(), httpkit.ClientIP(r, h.trustedProxies), body.Events); err != nil {
 		writeError(w, r, err)
 		return
 	}

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
@@ -82,7 +84,7 @@ func (h *checkoutHandlers) respond(
 		writeError(w, r, result.Diagnostics.UnreadableResponse(r.Context(), result.View.State, err))
 		return
 	}
-	writeJSONBytes(w, status, raw)
+	httpkit.WriteJSONBytes(w, status, raw)
 }
 
 // create — покупка из корзины; заголовок Idempotency-Key обязателен.
@@ -113,7 +115,7 @@ func (h *checkoutHandlers) quote(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body quoteRequestJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 
 		return

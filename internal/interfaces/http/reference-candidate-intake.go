@@ -3,6 +3,8 @@ package http
 import (
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -20,7 +22,7 @@ type brandCandidateResponse struct {
 func submitBrandCandidates(service *appreference.CandidateIntake) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if service == nil {
-			writeError(w, r, ErrRouteNotFound)
+			writeError(w, r, httpkit.ErrRouteNotFound)
 			return
 		}
 		tenant, err := ids.ParseTenantID(r.PathValue("tenantId"))
@@ -28,9 +30,9 @@ func submitBrandCandidates(service *appreference.CandidateIntake) http.HandlerFu
 			writeError(w, r, err)
 			return
 		}
-		rememberTenant(r.Context(), tenant)
+		httpkit.RememberTenant(r.Context(), tenant)
 		var request brandCandidateRequest
-		if err := decodeLimited(w, r, &request, brandCandidateBodyLimit); err != nil {
+		if err := httpkit.DecodeLimited(w, r, &request, brandCandidateBodyLimit); err != nil {
 			writeError(w, r, err)
 			return
 		}
@@ -39,6 +41,6 @@ func submitBrandCandidates(service *appreference.CandidateIntake) http.HandlerFu
 			writeError(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, brandCandidateResponse{Items: items})
+		httpkit.WriteJSON(w, http.StatusOK, brandCandidateResponse{Items: items})
 	}
 }

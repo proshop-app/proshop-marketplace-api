@@ -3,6 +3,8 @@ package http
 import (
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/catalogitem"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
@@ -32,7 +34,7 @@ func itemContentCopyHandler(service *catalogitem.ContentCopy) http.HandlerFunc {
 			return
 		}
 		var request itemImagesRequest
-		if err := decodeLimited(w, r, &request, itemImagesRequestBytes); err != nil {
+		if err := httpkit.DecodeLimited(w, r, &request, itemImagesRequestBytes); err != nil {
 			writeError(w, r, err)
 			return
 		}
@@ -51,7 +53,7 @@ func itemContentCopyHandler(service *catalogitem.ContentCopy) http.HandlerFunc {
 				writeError(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, result)
+			httpkit.WriteJSON(w, http.StatusOK, result)
 			return
 		}
 		allowed, err := service.AllowsImages(r.Context(), r.PathValue("itemId"), request.Images)
@@ -59,6 +61,6 @@ func itemContentCopyHandler(service *catalogitem.ContentCopy) http.HandlerFunc {
 			writeError(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, itemImagesAuthorization{Allowed: allowed})
+		httpkit.WriteJSON(w, http.StatusOK, itemImagesAuthorization{Allowed: allowed})
 	}
 }

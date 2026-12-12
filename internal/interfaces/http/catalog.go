@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
@@ -43,8 +45,8 @@ type offerJSON struct {
 	URL               string                      `json:"url"`
 	SKU               string                      `json:"sku,omitempty"`
 	Categories        []categoryJSON              `json:"categories"`
-	Price             rubles                      `json:"price"`
-	BasePrice         rubles                      `json:"basePrice"`
+	Price             httpkit.Rubles              `json:"price"`
+	BasePrice         httpkit.Rubles              `json:"basePrice"`
 	Available         int                         `json:"available"`
 	InStock           bool                        `json:"inStock"`
 	CheckoutAvailable bool                        `json:"checkoutAvailable"`
@@ -98,8 +100,8 @@ func toOfferJSON(doc ports.OfferDocument, view offerPresentation) offerJSON {
 		URL:               doc.URL,
 		SKU:               doc.SKU,
 		Categories:        make([]categoryJSON, 0, len(doc.Categories)),
-		Price:             rubles(doc.Price),
-		BasePrice:         rubles(doc.BasePrice),
+		Price:             httpkit.Rubles(doc.Price),
+		BasePrice:         httpkit.Rubles(doc.BasePrice),
 		Available:         doc.Available,
 		InStock:           doc.InStock,
 		CheckoutAvailable: doc.CheckoutAvailable,
@@ -191,9 +193,9 @@ func (h *catalogHandlers) list(w http.ResponseWriter, r *http.Request) {
 
 func writeOfferPage(w http.ResponseWriter, body offerPageJSON) {
 	if w.Header().Get("Cache-Control") == "" {
-		w.Header().Set("Cache-Control", publicCatalogCacheControl)
+		w.Header().Set("Cache-Control", httpkit.PublicCatalogCacheControl)
 	}
-	writeJSON(w, http.StatusOK, body)
+	httpkit.WriteJSON(w, http.StatusOK, body)
 }
 
 // card — карточка: GET /api/v1/catalog/offers/{offerId}
@@ -230,8 +232,8 @@ func (h *catalogHandlers) writeCard(w http.ResponseWriter, r *http.Request, card
 	}
 	body := offerDetailJSON(card, h.queries)
 	annotateDelivery(&body, r)
-	w.Header().Set("Cache-Control", publicCatalogCacheControl)
-	writeJSON(w, http.StatusOK, body)
+	w.Header().Set("Cache-Control", httpkit.PublicCatalogCacheControl)
+	httpkit.WriteJSON(w, http.StatusOK, body)
 }
 
 func annotateDelivery(item *offerJSON, r *http.Request) {
@@ -250,7 +252,7 @@ func deliveryAvailability(delivery participant.DeliverySettings, r *http.Request
 func validateDeliveryContext(r *http.Request) error {
 	carrier, region := r.URL.Query().Get("deliveryCarrier"), r.URL.Query().Get("deliveryRegion")
 	if (carrier == "") != (region == "") || len(carrier) > 64 || len(region) > 128 {
-		return ErrInvalidQuery.WithMessage("deliveryCarrier и deliveryRegion передаются вместе")
+		return httpkit.ErrInvalidQuery.WithMessage("deliveryCarrier и deliveryRegion передаются вместе")
 	}
 	return nil
 }

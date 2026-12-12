@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -267,7 +269,7 @@ func TestCatalogSearchObservation(t *testing.T) {
 		e.index.Query = ports.OfferQuery{}
 		cache := "private, no-store"
 		if path == route+"?q=товар" {
-			cache = publicCatalogCacheControl
+			cache = httpkit.PublicCatalogCacheControl
 		}
 		response = e.send(http.MethodGet, path, "", e.token, "", "")
 		assertObservation(t, response, "", cache)

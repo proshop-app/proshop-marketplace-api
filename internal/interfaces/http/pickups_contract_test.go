@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	appdelivery "github.com/proshop-app/proshop-marketplace/internal/application/delivery"
@@ -125,7 +127,7 @@ func TestProfilePickupContract(t *testing.T) {
 		{`{"pickupPoint":{"provider":"cdek","code":"unknown","city":"Город"}}`, 404, "delivery.pickup_point_not_found"},
 	} {
 		request := httptest.NewRequest(http.MethodPatch, "/", strings.NewReader(test.body))
-		request = request.WithContext(context.WithValue(request.Context(), keyBuyer, ids.UUID("buyer")))
+		request = httpkit.WithBuyer(request, ids.UUID("buyer"))
 		response := httptest.NewRecorder()
 		handler.patchProfile(response, request)
 		if response.Code != test.status || !strings.Contains(response.Body.String(), test.code) {
@@ -226,7 +228,7 @@ func TestCheckoutPickupPaginationAndOwnership(t *testing.T) {
 		query := "/?carrier=cdek&city=Город&limit=200&offset=" + strconv.Itoa(offset)
 		request := httptest.NewRequest(http.MethodGet, query, nil)
 		request.SetPathValue("checkoutId", string(id))
-		request = request.WithContext(context.WithValue(request.Context(), keyBuyer, owner))
+		request = httpkit.WithBuyer(request, owner)
 		handler.checkoutPickupPoints(response, request)
 		var body struct {
 			Items []pickupPointJSON
@@ -245,7 +247,7 @@ func TestCheckoutPickupPaginationAndOwnership(t *testing.T) {
 		response := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodGet, query, nil)
 		request.SetPathValue("checkoutId", string(id))
-		request = request.WithContext(context.WithValue(request.Context(), keyBuyer, owner))
+		request = httpkit.WithBuyer(request, owner)
 		handler.checkoutPickupPoints(response, request)
 		var body struct {
 			Items      []pickupPointJSON
@@ -270,7 +272,7 @@ func TestCheckoutPickupPaginationAndOwnership(t *testing.T) {
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/?carrier=cdek&city=Город", nil)
 	request.SetPathValue("checkoutId", string(id))
-	request = request.WithContext(context.WithValue(request.Context(), keyBuyer, ids.UUID("another-buyer")))
+	request = httpkit.WithBuyer(request, ids.UUID("another-buyer"))
 	handler.checkoutPickupPoints(response, request)
 	if response.Code != http.StatusNotFound || len(platform.PickupCalls()) != 1 {
 		t.Fatal("чужая покупка не открывает выдачу", response.Code)

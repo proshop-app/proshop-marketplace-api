@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/prometheus/client_golang/prometheus"
 
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
@@ -85,7 +87,7 @@ type Deps struct {
 
 // route — маршрут: класс срока, метод, шаблон пути и обработчик.
 type route struct {
-	class   requestClass
+	class   httpkit.RequestClass
 	method  string
 	path    string
 	handler http.HandlerFunc
@@ -145,7 +147,7 @@ func NewHandler(deps Deps) http.Handler {
 	mux := http.NewServeMux()
 
 	for _, r := range routes(deps) {
-		handler := requestBudget(r.class, deps, moneyContract(r.path, r.handler))
+		handler := httpkit.RequestBudget(r.class, requestTimeouts(deps), moneyContract(r.path, r.handler))
 		mux.HandleFunc(r.method+" "+r.path, handler)
 		if r.path == shopOfferPath {
 			mux.HandleFunc(r.method+" "+emptyShopOfferPath, handler)
@@ -153,9 +155,9 @@ func NewHandler(deps Deps) http.Handler {
 		}
 	}
 
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeError(w, r, ErrRouteNotFound) })
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeError(w, r, httpkit.ErrRouteNotFound) })
 
-	return observe(deps.Logger, newHTTPMetrics(deps.Registerer), mux)
+	return httpkit.Observe(deps.Logger, httpkit.NewMetrics(deps.Registerer), mux)
 }
 
 func serverAPI(token string, next http.HandlerFunc) http.HandlerFunc {
@@ -170,5 +172,12 @@ func serverAPI(token string, next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		next(w, r)
+	}
+}
+
+func requestTimeouts(deps Deps) httpkit.Budget {
+	return httpkit.Budget{
+		RequestTimeout:         deps.RequestTimeout,
+		ReferenceImportTimeout: deps.ReferenceImportTimeout,
 	}
 }

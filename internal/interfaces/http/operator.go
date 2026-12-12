@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	appoperator "github.com/proshop-app/proshop-marketplace/internal/application/operator"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -19,9 +21,9 @@ import (
 )
 
 const (
-	operatorCookie               = "__Host-kvazar_operator"
-	operatorKeyCookie            = "__Host-kvazar_operator_key"
-	keyOperator       contextKey = 100
+	operatorCookie                       = "__Host-kvazar_operator"
+	operatorKeyCookie                    = "__Host-kvazar_operator_key"
+	keyOperator       httpkit.ContextKey = 100
 )
 
 type operatorHandlers struct {
@@ -93,13 +95,13 @@ func (h *operatorHandlers) only(machine string, next http.HandlerFunc) http.Hand
 		if r.Header.Get("Authorization") != "" {
 			presented, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if !found || machine == "" || subtle.ConstantTimeCompare([]byte(presented), []byte(machine)) != 1 {
-				writeError(w, r, ErrUnauthorized)
+				writeError(w, r, httpkit.ErrUnauthorized)
 				return
 			}
 			principal = operator.Principal{ID: "machine", Name: "Служебный доступ", Role: operator.Role}
 		} else {
 			if h.auth == nil || operatorToken(r) == "" {
-				writeError(w, r, ErrUnauthorized)
+				writeError(w, r, httpkit.ErrUnauthorized)
 				return
 			}
 			var err error
@@ -156,7 +158,7 @@ func (h *operatorHandlers) session(w http.ResponseWriter, r *http.Request) {
 		setOperatorCookies(w, access)
 	}
 
-	writeJSON(w, http.StatusOK, operatorProfileJSON{
+	httpkit.WriteJSON(w, http.StatusOK, operatorProfileJSON{
 		Principal: principal,
 		Exp:       access.AccessExpiresAt.Unix(),
 	})
@@ -184,7 +186,7 @@ func (h *operatorHandlers) refresh(w http.ResponseWriter, r *http.Request) {
 	}
 
 	setOperatorCookies(w, access)
-	writeJSON(w, http.StatusOK, operatorProfileJSON{
+	httpkit.WriteJSON(w, http.StatusOK, operatorProfileJSON{
 		Principal: principal,
 		Exp:       access.AccessExpiresAt.Unix(),
 	})
@@ -200,7 +202,7 @@ func (h *operatorHandlers) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body loginOperatorJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -208,7 +210,7 @@ func (h *operatorHandlers) login(w http.ResponseWriter, r *http.Request) {
 		r.Context(),
 		body.Email,
 		body.Password,
-		clientIP(r, h.trustedProxies),
+		httpkit.ClientIP(r, h.trustedProxies),
 		operatorKey(r),
 	)
 	if err != nil {
@@ -216,7 +218,7 @@ func (h *operatorHandlers) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setOperatorCookies(w, access)
-	writeJSON(w, http.StatusOK, operatorProfileJSON{
+	httpkit.WriteJSON(w, http.StatusOK, operatorProfileJSON{
 		Principal: principal,
 		Exp:       access.AccessExpiresAt.Unix(),
 	})
@@ -250,7 +252,7 @@ func (h *operatorHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
 		Topic:    r.URL.Query().Get("type"),
 		Reason:   r.URL.Query().Get("reason"),
 	}
-	limit, offset, err := parsePage(r.URL.Query(), 0, false)
+	limit, offset, err := httpkit.ParsePage(r.URL.Query(), 0, false)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -266,7 +268,7 @@ func (h *operatorHandlers) listEvents(w http.ResponseWriter, r *http.Request) {
 		body.Items = append(body.Items, eventJSON(item))
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, body)
+	httpkit.WriteJSON(w, http.StatusOK, body)
 }
 
 func (h *operatorHandlers) retry(w http.ResponseWriter, r *http.Request)   { h.decide(w, r, true) }
@@ -275,16 +277,16 @@ func (h *operatorHandlers) resolve(w http.ResponseWriter, r *http.Request) { h.d
 func (h *operatorHandlers) decide(w http.ResponseWriter, r *http.Request, retry bool) {
 	id, err := strconv.ParseInt(r.PathValue("eventId"), 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, r, ErrInvalidQuery)
+		writeError(w, r, httpkit.ErrInvalidQuery)
 		return
 	}
 	var body eventNoteJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
 	if body.ExpectedVersion < 1 {
-		writeError(w, r, ErrInvalidBody)
+		writeError(w, r, httpkit.ErrInvalidBody)
 		return
 	}
 	result, err := h.events.DecideWithKey(
@@ -306,7 +308,7 @@ func (h *operatorHandlers) decide(w http.ResponseWriter, r *http.Request, retry 
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, eventJSON(result))
+	httpkit.WriteJSON(w, http.StatusOK, eventJSON(result))
 }
 
 // eventJSON выдаёт только безопасные поля конверта. Произвольные payload и error

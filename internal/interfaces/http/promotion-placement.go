@@ -3,6 +3,8 @@ package http
 import (
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -52,15 +54,15 @@ func (h *promotionHandlers) placements(w http.ResponseWriter, r *http.Request) {
 		items = append(items, placementMoneyResponse(r, state))
 	}
 	if tenant {
-		writeJSON(w, http.StatusOK, map[string]any{"items": items, "nextMonday": view.NextMonday})
+		httpkit.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "nextMonday": view.NextMonday})
 		return
 	}
-	writeJSON(w, http.StatusOK, items)
+	httpkit.WriteJSON(w, http.StatusOK, items)
 }
 
 func (h *promotionHandlers) configure(w http.ResponseWriter, r *http.Request) {
 	var body promotionPlacementRublesJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -81,7 +83,7 @@ func (h *promotionHandlers) configure(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, placementMoneyResponse(r, state))
+	httpkit.WriteJSON(w, http.StatusOK, placementMoneyResponse(r, state))
 }
 
 func (h *promotionHandlers) calendar(w http.ResponseWriter, r *http.Request) {
@@ -91,7 +93,7 @@ func (h *promotionHandlers) calendar(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	httpkit.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *promotionHandlers) availability(w http.ResponseWriter, r *http.Request) {
@@ -118,5 +120,5 @@ func (h *promotionHandlers) availability(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	httpkit.WriteJSON(w, http.StatusOK, result)
 }

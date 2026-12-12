@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	apptaxonomy "github.com/proshop-app/proshop-marketplace/internal/application/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
@@ -28,7 +30,7 @@ type taxonomyCategorySchema struct {
 func taxonomyCached(w http.ResponseWriter, r *http.Request, version int64) bool {
 	etag := `"taxonomy-` + strconv.FormatInt(version, 10) + `"`
 	w.Header().Set("X-Taxonomy-Version", strconv.FormatInt(version, 10))
-	return publicCached(w, r, etag)
+	return httpkit.PublicCached(w, r, etag)
 }
 
 func (h *taxonomyHandlers) categories(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +63,7 @@ func (h *taxonomyHandlers) schema(w http.ResponseWriter, r *http.Request) {
 		field := &category.Attributes[i]
 		field.Facet = filterable[field.Code]
 	}
-	writeJSON(w, http.StatusOK, taxonomyCategorySchema{CategorySchema: category, Filters: filters})
+	httpkit.WriteJSON(w, http.StatusOK, taxonomyCategorySchema{CategorySchema: category, Filters: filters})
 }
 
 func (h *taxonomyHandlers) version(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +75,7 @@ func (h *taxonomyHandlers) version(w http.ResponseWriter, r *http.Request) {
 	if taxonomyCached(w, r, d.Version) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]int64{"version": d.Version})
+	httpkit.WriteJSON(w, http.StatusOK, map[string]int64{"version": d.Version})
 }
 
 func (h *taxonomyHandlers) load(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +108,7 @@ func (h *taxonomyHandlers) load(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("ETag", `"taxonomy-`+strconv.FormatInt(version, 10)+`"`)
 	w.Header().Set("X-Taxonomy-Version", strconv.FormatInt(version, 10))
-	writeJSON(w, http.StatusOK, map[string]int64{"version": version})
+	httpkit.WriteJSON(w, http.StatusOK, map[string]int64{"version": version})
 }
 
 func (h *taxonomyHandlers) current(w http.ResponseWriter, r *http.Request) {
@@ -118,7 +120,7 @@ func (h *taxonomyHandlers) current(w http.ResponseWriter, r *http.Request) {
 	if taxonomyCached(w, r, d.Version) {
 		return
 	}
-	writeJSON(w, http.StatusOK, d.CatalogSnapshot())
+	httpkit.WriteJSON(w, http.StatusOK, d.CatalogSnapshot())
 }
 
 func (h *taxonomyHandlers) attributes(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +174,7 @@ func (h *taxonomyHandlers) readPart(w http.ResponseWriter, r *http.Request, part
 	if part == "attributes" && len(d.SelectionValues) > 0 {
 		response["selectionValues"] = d.SelectionValues
 	}
-	writeJSON(w, http.StatusOK, response)
+	httpkit.WriteJSON(w, http.StatusOK, response)
 }
 
 func (h *taxonomyHandlers) publication(w http.ResponseWriter, r *http.Request) {
@@ -187,5 +189,5 @@ func (h *taxonomyHandlers) publication(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, publication)
+	httpkit.WriteJSON(w, http.StatusOK, publication)
 }

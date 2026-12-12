@@ -3,6 +3,8 @@ package http
 import (
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -10,7 +12,7 @@ import (
 
 func (h *moderationHandlers) bulkAllow(w http.ResponseWriter, r *http.Request) {
 	var body appmoderation.BulkCommand
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -22,7 +24,7 @@ func (h *moderationHandlers) bulkAllow(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	httpkit.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *moderationHandlers) bulkCount(w http.ResponseWriter, r *http.Request) {
@@ -37,5 +39,5 @@ func (h *moderationHandlers) bulkCount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, count)
+	httpkit.WriteJSON(w, http.StatusOK, count)
 }

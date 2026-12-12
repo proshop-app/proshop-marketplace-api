@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 )
 
@@ -67,7 +69,7 @@ func refreshKey(r *http.Request) string {
 func allowBuyerMutation(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "private, no-store")
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		writeError(w, r, ErrForbidden)
+		writeError(w, r, httpkit.ErrForbidden)
 
 		return false
 	}
@@ -78,7 +80,7 @@ func allowBuyerMutation(w http.ResponseWriter, r *http.Request) bool {
 		// SSR проверяет origin на своей границе, backend получает запрос без него.
 		if err != nil || parsed.Scheme != "https" || parsed.Host != r.Host || parsed.Path != "" ||
 			parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-			writeError(w, r, ErrForbidden)
+			writeError(w, r, httpkit.ErrForbidden)
 
 			return false
 		}

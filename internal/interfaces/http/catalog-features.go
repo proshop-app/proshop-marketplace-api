@@ -3,6 +3,8 @@ package http
 import (
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -33,8 +35,8 @@ func (h *catalogHandlers) reviews(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	w.Header().Set("Cache-Control", publicCatalogCacheControl)
-	writeJSON(w, http.StatusOK, page)
+	w.Header().Set("Cache-Control", httpkit.PublicCatalogCacheControl)
+	httpkit.WriteJSON(w, http.StatusOK, page)
 }
 
 func (h *catalogHandlers) recommendations(w http.ResponseWriter, r *http.Request) {
@@ -82,5 +84,5 @@ func (h *catalogHandlers) recommendations(w http.ResponseWriter, r *http.Request
 		body.Items = append(body.Items, toOfferJSON(item, h.queries))
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	writeJSON(w, http.StatusOK, body)
+	httpkit.WriteJSON(w, http.StatusOK, body)
 }

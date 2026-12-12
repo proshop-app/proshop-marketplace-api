@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -52,7 +54,7 @@ func (h *participantHandlers) participation(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	p := view.Participant
-	writeJSON(w, http.StatusOK, participationJSON{
+	httpkit.WriteJSON(w, http.StatusOK, participationJSON{
 		Stage:          p.Stage,
 		AwaitingReview: p.AwaitingReview,
 		DeliveryValid:  view.DeliveryValid,
@@ -62,7 +64,7 @@ func (h *participantHandlers) participation(w http.ResponseWriter, r *http.Reque
 
 func (h *participantHandlers) returnParticipant(w http.ResponseWriter, r *http.Request) {
 	var body returnParticipantJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -74,7 +76,7 @@ func (h *participantHandlers) returnParticipant(w http.ResponseWriter, r *http.R
 	decision := participant.Decision{Operator: principalFrom(r), Note: body.Note}
 	if body.Reason != nil {
 		if body.Reason.Code == "" {
-			writeError(w, r, ErrInvalidBody)
+			writeError(w, r, httpkit.ErrInvalidBody)
 			return
 		}
 		decision.Reason = body.Reason.Code

@@ -6,28 +6,30 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 )
 
 // Счётчики результата не раскрывают поисковый текст, значения фильтров или профили.
 func rememberCatalogFacets(ctx context.Context, query ports.OfferQuery, facets []ports.Facet) {
-	facts, _ := ctx.Value(keyFacts).(*requestFacts)
-	if facts == nil {
+	if !httpkit.HasRequestFacts(ctx) {
 		return
 	}
 	selector, class := catalogFacetSelector(query.Facets)
-	counts := &catalogFacetFacts{
-		selector: selector,
-		class:    class,
-		total:    len(facets),
-	}
+	attributes := 0
 	for _, facet := range facets {
 		if strings.HasPrefix(facet.Code, "attr.") {
-			counts.attributes++
+			attributes++
 		}
 	}
-	facts.catalogFacets = counts
+	httpkit.RememberCatalogFacets(ctx, httpkit.CatalogFacetFacts{
+		Selector:   selector,
+		Class:      class,
+		Total:      len(facets),
+		Attributes: attributes,
+	})
 }
 
 func catalogFacetSelector(facets *[]ports.FacetCode) (string, string) {

@@ -1,4 +1,4 @@
-package http
+package httpkit
 
 import (
 	"bytes"
@@ -38,7 +38,7 @@ func TestUnavailableMapsTo503(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
 	request.Header.Set("X-Marketplace-Money-Unit", "RUB")
 
-	writeError(recorder, request, errs.New(errs.Unavailable, "storage.unavailable", "хранилище недоступно"))
+	WriteError(recorder, request, errs.New(errs.Unavailable, "storage.unavailable", "хранилище недоступно"))
 
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("недоступная зависимость — 503: %d", recorder.Code)
@@ -48,9 +48,9 @@ func TestUnavailableMapsTo503(t *testing.T) {
 func TestObserveRecoversPanicWithStackAndMetric(t *testing.T) {
 	var logs bytes.Buffer
 	registry := prometheus.NewRegistry()
-	handler := observe(
+	handler := Observe(
 		slog.New(slog.NewJSONHandler(&logs, nil)),
-		newHTTPMetrics(registry),
+		NewMetrics(registry),
 		http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("сбой") }),
 	)
 
@@ -80,7 +80,7 @@ func TestObserveAbortsResponseOnAbortHandlerAndLateWrite(t *testing.T) {
 	for name, next := range cases {
 		t.Run(name, func(t *testing.T) {
 			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-			handler := observe(logger, newHTTPMetrics(prometheus.NewRegistry()), next)
+			handler := Observe(logger, NewMetrics(prometheus.NewRegistry()), next)
 			defer func() {
 				recovered, _ := recover().(error)
 				if !errors.Is(recovered, http.ErrAbortHandler) {
@@ -112,9 +112,9 @@ func panicMetric(t *testing.T, registry *prometheus.Registry) float64 {
 func TestObserveLogsBuyer(t *testing.T) {
 	var logs bytes.Buffer
 
-	handler := observe(
+	handler := Observe(
 		slog.New(slog.NewJSONHandler(&logs, nil)),
-		newHTTPMetrics(prometheus.NewRegistry()),
+		NewMetrics(prometheus.NewRegistry()),
 		http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			rememberBuyer(r.Context(), "8a1c2b1e-3c4d-4e5f-8a9b-0c1d2e3f4a5b")
 		}),

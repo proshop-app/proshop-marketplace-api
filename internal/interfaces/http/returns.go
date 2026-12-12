@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	appreturns "github.com/proshop-app/proshop-marketplace/internal/application/returns"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
@@ -15,10 +17,10 @@ type returnHandlers struct {
 }
 
 type returnGroupJSON struct {
-	TenantID ids.TenantID    `json:"tenantId"`
-	ID       ids.UUID        `json:"id"`
-	Return   *returns.Record `json:"return,omitempty"`
-	Error    *errorDetail    `json:"error,omitempty"`
+	TenantID ids.TenantID         `json:"tenantId"`
+	ID       ids.UUID             `json:"id"`
+	Return   *returns.Record      `json:"return,omitempty"`
+	Error    *httpkit.ErrorDetail `json:"error,omitempty"`
 }
 
 type returnSubmissionJSON struct {
@@ -32,7 +34,7 @@ func (h returnHandlers) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body appreturns.Submission
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -137,7 +139,7 @@ func submissionJSON(results []appreturns.GroupResult) returnSubmissionJSON {
 			Return:   result.Return,
 		}
 		if result.Err != nil {
-			detail := publicError(result.Err)
+			detail := httpkit.PublicError(result.Err)
 			group.Error = &detail
 		}
 		groups = append(groups, group)
@@ -151,5 +153,5 @@ func returnResponseJSON(w http.ResponseWriter, r *http.Request, status int, data
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, status, data)
+	httpkit.WriteJSON(w, status, data)
 }

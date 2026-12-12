@@ -1,4 +1,4 @@
-package http
+package httpkit
 
 import (
 	"encoding/json"
@@ -8,29 +8,29 @@ import (
 )
 
 // Публичная граница сохраняет различимость копейки в браузерном Number.
-const maxPublicKopecks int64 = 999_999_999_999_999
+const MaxPublicKopecks int64 = 999_999_999_999_999
 
-// rubles хранит копейки на границе HTTP и пишет точное JSON-число рублей.
+// Rubles хранит копейки на границе HTTP и пишет точное JSON-число рублей.
 // Доменные Money и служебные контракты сохраняют прежнюю сериализацию копеек.
-type rubles int64
+type Rubles int64
 
-func (value rubles) MarshalJSON() ([]byte, error) {
-	if value > rubles(maxPublicKopecks) || value < -rubles(maxPublicKopecks) {
+func (value Rubles) MarshalJSON() ([]byte, error) {
+	if value > Rubles(MaxPublicKopecks) || value < -Rubles(MaxPublicKopecks) {
 		return nil, money.ErrOverflow
 	}
 	return []byte(money.FromKopecks(int64(value)).String()), nil
 }
 
-func (value *rubles) UnmarshalJSON(raw []byte) error {
-	parsed, err := parseRubles(string(raw))
+func (value *Rubles) UnmarshalJSON(raw []byte) error {
+	parsed, err := ParseRubles(string(raw))
 	if err != nil {
 		return err
 	}
-	*value = rubles(parsed.Kopecks())
+	*value = Rubles(parsed.Kopecks())
 	return nil
 }
 
-func parseRubles(raw string) (money.Money, error) {
+func ParseRubles(raw string) (money.Money, error) {
 	if !json.Valid([]byte(raw)) || raw == "null" || strings.ContainsAny(raw, "eE+\"") {
 		return money.Money{}, money.ErrInvalid
 	}
@@ -41,16 +41,16 @@ func parseRubles(raw string) (money.Money, error) {
 	if err != nil {
 		return money.Money{}, err
 	}
-	if value.Kopecks() > maxPublicKopecks || value.Kopecks() < -maxPublicKopecks {
+	if value.Kopecks() > MaxPublicKopecks || value.Kopecks() < -MaxPublicKopecks {
 		return money.Money{}, money.ErrOverflow
 	}
 	return value, nil
 }
 
-func rublesPointer(value *int64) *rubles {
+func RublesPointer(value *int64) *Rubles {
 	if value == nil {
 		return nil
 	}
-	result := rubles(*value)
+	result := Rubles(*value)
 	return &result
 }

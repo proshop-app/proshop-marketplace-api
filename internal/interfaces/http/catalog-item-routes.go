@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/catalogitem"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
@@ -34,20 +36,20 @@ func (t *itemText) UnmarshalJSON(data []byte) error {
 func operatorItemRoutes(deps Deps, guard routeGuard) []route {
 	h := itemHandlers{deps.Items}
 	return []route{
-		{backgroundRequest, http.MethodGet, operatorCatalog + "/items", guard(h.items)},
-		{backgroundRequest, http.MethodGet, operatorCatalog + "/items/{itemId}", guard(h.detail)},
-		{backgroundRequest, http.MethodGet, operatorCatalog + "/items/{itemId}/offers", guard(h.offers)},
-		{backgroundRequest, http.MethodPatch, operatorCatalog + "/items/{itemId}", guard(h.edit)},
-		{backgroundRequest, http.MethodPost, operatorCatalog + "/items/{itemId}/merge", guard(h.merge)},
-		{backgroundRequest, http.MethodGet, operatorCatalog + "/item-merge-jobs/{jobId}", guard(h.job)},
+		{httpkit.BackgroundRequest, http.MethodGet, operatorCatalog + "/items", guard(h.items)},
+		{httpkit.BackgroundRequest, http.MethodGet, operatorCatalog + "/items/{itemId}", guard(h.detail)},
+		{httpkit.BackgroundRequest, http.MethodGet, operatorCatalog + "/items/{itemId}/offers", guard(h.offers)},
+		{httpkit.BackgroundRequest, http.MethodPatch, operatorCatalog + "/items/{itemId}", guard(h.edit)},
+		{httpkit.BackgroundRequest, http.MethodPost, operatorCatalog + "/items/{itemId}/merge", guard(h.merge)},
+		{httpkit.BackgroundRequest, http.MethodGet, operatorCatalog + "/item-merge-jobs/{jobId}", guard(h.job)},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodDelete,
 			operatorCatalog + "/items/{itemId}/offers/{tenantId}/{productId}",
 			guard(h.detach),
 		},
-		{backgroundRequest, http.MethodGet, operatorCatalog + "/item-conflicts", guard(h.conflicts)},
-		{backgroundRequest, http.MethodPost, operatorCatalog + "/item-conflicts/{id}/resolve", guard(h.resolve)},
+		{httpkit.BackgroundRequest, http.MethodGet, operatorCatalog + "/item-conflicts", guard(h.conflicts)},
+		{httpkit.BackgroundRequest, http.MethodPost, operatorCatalog + "/item-conflicts/{id}/resolve", guard(h.resolve)},
 	}
 }
 
@@ -128,7 +130,7 @@ func (h itemHandlers) merge(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, mergeJob(item))
+	httpkit.WriteJSON(w, http.StatusAccepted, mergeJob(item))
 }
 
 func (h itemHandlers) job(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +152,7 @@ func (h itemHandlers) job(w http.ResponseWriter, r *http.Request) {
 		mergeJobReply
 		ErrorCode *string `json:"errorCode"`
 	}{mergeJobReply: mergeJob(item)}
-	writeJSON(w, http.StatusOK, reply)
+	httpkit.WriteJSON(w, http.StatusOK, reply)
 }
 
 func (h itemHandlers) detach(w http.ResponseWriter, r *http.Request) {
@@ -198,5 +200,5 @@ func (h itemHandlers) resolve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, conflictReply(issue))
+	httpkit.WriteJSON(w, http.StatusOK, conflictReply(issue))
 }

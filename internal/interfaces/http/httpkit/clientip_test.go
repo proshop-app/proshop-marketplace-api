@@ -1,4 +1,4 @@
-package http
+package httpkit
 
 import (
 	"net/http/httptest"
@@ -98,7 +98,7 @@ func TestClientIP(t *testing.T) {
 			for _, line := range tc.forwarded {
 				r.Header.Add("X-Forwarded-For", line)
 			}
-			if got := clientIP(r, tc.trusted); got != tc.want {
+			if got := ClientIP(r, tc.trusted); got != tc.want {
 				t.Fatalf("адрес клиента %q, ожидался %q", got, tc.want)
 			}
 		})

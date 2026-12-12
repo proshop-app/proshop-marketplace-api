@@ -1,4 +1,4 @@
-package http
+package httpkit
 
 import (
 	"net"
@@ -6,14 +6,14 @@ import (
 	"strings"
 )
 
-// clientIP — адрес клиента; всё, что зависит от адреса (лимиты, регион), берёт его отсюда.
+// ClientIP — адрес клиента; всё, что зависит от адреса (лимиты, регион), берёт его отсюда.
 // Каждый прокси дописывает в X-Forwarded-For справа адрес того, кто к нему подключился,
 // поэтому верны только trustedProxies правых звеньев цепочки «X-Forwarded-For, RemoteAddr»,
 // а левее лежит то, что прислал сам клиент. Клиент — звено, записанное самым дальним
 // доверенным прокси. Цепочка короче — запрос пришёл изнутри установки мимо края (серверный
 // рендер передаёт адрес покупателя одним звеном), клиент — самое левое звено, как у trust
 // proxy с числом в Express. Без доверенных прокси заголовок не читается.
-func clientIP(r *http.Request, trustedProxies int) string {
+func ClientIP(r *http.Request, trustedProxies int) string {
 	chain := []string{r.RemoteAddr}
 	if trustedProxies > 0 {
 		forwarded := forwardedFor(r.Header)

@@ -1,13 +1,14 @@
 package http
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
 
 	appcart "github.com/proshop-app/proshop-marketplace/internal/application/cart"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
@@ -46,7 +47,7 @@ func TestCartPromoHTTP(t *testing.T) {
 		req := httptest.NewRequest(method, "/api/v1/cart/groups/t1/promo-code", strings.NewReader(`{"code":"BAD"}`))
 		req.Header.Set("X-Marketplace-Money-Unit", "RUB")
 		req.SetPathValue("tenantId", "t1")
-		req = req.WithContext(context.WithValue(req.Context(), keyBuyer, buyer))
+		req = httpkit.WithBuyer(req, buyer)
 		response := httptest.NewRecorder()
 		handler.promo(response, req)
 		if response.Code != http.StatusOK {
@@ -169,7 +170,7 @@ func TestGetCartSnapshotAndExplicitVerification(t *testing.T) {
 	)}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/cart", nil)
 	req.Header.Set("X-Marketplace-Money-Unit", "RUB")
-	req = req.WithContext(context.WithValue(req.Context(), keyBuyer, buyer))
+	req = httpkit.WithBuyer(req, buyer)
 	response := httptest.NewRecorder()
 	handler.get(response, req)
 	var body cartJSON

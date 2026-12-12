@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 )
 
@@ -24,7 +26,7 @@ func (h *operatorHandlers) outboxFailures(w http.ResponseWriter, r *http.Request
 		var err error
 		after, err = strconv.ParseInt(raw, 10, 64)
 		if err != nil {
-			writeError(w, r, ErrInvalidQuery)
+			writeError(w, r, httpkit.ErrInvalidQuery)
 			return
 		}
 	}
@@ -32,7 +34,7 @@ func (h *operatorHandlers) outboxFailures(w http.ResponseWriter, r *http.Request
 		var err error
 		limit, err = strconv.Atoi(raw)
 		if err != nil {
-			writeError(w, r, ErrInvalidQuery)
+			writeError(w, r, httpkit.ErrInvalidQuery)
 			return
 		}
 	}
@@ -42,13 +44,13 @@ func (h *operatorHandlers) outboxFailures(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *operatorHandlers) requeueTask(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("taskId"), 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, r, ErrInvalidQuery)
+		writeError(w, r, httpkit.ErrInvalidQuery)
 		return
 	}
 	h.requeue(w, r, ports.TaskRequeue{ID: id, Limit: 1})
@@ -56,7 +58,7 @@ func (h *operatorHandlers) requeueTask(w http.ResponseWriter, r *http.Request) {
 
 func (h *operatorHandlers) requeueTasks(w http.ResponseWriter, r *http.Request) {
 	body := requeueTasksJSON{Limit: 100}
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -75,5 +77,5 @@ func (h *operatorHandlers) requeue(w http.ResponseWriter, r *http.Request, reque
 		result.IDs = append(result.IDs, result.After)
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, result)
+	httpkit.WriteJSON(w, http.StatusOK, result)
 }

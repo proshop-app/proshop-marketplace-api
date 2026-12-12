@@ -1,6 +1,10 @@
 package http
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+)
 
 func referenceRoutes(deps Deps, operator, reader, machine routeGuard) []route {
 	registry := newReferenceHandlers(deps.Reference, deps.Registerer)
@@ -8,57 +12,57 @@ func referenceRoutes(deps Deps, operator, reader, machine routeGuard) []route {
 
 	return []route{
 		{
-			writeRequest,
+			httpkit.WriteRequest,
 			http.MethodPost,
 			"/api/v1/internal/tenants/{tenantId}/brand-candidates",
 			machine(submitBrandCandidates(deps.CandidateIntake)),
 		},
-		{backgroundRequest, http.MethodGet, synonymSnapshotPath, reader(synonyms.snapshot)},
-		{backgroundRequest, http.MethodGet, operatorSynonymPath + "/rules", operator(synonyms.list)},
-		{backgroundRequest, http.MethodPatch, operatorSynonymPath + "/rules/{id}", operator(synonyms.disable)},
-		{backgroundRequest, http.MethodGet, operatorSynonymPath + "/stop-list", operator(synonyms.stopList)},
-		{backgroundRequest, http.MethodPut, operatorSynonymPath + "/stop-list", operator(synonyms.replaceStopList)},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/reference", operator(registry.summaries)},
+		{httpkit.BackgroundRequest, http.MethodGet, synonymSnapshotPath, reader(synonyms.snapshot)},
+		{httpkit.BackgroundRequest, http.MethodGet, operatorSynonymPath + "/rules", operator(synonyms.list)},
+		{httpkit.BackgroundRequest, http.MethodPatch, operatorSynonymPath + "/rules/{id}", operator(synonyms.disable)},
+		{httpkit.BackgroundRequest, http.MethodGet, operatorSynonymPath + "/stop-list", operator(synonyms.stopList)},
+		{httpkit.BackgroundRequest, http.MethodPut, operatorSynonymPath + "/stop-list", operator(synonyms.replaceStopList)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/reference", operator(registry.summaries)},
 		{
-			importRequest,
+			httpkit.ImportRequest,
 			http.MethodPost,
 			"/api/v1/operator/reference/import",
 			operator(referenceImportBudget(registry.importPackage)),
 		},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/reference/{dict}/entries", operator(registry.list)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/reference/{dict}/entries", operator(registry.list)},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodPost,
 			"/api/v1/operator/reference/{dict}/entries/review",
 			operator(registry.review),
 		},
-		{backgroundRequest, http.MethodGet, "/api/v1/operator/reference/{dict}/entries/{id}", operator(registry.get)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/operator/reference/{dict}/entries/{id}", operator(registry.get)},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodPatch,
 			"/api/v1/operator/reference/{dict}/entries/{id}",
 			operator(registry.update),
 		},
-		{backgroundRequest, http.MethodGet, "/internal/reference", reader(registry.discovery)},
-		{backgroundRequest, http.MethodGet, "/api/v1/internal/reference", reader(registry.discovery)},
-		{readRequest, http.MethodPost, "/api/v1/internal/reference/snapshots", reader(registry.batchSnapshot)},
-		{backgroundRequest, http.MethodGet, "/api/v1/internal/reference/{dict}/snapshot", reader(registry.snapshot)},
-		{backgroundRequest, http.MethodGet, "/api/v1/internal/reference/{dict}/entries/{id}", reader(registry.get)},
-		{backgroundRequest, http.MethodGet, "/internal/reference/{dict}/snapshot", reader(registry.snapshot)},
-		{backgroundRequest, http.MethodPost, "/internal/reference/{dict}/resolve", reader(registry.resolve)},
-		{backgroundRequest, http.MethodGet, "/internal/reference/{dict}/entries", reader(registry.list)},
-		{backgroundRequest, http.MethodPost, "/internal/reference/{dict}/entries", operator(registry.create)},
-		{backgroundRequest, http.MethodGet, "/internal/reference/{dict}/entries/{id}", reader(registry.get)},
-		{backgroundRequest, http.MethodPatch, "/internal/reference/{dict}/entries/{id}", operator(registry.update)},
-		{backgroundRequest, http.MethodPost, "/internal/reference/{dict}/entries/{id}/merge", operator(registry.merge)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/internal/reference", reader(registry.discovery)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/internal/reference", reader(registry.discovery)},
+		{httpkit.ReadRequest, http.MethodPost, "/api/v1/internal/reference/snapshots", reader(registry.batchSnapshot)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/internal/reference/{dict}/snapshot", reader(registry.snapshot)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/api/v1/internal/reference/{dict}/entries/{id}", reader(registry.get)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/internal/reference/{dict}/snapshot", reader(registry.snapshot)},
+		{httpkit.BackgroundRequest, http.MethodPost, "/internal/reference/{dict}/resolve", reader(registry.resolve)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/internal/reference/{dict}/entries", reader(registry.list)},
+		{httpkit.BackgroundRequest, http.MethodPost, "/internal/reference/{dict}/entries", operator(registry.create)},
+		{httpkit.BackgroundRequest, http.MethodGet, "/internal/reference/{dict}/entries/{id}", reader(registry.get)},
+		{httpkit.BackgroundRequest, http.MethodPatch, "/internal/reference/{dict}/entries/{id}", operator(registry.update)},
+		{httpkit.BackgroundRequest, http.MethodPost, "/internal/reference/{dict}/entries/{id}/merge", operator(registry.merge)},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodPost,
 			"/internal/reference/{dict}/entries/{id}/aliases",
 			operator(registry.addAlias),
 		},
 		{
-			backgroundRequest,
+			httpkit.BackgroundRequest,
 			http.MethodDelete,
 			"/internal/reference/{dict}/aliases/{id}",
 			operator(registry.removeAlias),

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -12,17 +14,17 @@ import (
 
 // Отдельные DTO сохраняют служебный контракт магазина в целых копейках.
 type promotionRefundRublesJSON struct {
-	AmountRubles rubles `json:"amountRubles"`
-	On           string `json:"on"`
-	Document     string `json:"document,omitempty"`
-	Note         string `json:"note,omitempty"`
+	AmountRubles httpkit.Rubles `json:"amountRubles"`
+	On           string         `json:"on"`
+	Document     string         `json:"document,omitempty"`
+	Note         string         `json:"note,omitempty"`
 }
 
 type promotionPaymentRublesJSON struct {
 	Refund       *promotionRefundRublesJSON `json:"refund,omitempty"`
 	Status       promotion.PaymentStatus    `json:"status"`
 	PaidOn       string                     `json:"paidOn,omitempty"`
-	AmountRubles rubles                     `json:"amountRubles,omitempty"`
+	AmountRubles httpkit.Rubles             `json:"amountRubles,omitempty"`
 	Document     string                     `json:"document,omitempty"`
 	Note         string                     `json:"note,omitempty"`
 }
@@ -35,7 +37,7 @@ type campaignRublesJSON struct {
 	Position        int                        `json:"position"`
 	Target          promotionTargetJSON        `json:"target"`
 	Period          promotion.Period           `json:"period"`
-	PriceRubles     rubles                     `json:"priceRubles"`
+	PriceRubles     httpkit.Rubles             `json:"priceRubles"`
 	Marking         promotion.Marking          `json:"marking"`
 	ID              ids.UUID                   `json:"id"`
 	TenantName      string                     `json:"tenantName"`
@@ -49,17 +51,17 @@ type campaignRublesJSON struct {
 }
 
 type promotionPlacementRublesJSON struct {
-	Code               string          `json:"code"`
-	Surface            string          `json:"surface"`
-	Title              string          `json:"title"`
-	Positions          []int           `json:"positions"`
-	SlotLimit          int             `json:"slotLimit"`
-	PositionPrices     map[int]rubles  `json:"positionPrices"`
-	DefaultPriceRubles rubles          `json:"defaultPriceRubles"`
-	Active             bool            `json:"active"`
-	Scope              promotion.Scope `json:"scope"`
-	Version            int64           `json:"version"`
-	ExpectedVersion    int64           `json:"expectedVersion,omitempty"`
+	Code               string                 `json:"code"`
+	Surface            string                 `json:"surface"`
+	Title              string                 `json:"title"`
+	Positions          []int                  `json:"positions"`
+	SlotLimit          int                    `json:"slotLimit"`
+	PositionPrices     map[int]httpkit.Rubles `json:"positionPrices"`
+	DefaultPriceRubles httpkit.Rubles         `json:"defaultPriceRubles"`
+	Active             bool                   `json:"active"`
+	Scope              promotion.Scope        `json:"scope"`
+	Version            int64                  `json:"version"`
+	ExpectedVersion    int64                  `json:"expectedVersion,omitempty"`
 }
 
 type promotionDecisionRublesInput struct {
@@ -72,13 +74,13 @@ type promotionDecisionRublesInput struct {
 }
 
 type promotionRevenueDayJSON struct {
-	Day    string `json:"day"`
-	Rubles rubles `json:"rubles"`
+	Day    string         `json:"day"`
+	Rubles httpkit.Rubles `json:"rubles"`
 }
 
 type promotionOverviewJSON struct {
 	Period          promotion.Period             `json:"period"`
-	RevenueRubles   rubles                       `json:"revenueRubles"`
+	RevenueRubles   httpkit.Rubles               `json:"revenueRubles"`
 	ActiveCampaigns int                          `json:"activeCampaigns"`
 	TotalCampaigns  int                          `json:"totalCampaigns"`
 	Fill            apppromotion.Fill            `json:"fill"`
@@ -100,13 +102,13 @@ func campaignMoneyResponse(r *http.Request, state apppromotion.Campaign) any {
 	payment := promotionPaymentRublesJSON{
 		Status:       legacy.Payment.Status,
 		PaidOn:       legacy.Payment.PaidOn,
-		AmountRubles: rubles(legacy.Payment.AmountKopecks),
+		AmountRubles: httpkit.Rubles(legacy.Payment.AmountKopecks),
 		Document:     legacy.Payment.Document,
 		Note:         legacy.Payment.Note,
 	}
 	if refund := legacy.Payment.Refund; refund != nil {
 		payment.Refund = &promotionRefundRublesJSON{
-			AmountRubles: rubles(refund.AmountKopecks),
+			AmountRubles: httpkit.Rubles(refund.AmountKopecks),
 			On:           refund.On,
 			Document:     refund.Document,
 			Note:         refund.Note,
@@ -120,7 +122,7 @@ func campaignMoneyResponse(r *http.Request, state apppromotion.Campaign) any {
 		Position:        legacy.Position,
 		Target:          legacy.Target,
 		Period:          legacy.Period,
-		PriceRubles:     rubles(legacy.PriceKopecks),
+		PriceRubles:     httpkit.Rubles(legacy.PriceKopecks),
 		Marking:         legacy.Marking,
 		ID:              legacy.ID,
 		TenantName:      legacy.TenantName,
@@ -138,9 +140,9 @@ func placementMoneyResponse(r *http.Request, state promotion.PlacementState) any
 	if internalMoneyContract(r) {
 		return placementResponse(state)
 	}
-	prices := make(map[int]rubles, len(state.PositionPrices))
+	prices := make(map[int]httpkit.Rubles, len(state.PositionPrices))
 	for position, value := range state.PositionPrices {
-		prices[position] = rubles(value.Kopecks())
+		prices[position] = httpkit.Rubles(value.Kopecks())
 	}
 	return promotionPlacementRublesJSON{
 		Code:               state.Code,
@@ -149,7 +151,7 @@ func placementMoneyResponse(r *http.Request, state promotion.PlacementState) any
 		Positions:          state.Positions,
 		SlotLimit:          state.SlotLimit,
 		PositionPrices:     prices,
-		DefaultPriceRubles: rubles(state.DefaultPrice.Kopecks()),
+		DefaultPriceRubles: httpkit.Rubles(state.DefaultPrice.Kopecks()),
 		Active:             state.Active,
 		Scope:              state.Scope,
 		Version:            state.Version,
@@ -159,11 +161,11 @@ func placementMoneyResponse(r *http.Request, state promotion.PlacementState) any
 func overviewMoneyResponse(state apppromotion.Overview) promotionOverviewJSON {
 	days := make([]promotionRevenueDayJSON, 0, len(state.RevenueByDay))
 	for _, day := range state.RevenueByDay {
-		days = append(days, promotionRevenueDayJSON{Day: day.Day, Rubles: rubles(day.Kopecks)})
+		days = append(days, promotionRevenueDayJSON{Day: day.Day, Rubles: httpkit.Rubles(day.Kopecks)})
 	}
 	return promotionOverviewJSON{
 		Period:          state.Period,
-		RevenueRubles:   rubles(state.RevenueKopecks),
+		RevenueRubles:   httpkit.Rubles(state.RevenueKopecks),
 		ActiveCampaigns: state.ActiveCampaigns,
 		TotalCampaigns:  state.TotalCampaigns,
 		Fill:            state.Fill,
@@ -177,11 +179,11 @@ func overviewMoneyResponse(state apppromotion.Overview) promotionOverviewJSON {
 func readPromotionDecision(w http.ResponseWriter, r *http.Request) (promotionDecisionInput, error) {
 	var result promotionDecisionInput
 	if internalMoneyContract(r) {
-		err := readJSON(w, r, &result)
+		err := httpkit.ReadJSON(w, r, &result)
 		return result, err
 	}
 	var body promotionDecisionRublesInput
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		return result, err
 	}
 	result = promotionDecisionInput{

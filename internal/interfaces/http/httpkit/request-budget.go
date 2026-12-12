@@ -1,22 +1,28 @@
-package http
+package httpkit
 
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
-type requestClass int
+type Budget struct {
+	RequestTimeout         time.Duration
+	ReferenceImportTimeout time.Duration
+}
+
+type RequestClass int
 
 // Классы маршрутов. Корзина и оформление имеют собственный пул для запросов HTTP.
 const (
-	readRequest requestClass = iota + 1
-	checkoutRequest
-	writeRequest
-	backgroundRequest
-	importRequest
+	ReadRequest RequestClass = iota + 1
+	CheckoutRequest
+	WriteRequest
+	BackgroundRequest
+	ImportRequest
 )
 
 // ErrRequestTimeout — общий срок запроса истёк до начала ответа.
@@ -29,21 +35,21 @@ type budgetWriter struct {
 	expired bool
 }
 
-// requestBudget получает класс из регистрации маршрута: класс выбирает пул базы
+// RequestBudget получает класс из регистрации маршрута: класс выбирает пул базы
 // со своими сроками SQL, общий срок запроса отменяет работу вместе с SQL.
-func requestBudget(class requestClass, deps Deps, next http.HandlerFunc) http.HandlerFunc {
+func RequestBudget(class RequestClass, deps Budget, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		timeout := deps.RequestTimeout
 		database := ports.DatabaseRead
 		switch class {
-		case readRequest:
-		case checkoutRequest:
+		case ReadRequest:
+		case CheckoutRequest:
 			database = ports.DatabaseCheckout
-		case writeRequest:
+		case WriteRequest:
 			database = ports.DatabaseWrite
-		case backgroundRequest:
+		case BackgroundRequest:
 			database = ports.DatabaseBackground
-		case importRequest:
+		case ImportRequest:
 			database = ports.DatabaseBackground
 			timeout = deps.ReferenceImportTimeout
 		default:
@@ -74,7 +80,7 @@ func (w *budgetWriter) WriteHeader(status int) {
 		w.Header().Del("ETag")
 		w.Header().Del("Set-Cookie")
 		w.Header().Set("Cache-Control", "no-store")
-		writeError(w.ResponseWriter, w.request, ErrRequestTimeout)
+		WriteError(w.ResponseWriter, w.request, ErrRequestTimeout)
 		return
 	}
 	w.ResponseWriter.WriteHeader(status)

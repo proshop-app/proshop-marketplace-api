@@ -3,6 +3,8 @@ package http
 import (
 	"net/http"
 
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+
 	apprefund "github.com/proshop-app/proshop-marketplace/internal/application/moneyrefund"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moneyrefund"
@@ -26,9 +28,9 @@ type moneyRefundRetryJSON struct {
 func moneyRefundRoutes(deps Deps, operator, namedOperator routeGuard) []route {
 	h := moneyRefundHandlers{service: deps.MoneyRefunds}
 	return []route{
-		{readRequest, http.MethodGet, moneyRefundsPath, operator(privateBuyer(h.list))},
-		{readRequest, http.MethodGet, moneyRefundPath, operator(privateBuyer(h.detail))},
-		{writeRequest, http.MethodPost, moneyRefundPath + "/retry", namedOperator(privateBuyer(h.retry))},
+		{httpkit.ReadRequest, http.MethodGet, moneyRefundsPath, operator(privateBuyer(h.list))},
+		{httpkit.ReadRequest, http.MethodGet, moneyRefundPath, operator(privateBuyer(h.detail))},
+		{httpkit.WriteRequest, http.MethodPost, moneyRefundPath + "/retry", namedOperator(privateBuyer(h.retry))},
 	}
 }
 
@@ -56,7 +58,7 @@ func (h moneyRefundHandlers) retry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body moneyRefundRetryJSON
-	if err := readJSON(w, r, &body); err != nil {
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
