@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
@@ -65,8 +65,8 @@ func (s *ScheduledWork) WithLock(ctx context.Context, run func(context.Context) 
 
 // Release возвращает интервал после прерванного прохода.
 func (s *ScheduledWork) Release(ctx context.Context) error {
-	return s.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		_, err := core.ExecSQL(ctx, db, releaseScheduledWork, s.name)
+	return s.source.WithNativeConnection(ctx, func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, releaseScheduledWork, s.name)
 		return err
 	})
 }
@@ -75,16 +75,16 @@ func (s *ScheduledWork) Release(ctx context.Context) error {
 // интервал реплика узнаёт чтением: холостая попытка не пишет в базу.
 func (s *ScheduledWork) claim(ctx context.Context) (bool, error) {
 	var claimed bool
-	err := s.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+	err := s.source.WithNativeConnection(ctx, func(ctx context.Context, conn *pgx.Conn) error {
 		var taken bool
-		if err := core.RawSQL(ctx, db, intervalTaken, s.name).Row().Scan(&taken); err != nil {
+		if err := conn.QueryRow(ctx, intervalTaken, s.name).Scan(&taken); err != nil {
 			return err
 		}
 		if taken {
 			return nil
 		}
-		affected, err := core.ExecSQL(ctx, db, claimScheduledWork, s.name, s.interval.Seconds())
-		claimed = affected > 0
+		tag, err := conn.Exec(ctx, claimScheduledWork, s.name, s.interval.Seconds())
+		claimed = tag.RowsAffected() > 0
 		return err
 	})
 	return claimed, err

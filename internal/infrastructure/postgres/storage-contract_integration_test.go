@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	selectGORMPilotWrites = `
+	selectStorageContractWrites = `
 		SELECT
 			(SELECT count(*) FROM buyers),
 			(SELECT count(*) FROM phone_challenges),
@@ -35,12 +35,12 @@ const (
 				UNION ALL SELECT xmin::text FROM outbox
 			) written)`
 
-	selectGORMPilotChallengeCounters = `
+	selectStorageContractChallengeCounters = `
 		SELECT checks, last_checked_at IS NULL
 		FROM phone_challenges
 		WHERE id = $1`
 
-	selectGORMPilotScopeWrites = `
+	selectStorageContractScopeWrites = `
 		SELECT
 			(SELECT count(*) FROM processed_events),
 			(SELECT count(*) FROM outbox),
@@ -51,7 +51,7 @@ const (
 			) written)`
 )
 
-type gormPilotWrites struct {
+type storageContractWrites struct {
 	buyers     int
 	challenges int
 	processed  int
@@ -59,24 +59,24 @@ type gormPilotWrites struct {
 	xids       int
 }
 
-type gormPilotChallengeResult struct {
+type storageContractChallengeResult struct {
 	status buyer.ChallengeStatus
 	err    error
 }
 
-type gormPilotScopeInput struct {
+type storageContractScopeInput struct {
 	id          ids.UUID
 	phone       buyer.Phone
 	providerRef string
 	rollback    bool
 }
 
-type gormPilotQueryTrace struct {
+type storageContractQueryTrace struct {
 	mu         sync.Mutex
 	operations []string
 }
 
-func TestGORMPilotSharesNativeTransaction(t *testing.T) {
+func TestStorageContractSharesNativeTransaction(t *testing.T) {
 	failure := errors.New("сбой сценария")
 
 	for _, outcome := range []string{"commit", "rollback", "panic"} {
@@ -91,13 +91,13 @@ func TestGORMPilotSharesNativeTransaction(t *testing.T) {
 				return uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 					tx.AfterCommit(func() {
 						observations++
-						observationError = gormPilotExpectWrites(ctx, pool, 1)
+						observationError = storageContractExpectWrites(ctx, pool, 1)
 					})
 
-					if err := gormPilotWrite(ctx, tx); err != nil {
+					if err := storageContractWrite(ctx, tx); err != nil {
 						return err
 					}
-					if err := gormPilotExpectWrites(ctx, pool, 0); err != nil {
+					if err := storageContractExpectWrites(ctx, pool, 0); err != nil {
 						return fmt.Errorf("записи не видны другому соединению до commit: %w", err)
 					}
 
@@ -138,7 +138,7 @@ func TestGORMPilotSharesNativeTransaction(t *testing.T) {
 			if outcome == "commit" {
 				want = 1
 			}
-			if err := gormPilotExpectWrites(ctx, pool, want); err != nil {
+			if err := storageContractExpectWrites(ctx, pool, want); err != nil {
 				t.Fatal(err)
 			}
 			if observations != want || observationError != nil {
@@ -148,7 +148,7 @@ func TestGORMPilotSharesNativeTransaction(t *testing.T) {
 	}
 }
 
-func TestGORMPilotSwallowedErrorRollsBackNativeWrites(t *testing.T) {
+func TestStorageContractSwallowedErrorRollsBackNativeWrites(t *testing.T) {
 	pool := testPool(t)
 	uow := postgres.NewUnitOfWork(pool)
 	ctx := context.Background()
@@ -160,7 +160,7 @@ func TestGORMPilotSwallowedErrorRollsBackNativeWrites(t *testing.T) {
 			observed = true
 		})
 
-		if err := gormPilotWrite(ctx, tx); err != nil {
+		if err := storageContractWrite(ctx, tx); err != nil {
 			return err
 		}
 
@@ -177,12 +177,12 @@ func TestGORMPilotSwallowedErrorRollsBackNativeWrites(t *testing.T) {
 	if observed {
 		t.Fatal("AfterCommit не вызывается после отказа commit")
 	}
-	if err := gormPilotExpectWrites(ctx, pool, 0); err != nil {
+	if err := storageContractExpectWrites(ctx, pool, 0); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestGORMPilotSingleConnectionLifecycle(t *testing.T) {
+func TestStorageContractSingleConnectionLifecycle(t *testing.T) {
 	failure := errors.New("сбой сценария")
 
 	for _, outcome := range []string{"commit", "rollback", "panic", "cancel"} {
@@ -218,7 +218,7 @@ func TestGORMPilotSingleConnectionLifecycle(t *testing.T) {
 						})
 					})
 
-					if err := gormPilotWrite(ctx, tx); err != nil {
+					if err := storageContractWrite(ctx, tx); err != nil {
 						return err
 					}
 
@@ -290,16 +290,16 @@ func TestGORMPilotSingleConnectionLifecycle(t *testing.T) {
 			if committed {
 				want = 1
 			}
-			if err := gormPilotExpectWrites(context.Background(), observerPool, want); err != nil {
+			if err := storageContractExpectWrites(context.Background(), observerPool, want); err != nil {
 				t.Fatal(err)
 			}
 		})
 	}
 }
 
-func TestGORMPilotChallengeConcurrentCAS(t *testing.T) {
+func TestStorageContractChallengeConcurrentCAS(t *testing.T) {
 	uow := postgres.NewUnitOfWork(testPool(t))
-	challenge := gormPilotChallenge()
+	challenge := storageContractChallenge()
 	if err := do(t, uow, func(ctx context.Context, tx ports.Tx) error {
 		return tx.Challenges().Add(ctx, challenge)
 	}); err != nil {
@@ -311,11 +311,11 @@ func TestGORMPilotChallengeConcurrentCAS(t *testing.T) {
 
 	ready := make(chan error, 2)
 	start := make(chan struct{})
-	results := make(chan gormPilotChallengeResult, 2)
+	results := make(chan storageContractChallengeResult, 2)
 
 	for _, status := range []buyer.CallStatus{buyer.CallConfirmed, buyer.CallExpired} {
 		go func() {
-			result := gormPilotChallengeResult{}
+			result := storageContractChallengeResult{}
 			result.err = uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 				loaded, err := tx.Challenges().Get(ctx, buyerB)
 				ready <- err
@@ -356,7 +356,7 @@ func TestGORMPilotChallengeConcurrentCAS(t *testing.T) {
 		conflicts int
 	)
 	for range 2 {
-		var result gormPilotChallengeResult
+		var result storageContractChallengeResult
 
 		select {
 		case result = <-results:
@@ -394,10 +394,10 @@ func TestGORMPilotChallengeConcurrentCAS(t *testing.T) {
 	}
 }
 
-func TestGORMPilotColdConcurrentScopes(t *testing.T) {
+func TestStorageContractColdConcurrentScopes(t *testing.T) {
 	pool := testPool(t)
 	seed := postgres.NewUnitOfWork(pool)
-	inputs := []gormPilotScopeInput{
+	inputs := []storageContractScopeInput{
 		{
 			id:          buyerA,
 			phone:       "70000000001",
@@ -536,13 +536,13 @@ func TestGORMPilotColdConcurrentScopes(t *testing.T) {
 
 	var processed, outbox, xids int
 
-	err := pool.QueryRow(ctx, selectGORMPilotScopeWrites, string(buyerB)).Scan(&processed, &outbox, &xids)
+	err := pool.QueryRow(ctx, selectStorageContractScopeWrites, string(buyerB)).Scan(&processed, &outbox, &xids)
 	if err != nil || processed != 1 || outbox != 1 || xids != 1 {
 		t.Fatalf("GORM и raw фиксируются только в своей транзакции: %d/%d, xid=%d, %v", processed, outbox, xids, err)
 	}
 }
 
-func TestGORMPilotPreservesAggregateTimestamps(t *testing.T) {
+func TestStorageContractPreservesAggregateTimestamps(t *testing.T) {
 	for _, timestamp := range []time.Time{{}, at(0)} {
 		t.Run(timestamp.Format(time.RFC3339), func(t *testing.T) {
 			uow := postgres.NewUnitOfWork(testPool(t))
@@ -600,10 +600,10 @@ func TestGORMPilotPreservesAggregateTimestamps(t *testing.T) {
 	}
 }
 
-func TestGORMPilotBuyerReadQueryCount(t *testing.T) {
+func TestStorageContractBuyerReadQueryCount(t *testing.T) {
 	seedPool := testPool(t)
 	seedBuyer(t, postgres.NewUnitOfWork(seedPool), buyerA, "70000000001")
-	trace := &gormPilotQueryTrace{}
+	trace := &storageContractQueryTrace{}
 	config := seedPool.Config()
 	config.ConnConfig.Tracer = trace
 	ctx := context.Background()
@@ -635,10 +635,10 @@ func TestGORMPilotBuyerReadQueryCount(t *testing.T) {
 	}
 }
 
-func TestGORMPilotChallengeZeroAndNullUpdates(t *testing.T) {
+func TestStorageContractChallengeZeroAndNullUpdates(t *testing.T) {
 	pool := testPool(t)
 	uow := postgres.NewUnitOfWork(pool)
-	challenge := gormPilotChallenge()
+	challenge := storageContractChallenge()
 	challenge.Observe(buyer.CallPending, at(1))
 
 	if err := do(t, uow, func(ctx context.Context, tx ports.Tx) error {
@@ -666,7 +666,7 @@ func TestGORMPilotChallengeZeroAndNullUpdates(t *testing.T) {
 		checks    int
 		lastIsNil bool
 	)
-	err := pool.QueryRow(context.Background(), selectGORMPilotChallengeCounters, string(buyerB)).Scan(
+	err := pool.QueryRow(context.Background(), selectStorageContractChallengeCounters, string(buyerB)).Scan(
 		&checks,
 		&lastIsNil,
 	)
@@ -694,7 +694,7 @@ func TestGORMPilotChallengeZeroAndNullUpdates(t *testing.T) {
 	}
 }
 
-func TestGORMPilotMissingLookupContracts(t *testing.T) {
+func TestStorageContractMissingLookupContracts(t *testing.T) {
 	uow := postgres.NewUnitOfWork(testPool(t))
 
 	if err := do(t, uow, func(ctx context.Context, tx ports.Tx) error {
@@ -711,7 +711,7 @@ func TestGORMPilotMissingLookupContracts(t *testing.T) {
 	}
 }
 
-func gormPilotChallenge() *buyer.Challenge {
+func storageContractChallenge() *buyer.Challenge {
 	return buyer.NewChallenge(
 		buyerB,
 		"70000000001",
@@ -725,11 +725,11 @@ func gormPilotChallenge() *buyer.Challenge {
 	)
 }
 
-func gormPilotWrite(ctx context.Context, tx ports.Tx) error {
+func storageContractWrite(ctx context.Context, tx ports.Tx) error {
 	if err := tx.Buyers().Add(ctx, buyer.New(buyerA, "70000000001", at(0))); err != nil {
 		return err
 	}
-	if err := tx.Challenges().Add(ctx, gormPilotChallenge()); err != nil {
+	if err := tx.Challenges().Add(ctx, storageContractChallenge()); err != nil {
 		return err
 	}
 	if fresh, err := tx.Inbox().MarkProcessed(ctx, "topic:0:1", at(0)); err != nil || !fresh {
@@ -745,10 +745,10 @@ func gormPilotWrite(ctx context.Context, tx ports.Tx) error {
 	})
 }
 
-func gormPilotExpectWrites(ctx context.Context, pool *pgxpool.Pool, want int) error {
-	var actual gormPilotWrites
+func storageContractExpectWrites(ctx context.Context, pool *pgxpool.Pool, want int) error {
+	var actual storageContractWrites
 
-	err := pool.QueryRow(ctx, selectGORMPilotWrites).Scan(
+	err := pool.QueryRow(ctx, selectStorageContractWrites).Scan(
 		&actual.buyers,
 		&actual.challenges,
 		&actual.processed,
@@ -758,7 +758,7 @@ func gormPilotExpectWrites(ctx context.Context, pool *pgxpool.Pool, want int) er
 	if err != nil {
 		return err
 	}
-	expected := gormPilotWrites{
+	expected := storageContractWrites{
 		buyers:     want,
 		challenges: want,
 		processed:  want,
@@ -772,7 +772,7 @@ func gormPilotExpectWrites(ctx context.Context, pool *pgxpool.Pool, want int) er
 	return nil
 }
 
-func (trace *gormPilotQueryTrace) TraceQueryStart(
+func (trace *storageContractQueryTrace) TraceQueryStart(
 	ctx context.Context,
 	_ *pgx.Conn,
 	data pgx.TraceQueryStartData,
@@ -787,4 +787,4 @@ func (trace *gormPilotQueryTrace) TraceQueryStart(
 	return ctx
 }
 
-func (*gormPilotQueryTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+func (*storageContractQueryTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}

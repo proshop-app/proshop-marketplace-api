@@ -6,10 +6,9 @@ import (
 	"slices"
 	"time"
 
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -78,43 +77,59 @@ func (q *TaskQueue) NextWorkByKind(ctx context.Context, request ports.ClaimReque
 		return nil, err
 	}
 	next := map[string]time.Time{}
-	err = q.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		rows, err := core.RawSQL(
+	err = q.source.WithNativeConnection(ctx, func(ctx context.Context, conn *pgx.Conn) error {
+		rows, err := conn.Query(
 			ctx,
-			db,
 			nextOutboxWork,
-			append([]string{}, request.Kinds...),
-			append([]string{}, request.ExcludeKinds...),
+			workDeadlineKinds(request.Kinds),
+			workDeadlineKinds(request.ExcludeKinds),
 			ports.ClaimLaneVisits,
 			string(slots),
 			request.Gate.Key,
-			append([]string{}, request.Gate.Kinds...),
+			workDeadlineKinds(request.Gate.Kinds),
 			max(1, request.PerTenant),
 			claimAfter(request.After),
-			append([]string{}, request.OrderedKinds...),
-		).Rows()
+			workDeadlineKinds(request.OrderedKinds),
+		)
 		if err != nil {
 			return err
 		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var kind string
-			var at time.Time
-			if err := rows.Scan(&kind, &at); err != nil {
-				return err
-			}
-			next[kind] = at
-		}
-		return rows.Err()
+		return readWorkDeadlines(rows, next)
 	})
 	return next, err
+}
+
+// Пустой массив SQL выбирает все виды. nil передавался бы как NULL.
+func workDeadlineKinds(kinds []string) []string {
+	if kinds == nil {
+		return []string{}
+	}
+	return kinds
+}
+
+func readWorkDeadlines(rows pgx.Rows, next map[string]time.Time) (err error) {
+	defer func() {
+		rows.Close()
+		if rowsErr := rows.Err(); err == nil {
+			err = rowsErr
+		}
+	}()
+	for rows.Next() {
+		var kind string
+		var at time.Time
+		if err := rows.Scan(&kind, &at); err != nil {
+			return err
+		}
+		next[kind] = at
+	}
+	return nil
 }
 
 // NextTaxonomyWork читает срок ближайшей незавершённой страницы по индексу.
 func (q *TaskQueue) NextTaxonomyWork(ctx context.Context) (time.Time, error) {
 	var next *time.Time
-	err := q.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		return core.RawSQL(ctx, db, nextTaxonomyWork).Row().Scan(&next)
+	err := q.source.WithNativeConnection(ctx, func(ctx context.Context, conn *pgx.Conn) error {
+		return conn.QueryRow(ctx, nextTaxonomyWork).Scan(&next)
 	})
 	return workTime(next), err
 }

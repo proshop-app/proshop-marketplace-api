@@ -92,7 +92,7 @@ func TestOfferStatusBatchSQLAndPartialDelivery(t *testing.T) {
 				}
 			}
 			config := pool.Config()
-			trace := &gormPilotQueryTrace{}
+			trace := &storageContractQueryTrace{}
 			config.ConnConfig.Tracer = trace
 			traced, err := pgxpool.NewWithConfig(ctx, config)
 			if err != nil {

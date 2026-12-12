@@ -308,7 +308,7 @@ func TestBulkApprovalQueryCount(t *testing.T) {
 	for _, mode := range []string{"single", "bulk", "selector"} {
 		t.Run(mode, func(t *testing.T) {
 			seedPool, _, _, cases := seedBulkApproval(t, 201, 1000)
-			trace := &gormPilotQueryTrace{}
+			trace := &storageContractQueryTrace{}
 			config := seedPool.Config()
 			config.ConnConfig.Tracer = trace
 			ctx := context.Background()

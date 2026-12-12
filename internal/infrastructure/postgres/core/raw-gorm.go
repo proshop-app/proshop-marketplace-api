@@ -97,14 +97,20 @@ func sendConnectionBatch(
 }
 
 func consumeBatch(ctx context.Context, results pgx.BatchResults, consume func(pgx.BatchResults) error) (err error) {
+	returned := false
 	defer func() {
 		closeErr := results.Close()
-		if err == nil {
-			err = closeErr
-		} else if closeErr != nil {
-			slog.ErrorContext(ctx, "Закрытие пачки PostgreSQL после ошибки чтения", "err", closeErr)
+		if closeErr == nil {
+			return
 		}
+		if returned && err == nil {
+			err = closeErr
+			return
+		}
+		slog.ErrorContext(ctx, "Не удалось закрыть пачку PostgreSQL после прерванного чтения", "err", closeErr)
 	}()
 
-	return consume(results)
+	err = consume(results)
+	returned = true
+	return err
 }
