@@ -25,11 +25,14 @@ const (
 	// checkoutReadColumns — колонки чтения: номер выдаёт база при вставке, в запись он не входит.
 	checkoutReadColumns = checkoutColumns + `, number`
 
-	// selectCheckout дополняется условием отбора.
 	selectCheckout = `
 		SELECT ` + checkoutReadColumns + `
 		FROM checkouts
 		WHERE `
+	selectCheckoutByID       = selectCheckout + `id = $1`
+	selectCheckoutForBuyer   = selectCheckout + `id = $1 AND buyer_id = $2`
+	selectCheckoutForUpdate  = selectCheckoutByID + ` FOR NO KEY UPDATE`
+	selectCheckoutByBuyerKey = selectCheckout + `buyer_id = $1 AND idempotency_key = $2`
 
 	insertCheckout = `
 		INSERT INTO checkouts (` + checkoutColumns + `)
@@ -39,9 +42,6 @@ const (
 	groupColumns = `
 		tenant_id, external_checkout_id, lines, goods, quote_status, quote_reason, delivery_cost,
 		min_days, max_days, quote_expires_at, order_progress, tracking`
-
-	// lockCheckout — условие чтения покупки под запись: строка заблокирована до конца транзакции.
-	lockCheckout = `id = $1 FOR NO KEY UPDATE`
 )
 
 // Checkouts — покупки в PostgreSQL.
@@ -96,23 +96,23 @@ type groupRow struct {
 
 // Get — покупка.
 func (r *Checkouts) Get(ctx context.Context, id ids.UUID) (*checkout.Checkout, error) {
-	return r.one(ctx, `id = $1`, string(id))
+	return r.one(ctx, selectCheckoutByID, string(id))
 }
 
 // GetForBuyer проверяет владельца до разбора покупки и групп.
 func (r *Checkouts) GetForBuyer(ctx context.Context, buyerID, id ids.UUID) (*checkout.Checkout, error) {
-	return r.one(ctx, `id = $1 AND buyer_id = $2`, string(id), string(buyerID))
+	return r.one(ctx, selectCheckoutForBuyer, string(id), string(buyerID))
 }
 
 // GetForUpdate — покупка под запись: параллельная запись той же покупки ждёт конца транзакции,
 // а не проигрывает условное обновление версии.
 func (r *Checkouts) GetForUpdate(ctx context.Context, id ids.UUID) (*checkout.Checkout, error) {
-	return r.one(ctx, lockCheckout, string(id))
+	return r.one(ctx, selectCheckoutForUpdate, string(id))
 }
 
 // ByKey — покупка покупателя по ключу идемпотентности.
 func (r *Checkouts) ByKey(ctx context.Context, buyerID ids.UUID, key string) (*checkout.Checkout, error) {
-	return r.one(ctx, `buyer_id = $1 AND idempotency_key = $2`, string(buyerID), key)
+	return r.one(ctx, selectCheckoutByBuyerKey, string(buyerID), key)
 }
 
 // Add сохраняет новую покупку с группами.
@@ -168,10 +168,10 @@ func (r *Checkouts) Update(ctx context.Context, c *checkout.Checkout) error {
 	return r.UpdateMany(ctx, []*checkout.Checkout{c})
 }
 
-func (r *Checkouts) one(ctx context.Context, where string, args ...any) (*checkout.Checkout, error) {
+func (r *Checkouts) one(ctx context.Context, query string, args ...any) (*checkout.Checkout, error) {
 	var row checkoutRow
 
-	err := rawSQL(ctx, r.db, selectCheckout+where, args...).Row().Scan(row.targets()...)
+	err := rawSQL(ctx, r.db, query, args...).Row().Scan(row.targets()...)
 	if notFound(err) {
 		return nil, checkout.ErrNotFound
 	}

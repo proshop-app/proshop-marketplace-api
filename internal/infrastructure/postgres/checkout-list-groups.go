@@ -80,30 +80,40 @@ func (r *Checkouts) loadGroups(ctx context.Context, states []checkout.State) (_ 
 		return loadedGroups{}, fmt.Errorf("группы списка покупок: %w", err)
 	}
 	defer func() { keepRowsCloseError(&err, rows.Close()) }()
+	if err := loaded.scan(rows, states, byID); err != nil {
+		return loadedGroups{}, err
+	}
+	loaded.markVersionConflicts(states)
+	return loaded, nil
+}
+
+func (l loadedGroups) scan(rows *sql.Rows, states []checkout.State, byID map[ids.UUID]int) error {
 	for rows.Next() {
 		var row checkoutListGroupRow
 		if err := row.scan(rows); err != nil {
-			return loadedGroups{}, err
+			return err
 		}
 		i, found := byID[ids.UUID(row.id)]
 		if !found {
-			return loadedGroups{}, fmt.Errorf("не прочитан ключ покупки группы %q", row.id)
+			return fmt.Errorf("не прочитан ключ покупки группы %q", row.id)
 		}
-		loaded.add(&row, &states[i])
+		l.add(&row, &states[i])
 	}
-	if err := rows.Err(); err != nil {
-		return loadedGroups{}, err
-	}
+	return rows.Err()
+}
+
+// markVersionConflicts различает смену версии и отсутствие групп у той же версии:
+// во втором случае LEFT JOIN вернул строку без группы, и scan уже записал ошибку чтения.
+func (l loadedGroups) markVersionConflicts(states []checkout.State) {
 	for _, state := range states {
-		if _, found := loaded.failed[state.ID]; !found && len(state.Groups) == 0 {
-			loaded.failed[state.ID] = []checkout.ReadFailure{{
+		if _, found := l.failed[state.ID]; !found && len(state.Groups) == 0 {
+			l.failed[state.ID] = []checkout.ReadFailure{{
 				ID:      state.ID,
 				BuyerID: state.BuyerID,
 				Cause:   checkout.ErrConflict,
 			}}
 		}
 	}
-	return loaded, nil
 }
 
 func (row *checkoutListGroupRow) scan(rows *sql.Rows) error {

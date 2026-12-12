@@ -183,7 +183,6 @@ lines internal/infrastructure/postgres/Checkouts.Add	46
 lines internal/infrastructure/postgres/Checkouts.List	59
 lines internal/infrastructure/postgres/Checkouts.PickupHistory	42
 lines internal/infrastructure/postgres/Checkouts.ReconcileDue	42
-lines internal/infrastructure/postgres/Checkouts.loadGroups	46
 lines internal/infrastructure/postgres/IndexRebuildLock.WithLock	60
 lines internal/infrastructure/postgres/ItemContentSource.CopyableVariants	48
 lines internal/infrastructure/postgres/ModerationCases.Save	55

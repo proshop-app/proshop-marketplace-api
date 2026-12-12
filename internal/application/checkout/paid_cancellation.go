@@ -36,7 +36,7 @@ func (s *Service) enqueuePaidCancellation(ctx context.Context, request orderTask
 }
 
 func (s *Service) retryPaidCancellation(ctx context.Context, request orderTask, tenant ids.TenantID) error {
-	current, err := s.LoadForBuyer(ctx, request.BuyerID, request.CheckoutID)
+	current, err := readCheckoutForPaidCancellation(ctx, s, request)
 	if err != nil {
 		return err
 	}
@@ -63,6 +63,29 @@ func (s *Service) retryPaidCancellation(ctx context.Context, request orderTask, 
 	}
 	_, err = s.saveBuyerOrder(ctx, request.BuyerID, request.CheckoutID, tenant, order)
 	return err
+}
+
+func readCheckoutForPaidCancellation(
+	ctx context.Context,
+	reader ports.CheckoutBuyerReader,
+	request orderTask,
+) (*checkout.Checkout, error) {
+	for {
+		current, err := reader.LoadForBuyer(ctx, request.BuyerID, request.CheckoutID)
+		if !errors.Is(err, checkout.ErrConflict) {
+			return current, err
+		}
+
+		// UnitOfWork присоединяет ошибку отката. Такой сбой должен обработать исполнитель задачи.
+		var joined interface{ Unwrap() []error }
+		if errors.As(err, &joined) {
+			return nil, err
+		}
+		// Повторяем только чтение после отката. Команда магазину ещё не отправлена.
+		if err := waitUpdate(ctx); err != nil {
+			return nil, err
+		}
+	}
 }
 
 func (s *Service) cancelPaidAtShop(
