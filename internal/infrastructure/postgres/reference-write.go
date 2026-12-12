@@ -60,7 +60,7 @@ func (r *References) Save(ctx context.Context, saved, deleted []*reference.Entry
 	if len(expected) == 0 {
 		return nil
 	}
-	err := core.SendBatch(ctx, r.db, batch, func(results pgx.BatchResults) error {
+	err := r.connection.SendBatchNative(ctx, batch, func(results pgx.BatchResults) error {
 		for _, check := range expected {
 			tag, err := results.Exec()
 			if err == nil && check.conditional && tag.RowsAffected() == 0 {

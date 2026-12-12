@@ -179,13 +179,7 @@ lines internal/infrastructure/postgres/Checkouts.ReconcileDue	42
 lines internal/infrastructure/postgres/ItemContentSource.CopyableVariants	48
 lines internal/infrastructure/postgres/ModerationCases.Save	55
 lines internal/infrastructure/postgres/Offers.tileRows	45
-lines internal/infrastructure/postgres/Participants.Add	45
-lines internal/infrastructure/postgres/Participants.List	41
-lines internal/infrastructure/postgres/Participants.Sellers	42
-lines internal/infrastructure/postgres/Participants.Update	47
-lines internal/infrastructure/postgres/Products.SaveIdentities	45
 lines internal/infrastructure/postgres/Promotions.Select	47
-lines internal/infrastructure/postgres/References.Changes	49
 lines internal/infrastructure/postgres/RefundQueries.Projection	43
 lines internal/infrastructure/postgres/Registry.Save	41
 lines internal/infrastructure/postgres/StoreCards.Rollup	44
@@ -193,7 +187,6 @@ lines internal/infrastructure/postgres/StoreCards.Save	52
 lines internal/infrastructure/postgres/claimOutboxTasks	56
 lines internal/infrastructure/postgres/domainState	47
 lines internal/infrastructure/postgres/groupRow.checkoutGroup	42
-lines internal/infrastructure/postgres/itemLinks.Candidates	65
 lines internal/infrastructure/postgres/pgtest/Pool	48
 lines internal/infrastructure/postgres/queueAliases	41
 lines internal/infrastructure/postgres/queueEntry	44

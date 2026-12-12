@@ -29,7 +29,10 @@ const (
 func (r *Taxonomy) LatestRelease(ctx context.Context) (*taxonomy.ReleaseRecord, error) {
 	var record taxonomy.ReleaseRecord
 	var raw []byte
-	err := core.RawSQL(ctx, r.db, lastRelease).Row().Scan(
+	err := r.connection.ScanNative(
+		ctx,
+		lastRelease,
+		nil,
 		&record.Version,
 		&record.Checksum,
 		&record.PublishedVersion,
@@ -60,12 +63,12 @@ func (r *Taxonomy) RecordRelease(
 	if err != nil {
 		return err
 	}
-	_, err = core.ExecSQL(ctx, r.db, insertRelease, release.Version, release.Checksum, version, raw)
+	_, err = r.connection.ExecNative(ctx, insertRelease, release.Version, release.Checksum, version, raw)
 	return err
 }
 
 // MarkRollback сохраняет версию восстановленного снимка в той же транзакции.
 func (r *Taxonomy) MarkRollback(ctx context.Context, release, version int64) error {
-	_, err := core.ExecSQL(ctx, r.db, markTaxonomyRollback, release, version)
+	_, err := r.connection.ExecNative(ctx, markTaxonomyRollback, release, version)
 	return err
 }

@@ -138,46 +138,58 @@ func (r *Products) SaveMany(ctx context.Context, products []*catalog.Product) er
 	return nil
 }
 
-func (r *Products) saveURLs(ctx context.Context, writes productWrites) (_ map[ids.OfferID]string, err error) {
-	rows, err := core.RawSQL(ctx, r.db, saveProducts, writes.args()...).Rows()
+func (r *Products) saveURLs(ctx context.Context, writes productWrites) (map[ids.OfferID]string, error) {
+	result, err := readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: saveProducts, args: writes.args()},
+		func(rows core.Rows) (map[ids.OfferID]string, error) {
+			urls := make(map[ids.OfferID]string, len(writes.products))
+			for rows.Next() {
+				var key ids.OfferID
+				var url string
+				if err := rows.Scan(&key.Tenant, &key.Product, &url); err != nil {
+					return nil, fmt.Errorf("адрес сохранённого товара: %w", err)
+				}
+				urls[key] = url
+			}
+			return urls, nil
+		},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("запись пачки товаров: %w", err)
+		return result, fmt.Errorf("запись пачки товаров: %w", err)
 	}
-	defer func() { core.KeepRowsCloseError(&err, rows.Close()) }()
-	urls := make(map[ids.OfferID]string, len(writes.products))
-	for rows.Next() {
-		var key ids.OfferID
-		var url string
-		if err := rows.Scan(&key.Tenant, &key.Product, &url); err != nil {
-			return nil, fmt.Errorf("адрес сохранённого товара: %w", err)
-		}
-		urls[key] = url
-	}
-	return urls, rows.Err()
+	return result, nil
 }
 
 // GetMany читает товары списка одним запросом по первичному ключу.
 func (r *Products) GetMany(ctx context.Context, keys []ids.OfferID) (map[ids.OfferID]*catalog.Product, error) {
 	tenants, products := core.OfferKeyColumns(keys)
-	rows, err := core.RawSQL(ctx, r.db, selectProductBatch, tenants, products).Rows()
+	result, err := readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectProductBatch, args: []any{tenants, products}},
+		func(rows core.Rows) (map[ids.OfferID]*catalog.Product, error) {
+			found := make(map[ids.OfferID]*catalog.Product, len(keys))
+			for rows.Next() {
+				var row productRow
+				if err := rows.Scan(row.targets()...); err != nil {
+					return nil, err
+				}
+				product, err := row.product()
+				if err != nil {
+					return nil, err
+				}
+				state := product.State()
+				found[ids.OfferID{Tenant: state.TenantID, Product: state.ProductID}] = product
+			}
+			return found, nil
+		},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("пачка товаров: %w", err)
+		return result, fmt.Errorf("пачка товаров: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-	found := make(map[ids.OfferID]*catalog.Product, len(keys))
-	for rows.Next() {
-		var row productRow
-		if err := rows.Scan(row.targets()...); err != nil {
-			return nil, fmt.Errorf("пачка товаров: %w", err)
-		}
-		product, err := row.product()
-		if err != nil {
-			return nil, err
-		}
-		state := product.State()
-		found[ids.OfferID{Tenant: state.TenantID, Product: state.ProductID}] = product
-	}
-	return found, rows.Err()
+	return result, nil
 }
 
 func productWritesOf(products []*catalog.Product) (productWrites, error) {

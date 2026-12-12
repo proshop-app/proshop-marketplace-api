@@ -30,7 +30,7 @@ func executeNative(ctx context.Context, conn *pgx.Conn, operation func(context.C
 	if err != nil {
 		return fmt.Errorf("начало транзакции: %w", err)
 	}
-	defer finishNative(ctx, tx, &err)
+	defer finishNative(ctx, tx.Rollback, &err)
 
 	if err = operation(ctx, tx); err != nil {
 		return err
@@ -44,14 +44,14 @@ func executeNative(ctx context.Context, conn *pgx.Conn, operation func(context.C
 	return nil
 }
 
-func finishNative(ctx context.Context, tx pgx.Tx, err *error) {
+func finishNative(ctx context.Context, rollback func(context.Context) error, err *error) {
 	if ctx.Err() != nil {
 		// Откат нужен и после отмены запроса. При отказе pgx закрывает соединение.
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), nativeRollbackTimeout)
 		defer cancel()
 	}
-	cause := tx.Rollback(ctx)
+	cause := rollback(ctx)
 	if cause == nil || errors.Is(cause, pgx.ErrTxClosed) {
 		return
 	}

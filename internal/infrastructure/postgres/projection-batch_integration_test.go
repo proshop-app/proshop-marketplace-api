@@ -16,6 +16,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
+	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
 const (
@@ -60,6 +61,11 @@ func TestProjectionBatchWritesAndRollsBackTogether(t *testing.T) {
 	if err := projector.ApplyProducts(ctx, batch(2)); err != nil {
 		t.Fatal(err)
 	}
+	for _, revision := range []int64{1, 2} {
+		if err := projector.ApplyProducts(ctx, batch(revision)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	assertBatchProducts(t, pool, [5]int64{batchProductCount, 2, 2, 2, 2})
 	err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		products, err := tx.Products().GetMany(ctx, batchKeys())
@@ -86,6 +92,65 @@ func TestProjectionBatchWritesAndRollsBackTogether(t *testing.T) {
 		t.Fatal("конфликт версии одного товара должен откатить пачку", err)
 	}
 	assertBatchProducts(t, pool, [5]int64{batchProductCount, 2, 2, 2, 12})
+}
+
+func TestProjectionKeepsNullAndZeroSignals(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	uow := postgres.NewUnitOfWork(pool)
+	projector := seedProjectionIntake(ctx, t, uow, pool, 0)
+	event := appcatalog.StockEvent{
+		TenantID:  "t0",
+		ProductID: "null-signals",
+		Stock:     catalog.StockSignal{Revision: 2, At: at(2), Available: 0},
+	}
+	if err := projector.ApplyStock(ctx, event); err != nil {
+		t.Fatal(err)
+	}
+	withoutPrice := readProjectionSignals(t, uow, event)
+	if !withoutPrice.HasStock || withoutPrice.Available != 0 || withoutPrice.HasPrice ||
+		withoutPrice.SalesCount != nil || !withoutPrice.StockAt.Equal(at(2)) || !withoutPrice.PriceAt.IsZero() {
+		t.Fatalf("пустая цена и нулевой остаток: %+v", withoutPrice)
+	}
+	event.Price = &catalog.PriceSignal{Price: money.FromKopecks(0), At: at(3)}
+	if err := projector.ApplyStock(ctx, event); err != nil {
+		t.Fatal(err)
+	}
+	want := readProjectionSignals(t, uow, event)
+	if !want.HasPrice || want.Price.Kopecks() != 0 || !want.PriceAt.Equal(at(3)) ||
+		want.Version != withoutPrice.Version+1 {
+		t.Fatalf("нулевая цена и время её публикации: %+v", want)
+	}
+	if err := projector.ApplyStock(ctx, event); err != nil {
+		t.Fatal(err)
+	}
+	event.Stock = catalog.StockSignal{Revision: 1, At: at(4), Available: 9}
+	event.Price = &catalog.PriceSignal{Price: money.FromKopecks(100), At: at(1)}
+	if err := projector.ApplyStock(ctx, event); err != nil {
+		t.Fatal(err)
+	}
+	got := readProjectionSignals(t, uow, event)
+	if got.Version != want.Version || !got.UpdatedAt.Equal(want.UpdatedAt) ||
+		got.Available != 0 || got.StockRevision != 2 || !got.StockAt.Equal(at(2)) ||
+		got.Price.Kopecks() != 0 || !got.PriceAt.Equal(at(3)) {
+		t.Fatalf("старый или повторный сигнал изменил запись: %+v", got)
+	}
+}
+
+func readProjectionSignals(t *testing.T, uow *postgres.UnitOfWork, event appcatalog.StockEvent) catalog.SignalsState {
+	t.Helper()
+	var state catalog.SignalsState
+	err := uow.Do(context.Background(), func(ctx context.Context, tx ports.Tx) error {
+		signals, err := tx.Signals().Get(ctx, event.TenantID, event.ProductID)
+		if err == nil {
+			state = signals.State()
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state
 }
 
 func batchKeys() []ids.OfferID {

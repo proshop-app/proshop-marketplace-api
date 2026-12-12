@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"sync"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	gormpostgres "gorm.io/driver/postgres"
@@ -15,8 +16,6 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
-
-const batchConnectionKey = "postgres.batch_connection"
 
 // poolRouter выбирает пул операции: единственный пул или пул класса нагрузки из контекста.
 type poolRouter interface {
@@ -42,11 +41,12 @@ type ConnectionSource struct {
 	ormError    error
 }
 
-// Connection держит сеанс GORM на одном соединении pgx.
+// Connection держит транзакцию pgx и сеанс GORM на одном соединении.
 type Connection struct {
 	orm        *gorm.DB
 	connection *sql.Conn
 	scope      context.Context
+	tx         pgx.Tx
 }
 
 // Single — пул, открытый напрямую (Open, OpenCommand: CLI и тесты), со сроками из
@@ -93,9 +93,14 @@ func (s *ConnectionSource) open(ctx context.Context, pool *ClassPool) (*Connecti
 func (s *ConnectionSource) Begin(ctx context.Context) (*Connection, context.Context, context.CancelFunc, error) {
 	pool := s.pools.route(ctx)
 	ctx, cancel := context.WithTimeout(ctx, pool.budget.Transaction)
+	var connection *Connection
+	defer func() {
+		if connection == nil {
+			cancel()
+		}
+	}()
 	connection, err := s.begin(ctx, pool)
 	if err != nil {
-		cancel()
 		return nil, nil, nil, err
 	}
 
@@ -108,14 +113,21 @@ func (s *ConnectionSource) begin(ctx context.Context, pool *ClassPool) (*Connect
 		return nil, err
 	}
 
-	connection.orm = connection.orm.Begin()
-	if err := connection.orm.Error; err != nil {
-		connection.Close(ctx)
+	defer func() {
+		if connection.tx == nil {
+			connection.Close(ctx)
+		}
+	}()
+
+	// Сеанс оставшихся репозиториев выполняет SQL через тот же sql.Conn.
+	err = withNativeDriver(connection.connection, errSQLFailure, func(conn *pgx.Conn) error {
+		connection.tx, err = conn.Begin(ctx)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 
-	// Batch использует sql.Conn той же транзакции под блокировкой database/sql.
-	connection.orm = connection.orm.Set(batchConnectionKey, connection.connection)
 	connection.scope = ctx
 	return connection, nil
 }

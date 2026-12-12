@@ -3,8 +3,6 @@ package postgres
 import (
 	"context"
 
-	"gorm.io/gorm"
-
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -23,7 +21,7 @@ const (
 
 // ParticipantDecisions не предоставляет операций изменения истории.
 type ParticipantDecisions struct {
-	db *gorm.DB
+	connection *core.Connection
 }
 
 // Add добавляет решение без изменения прежних записей.
@@ -31,9 +29,8 @@ func (r *ParticipantDecisions) Add(ctx context.Context, d participant.DecisionRe
 	if d.Actor == "" {
 		d.Actor = "operator"
 	}
-	_, err := core.ExecSQL(
+	_, err := r.connection.ExecNative(
 		ctx,
-		r.db,
 		insertParticipantDecision,
 		d.ID,
 		d.TenantID,
@@ -58,37 +55,46 @@ func (r *ParticipantDecisions) List(
 	page participant.Page,
 ) ([]participant.DecisionRecord, int, error) {
 	var total int
-	if err := core.RawSQL(ctx, r.db, countParticipantDecisions, tenant).Row().Scan(&total); err != nil {
+	if err := r.connection.ScanNative(ctx, countParticipantDecisions, []any{tenant}, &total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := core.RawSQL(ctx, r.db, listParticipantDecisions, tenant, page.Limit, page.Offset).Rows()
+	items, err := readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: listParticipantDecisions, args: []any{tenant, page.Limit, page.Offset}},
+		func(rows core.Rows) ([]participant.DecisionRecord, error) {
+			result := []participant.DecisionRecord{}
+			for rows.Next() {
+				d, err := scanParticipantDecision(rows)
+				if err != nil {
+					return nil, err
+				}
+				result = append(result, d)
+			}
+			return result, nil
+		},
+	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer func() {
-		_ = rows.Close()
-	}()
-	result := []participant.DecisionRecord{}
-	for rows.Next() {
-		var d participant.DecisionRecord
-		err := rows.Scan(
-			&d.ID,
-			&d.TenantID,
-			&d.Operator.ID,
-			&d.Operator.Name,
-			&d.Action,
-			&d.Value,
-			&d.Reason,
-			&d.Note,
-			&d.At,
-			&d.ReasonMessage,
-			&d.Actor,
-			&d.PreviousValue,
-		)
-		if err != nil {
-			return nil, 0, err
-		}
-		result = append(result, d)
-	}
-	return result, total, rows.Err()
+	return items, total, nil
+}
+
+func scanParticipantDecision(row rowScanner) (participant.DecisionRecord, error) {
+	var d participant.DecisionRecord
+	err := row.Scan(
+		&d.ID,
+		&d.TenantID,
+		&d.Operator.ID,
+		&d.Operator.Name,
+		&d.Action,
+		&d.Value,
+		&d.Reason,
+		&d.Note,
+		&d.At,
+		&d.ReasonMessage,
+		&d.Actor,
+		&d.PreviousValue,
+	)
+	return d, err
 }

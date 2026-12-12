@@ -51,29 +51,8 @@ func ExecSQL(ctx context.Context, db *gorm.DB, query string, args ...any) (int64
 	return result.RowsAffected, result.Error
 }
 
-// SendBatch выполняет пачку на соединении текущей транзакции GORM.
-func SendBatch(
-	ctx context.Context,
-	db *gorm.DB,
-	batch *pgx.Batch,
-	consume func(pgx.BatchResults) error,
-) error {
-	value, ok := db.Get(batchConnectionKey)
-	if !ok {
-		return errBatchConnection
-	}
-	connection, ok := value.(*sql.Conn)
-	if !ok {
-		return errBatchConnection
-	}
-
-	return withNativeDriver(connection, errBatchConnection, func(conn *pgx.Conn) error {
-		return consumeBatch(ctx, conn.SendBatch(ctx, batch), consume)
-	})
-}
-
 func withNativeDriver(connection *sql.Conn, unsupported error, run func(*pgx.Conn) error) error {
-	// Raw удерживает mutex драйвера до завершения работы, исключая гонку с автоматическим откатом.
+	// Raw удерживает mutex драйвера до завершения операции на соединении.
 	var panicValue any
 	err := connection.Raw(func(value any) error {
 		// Выпускаем панику после освобождения mutex, чтобы транзакция могла откатиться.

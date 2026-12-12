@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 
-	"gorm.io/gorm"
-
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -30,7 +28,7 @@ const (
 
 // ModerationVerdicts сохраняет вердикты условно по исходной версии.
 type ModerationVerdicts struct {
-	db *gorm.DB
+	connection *core.Connection
 }
 
 // Get читает исходное состояние для условного сохранения.
@@ -39,7 +37,12 @@ func (r *ModerationVerdicts) Get(
 	tenant ids.TenantID,
 	product ids.ProductID,
 ) (*moderation.Verdict, error) {
-	return scanModerationVerdict(core.RawSQL(ctx, r.db, selectModerationVerdict, tenant, product).Row())
+	return readNativeRow(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectModerationVerdict, args: []any{tenant, product}},
+		scanModerationVerdict,
+	)
 }
 
 func scanModerationVerdict(row rowScanner) (*moderation.Verdict, error) {
@@ -81,27 +84,31 @@ func scanModerationVerdict(row rowScanner) (*moderation.Verdict, error) {
 // List ограничивает объём чтения для операторского сценария.
 func (r *ModerationVerdicts) List(ctx context.Context, f moderation.Filter) ([]moderation.VerdictState, int, error) {
 	var total int
-	row := core.RawSQL(ctx, r.db, countModerationVerdicts, f.Status, f.TenantID, f.DecidedBy).Row()
-	if err := row.Scan(&total); err != nil {
+	args := []any{f.Status, f.TenantID, f.DecidedBy}
+	if err := r.connection.ScanNative(ctx, countModerationVerdicts, args, &total); err != nil {
 		return nil, 0, err
 	}
-	query := core.RawSQL(ctx, r.db, listModerationVerdicts, f.Status, f.TenantID, f.DecidedBy, f.Limit, f.Offset)
-	rows, err := query.Rows()
+	pageArgs := []any{f.Status, f.TenantID, f.DecidedBy, f.Limit, f.Offset}
+	items, err := readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: listModerationVerdicts, args: pageArgs},
+		func(rows core.Rows) ([]moderation.VerdictState, error) {
+			items := []moderation.VerdictState{}
+			for rows.Next() {
+				value, err := scanModerationVerdict(rows)
+				if err != nil {
+					return nil, err
+				}
+				items = append(items, value.State())
+			}
+			return items, nil
+		},
+	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer func() {
-		_ = rows.Close()
-	}()
-	items := []moderation.VerdictState{}
-	for rows.Next() {
-		value, err := scanModerationVerdict(rows)
-		if err != nil {
-			return nil, 0, err
-		}
-		items = append(items, value.State())
-	}
-	return items, total, rows.Err()
+	return items, total, nil
 }
 
 // History читает сохранённые оценки, включая автоматические переоценки.
@@ -110,20 +117,20 @@ func (r *ModerationVerdicts) History(
 	tenant ids.TenantID,
 	product ids.ProductID,
 ) ([]moderation.VerdictState, error) {
-	rows, err := core.RawSQL(ctx, r.db, historyModerationVerdicts, tenant, product).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		_ = rows.Close()
-	}()
-	result := []moderation.VerdictState{}
-	for rows.Next() {
-		v, err := scanModerationVerdict(rows)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, v.State())
-	}
-	return result, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: historyModerationVerdicts, args: []any{tenant, product}},
+		func(rows core.Rows) ([]moderation.VerdictState, error) {
+			result := []moderation.VerdictState{}
+			for rows.Next() {
+				v, err := scanModerationVerdict(rows)
+				if err != nil {
+					return nil, err
+				}
+				result = append(result, v.State())
+			}
+			return result, nil
+		},
+	)
 }

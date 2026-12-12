@@ -23,7 +23,7 @@ func TestPermanentRevalidationSQLClasses(t *testing.T) {
 		{code: "08006"},
 	} {
 		t.Run(test.code, func(t *testing.T) {
-			if actual := permanentRevalidationSQL(&pgconn.PgError{Code: test.code}); actual != test.permanent {
+			if actual := permanentRevalidationSQL(&pgconn.PgError{Code: test.code}) != nil; actual != test.permanent {
 				t.Fatal("неверная классификация", actual)
 			}
 		})

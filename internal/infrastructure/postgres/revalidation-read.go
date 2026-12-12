@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
-	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
@@ -51,8 +50,8 @@ const (
 
 // Revalidations использует только транзакцию страницы, не владеет кэшем или пулом.
 type Revalidations struct {
-	db   *gorm.DB
-	wake func(string, time.Time)
+	connection *core.Connection
+	wake       func(string, time.Time)
 }
 
 type revalidationSignalTimes struct {
@@ -67,38 +66,40 @@ func (r *Revalidations) Page(
 	job taxonomy.Revalidation,
 	limit int,
 ) ([]ports.RevalidationItem, error) {
-	query := core.RawSQL(ctx, r.db, categoryProducts, job.Category, job.TenantCursor, job.ProductCursor, limit)
-	rows, err := query.Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	items := []ports.RevalidationItem{}
-	for rows.Next() {
-		var row productRow
-		var projected, updated pgtype.Timestamptz
-		if err := rows.Scan(row.targetsWithTimes(&projected, &updated)...); err != nil {
-			return nil, err
-		}
-		item := ports.RevalidationItem{
-			Key:      ids.OfferID{Tenant: ids.TenantID(row.tenantID), Product: ids.ProductID(row.productID)},
-			Version:  row.version,
-			Revision: row.revision,
-		}
-		if !projected.Valid || !updated.Valid || projected.InfinityModifier != pgtype.Finite ||
-			updated.InfinityModifier != pgtype.Finite {
-			item.Failure = "decode: non-finite product timestamp"
-			items = append(items, item)
-			continue
-		}
-		row.projectedAt, row.updatedAt = projected.Time, updated.Time
-		item.Product, err = row.product()
-		if err != nil {
-			item.Failure = "decode: " + err.Error()
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: categoryProducts, args: []any{job.Category, job.TenantCursor, job.ProductCursor, limit}},
+		func(rows core.Rows) ([]ports.RevalidationItem, error) {
+			items := []ports.RevalidationItem{}
+			for rows.Next() {
+				var row productRow
+				var projected, updated pgtype.Timestamptz
+				if err := rows.Scan(row.targetsWithTimes(&projected, &updated)...); err != nil {
+					return nil, err
+				}
+				item := ports.RevalidationItem{
+					Key:      ids.OfferID{Tenant: ids.TenantID(row.tenantID), Product: ids.ProductID(row.productID)},
+					Version:  row.version,
+					Revision: row.revision,
+				}
+				if !projected.Valid || !updated.Valid || projected.InfinityModifier != pgtype.Finite ||
+					updated.InfinityModifier != pgtype.Finite {
+					item.Failure = "decode: non-finite product timestamp"
+					items = append(items, item)
+					continue
+				}
+				row.projectedAt, row.updatedAt = projected.Time, updated.Time
+				product, err := row.product()
+				item.Product = product
+				if err != nil {
+					item.Failure = "decode: " + err.Error()
+				}
+				items = append(items, item)
+			}
+			return items, nil
+		},
+	)
 }
 
 // Moderation читает оценки, открытые дела и сигналы одним запросом, без повторного чтения карточек.
@@ -111,29 +112,31 @@ func (r *Revalidations) Moderation(
 		tenants = append(tenants, string(key.Tenant))
 		products = append(products, string(key.Product))
 	}
-	rows, err := core.RawSQL(ctx, r.db, readRevalidationModeration, tenants, products).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	result := map[ids.OfferID]ports.RevalidationModeration{}
-	for rows.Next() {
-		var key ids.OfferID
-		var verdict, review []byte
-		var signals signalsRow
-		var times revalidationSignalTimes
-		signalTargets := signals.targetsWithTimes(&times.stock, &times.price, &times.updated)
-		targets := append([]any{&key.Tenant, &key.Product, &verdict, &review}, signalTargets...)
-		if err := rows.Scan(targets...); err != nil {
-			return nil, err
-		}
-		if !times.apply(&signals) {
-			result[key] = ports.RevalidationModeration{Failure: "moderation signals: non-finite timestamp"}
-			continue
-		}
-		result[key] = decodeRevalidationModeration(verdict, review, signals)
-	}
-	return result, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: readRevalidationModeration, args: []any{tenants, products}},
+		func(rows core.Rows) (map[ids.OfferID]ports.RevalidationModeration, error) {
+			result := map[ids.OfferID]ports.RevalidationModeration{}
+			for rows.Next() {
+				var key ids.OfferID
+				var verdict, review []byte
+				var signals signalsRow
+				var times revalidationSignalTimes
+				signalTargets := signals.targetsWithTimes(&times.stock, &times.price, &times.updated)
+				targets := append([]any{&key.Tenant, &key.Product, &verdict, &review}, signalTargets...)
+				if err := rows.Scan(targets...); err != nil {
+					return nil, err
+				}
+				if !times.apply(&signals) {
+					result[key] = ports.RevalidationModeration{Failure: "moderation signals: non-finite timestamp"}
+					continue
+				}
+				result[key] = decodeRevalidationModeration(verdict, review, signals)
+			}
+			return result, nil
+		},
+	)
 }
 
 func decodeRevalidationModeration(verdict, review []byte, signals signalsRow) ports.RevalidationModeration {
@@ -166,7 +169,7 @@ func (r *Revalidations) RecordFailures(ctx context.Context, failures []ports.Rev
 	if err != nil {
 		return err
 	}
-	_, err = core.ExecSQL(ctx, r.db, recordRevalidationFailures, string(raw), ports.RevalidationDiagnosticLimit)
+	_, err = r.connection.ExecNative(ctx, recordRevalidationFailures, string(raw), ports.RevalidationDiagnosticLimit)
 	return err
 }
 
@@ -176,36 +179,31 @@ func (r *Revalidations) Failures(
 	after ports.OfferKey,
 	limit int,
 ) ([]ports.RevalidationFailure, error) {
-	rows, err := core.RawSQL(
+	pageArgs := []any{after.TenantID, after.ProductID, limit, ports.RevalidationDiagnosticLimit}
+	return readNativeRows(
 		ctx,
-		r.db,
-		listRevalidationFailures,
-		after.TenantID,
-		after.ProductID,
-		limit,
-		ports.RevalidationDiagnosticLimit,
-	).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	result := []ports.RevalidationFailure{}
-	for rows.Next() {
-		var value ports.RevalidationFailure
-		if err := rows.Scan(
-			&value.TenantID,
-			&value.ProductID,
-			&value.ProductVersion,
-			&value.SourceRevision,
-			&value.TaxonomyVersion,
-			&value.Diagnostic,
-			&value.At,
-		); err != nil {
-			return nil, err
-		}
-		result = append(result, value)
-	}
-	return result, rows.Err()
+		r.connection,
+		nativeStatement{text: listRevalidationFailures, args: pageArgs},
+		func(rows core.Rows) ([]ports.RevalidationFailure, error) {
+			result := []ports.RevalidationFailure{}
+			for rows.Next() {
+				var value ports.RevalidationFailure
+				if err := rows.Scan(
+					&value.TenantID,
+					&value.ProductID,
+					&value.ProductVersion,
+					&value.SourceRevision,
+					&value.TaxonomyVersion,
+					&value.Diagnostic,
+					&value.At,
+				); err != nil {
+					return nil, err
+				}
+				result = append(result, value)
+			}
+			return result, nil
+		},
+	)
 }
 
 func (t revalidationSignalTimes) apply(row *signalsRow) bool {

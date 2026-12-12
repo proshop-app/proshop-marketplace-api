@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
+
+	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -19,17 +21,23 @@ func (r *Participants) Sellers(
 	ctx context.Context,
 	tenants []ids.TenantID,
 ) (participant.SellerBatch, error) {
-	result := participant.SellerBatch{Items: make(map[ids.TenantID]*participant.Seller)}
 	if len(tenants) == 0 {
-		return result, nil
+		return participant.SellerBatch{Items: make(map[ids.TenantID]*participant.Seller)}, nil
 	}
-	rows, err := core.RawSQL(ctx, r.db, selectParticipantSellers, tenants).Rows()
+	sellers, err := readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectParticipantSellers, args: []any{tenants}},
+		readParticipantSellers,
+	)
 	if err != nil {
-		return participant.SellerBatch{}, fmt.Errorf("продавцы: %w", err)
+		return sellers, fmt.Errorf("продавцы: %w", err)
 	}
-	defer func() {
-		_ = rows.Close()
-	}()
+	return sellers, nil
+}
+
+func readParticipantSellers(rows core.Rows) (participant.SellerBatch, error) {
+	result := participant.SellerBatch{Items: make(map[ids.TenantID]*participant.Seller)}
 	for rows.Next() {
 		var tenant ids.TenantID
 		var state participant.State
@@ -55,5 +63,5 @@ func (r *Participants) Sellers(
 		record := participant.RestoreTenant(participant.TenantState{TenantID: tenant, Status: status})
 		result.Items[tenant] = participant.SellerOf(participant.Restore(state), record)
 	}
-	return result, rows.Err()
+	return result, nil
 }

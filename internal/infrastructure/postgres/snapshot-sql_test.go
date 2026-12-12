@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
+
 	gormpostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -49,6 +51,47 @@ type snapshotConnection struct {
 type snapshotRows struct {
 	columns []string
 	values  [][]driver.Value
+}
+
+type snapshotTestSQL struct {
+	db *gorm.DB
+}
+
+func (s snapshotTestSQL) ExecNative(ctx context.Context, query string, args ...any) (int64, error) {
+	return core.ExecSQL(ctx, s.db, query, args...)
+}
+
+func (s snapshotTestSQL) ScanNative(ctx context.Context, query string, args []any, dest ...any) error {
+	return core.RawSQL(ctx, s.db, query, args...).Row().Scan(dest...)
+}
+
+func (s snapshotTestSQL) ReadInt64(ctx context.Context, query string) (int64, error) {
+	var value int64
+	err := core.RawSQL(ctx, s.db, query).Row().Scan(&value)
+	return value, err
+}
+
+func (s snapshotTestSQL) ReadBytes(ctx context.Context, query string) ([]byte, error) {
+	var value []byte
+	err := core.RawSQL(ctx, s.db, query).Row().Scan(&value)
+	return value, err
+}
+
+func (s snapshotTestSQL) QueryNative(
+	ctx context.Context,
+	query string,
+	args []any,
+	read func(core.Rows) error,
+) (err error) {
+	rows, err := core.RawSQL(ctx, s.db, query, args...).Rows()
+	if err != nil {
+		return err
+	}
+	defer func() { core.KeepRowsCloseError(&err, rows.Close()) }()
+	if err := read(rows); err != nil {
+		return err
+	}
+	return rows.Err()
 }
 
 func snapshotORM(t testing.TB, raw []byte) (*gorm.DB, *snapshotDatabase) {
@@ -255,6 +298,7 @@ func snapshotTransaction(orm *gorm.DB, snapshots *snapshots, run func(*scope) er
 		return tx.Error
 	}
 	s := newScope(tx, nil, &repositoryConfig{snapshots: snapshots})
+	s.policySQL = snapshotTestSQL{db: tx}
 	defer func() { _ = tx.Rollback().Error }()
 	if err := run(s); err != nil {
 		return err

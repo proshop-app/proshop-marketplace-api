@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
+
+	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 )
 
 const (
@@ -52,21 +53,23 @@ const (
 
 // SnapshotHeads читает вид и ревизию всех выбранных словарей одним запросом.
 func (r *References) SnapshotHeads(ctx context.Context, codes []string) (map[string]reference.SnapshotHead, error) {
-	rows, err := core.RawSQL(ctx, r.db, selectSnapshotHeads, codes).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	heads := make(map[string]reference.SnapshotHead, len(codes))
-	for rows.Next() {
-		var code string
-		var head reference.SnapshotHead
-		if err := rows.Scan(&code, &head.Kind, &head.Revision); err != nil {
-			return nil, err
-		}
-		heads[code] = head
-	}
-	return heads, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectSnapshotHeads, args: []any{codes}},
+		func(rows core.Rows) (map[string]reference.SnapshotHead, error) {
+			heads := make(map[string]reference.SnapshotHead, len(codes))
+			for rows.Next() {
+				var code string
+				var head reference.SnapshotHead
+				if err := rows.Scan(&code, &head.Kind, &head.Revision); err != nil {
+					return nil, err
+				}
+				heads[code] = head
+			}
+			return heads, nil
+		},
+	)
 }
 
 // BatchSnapshotEntries передаёт по одной записи из общей страницы.
@@ -83,23 +86,21 @@ func (r *References) BatchSnapshotEntries(
 		codes = append(codes, code)
 		targets = append(targets, revision)
 	}
-	rows, err := core.RawSQL(ctx, r.db, selectBatchSnapshotEntries, codes, targets, after, limit).Rows()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var code string
-		row, err := scanSnapshotRow(rows, &code)
-		if err != nil {
-			return err
+	args := []any{codes, targets, after, limit}
+	return r.connection.QueryNative(ctx, selectBatchSnapshotEntries, args, func(rows core.Rows) error {
+		for rows.Next() {
+			var code string
+			row, err := scanSnapshotRow(rows, &code)
+			if err != nil {
+				return err
+			}
+			more, err := visit(code, row)
+			if err != nil || !more {
+				return err
+			}
 		}
-		more, err := visit(code, row)
-		if err != nil || !more {
-			return err
-		}
-	}
-	return rows.Err()
+		return nil
+	})
 }
 
 // SnapshotEntries читает подтверждённые записи на заданной ревизии.
@@ -123,20 +124,22 @@ func (r *References) SnapshotChanges(
 }
 
 func (r *References) snapshotRows(ctx context.Context, query string, args ...any) ([]reference.SnapshotRow, error) {
-	rows, err := core.RawSQL(ctx, r.db, query, args...).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var page []reference.SnapshotRow
-	for rows.Next() {
-		row, err := scanSnapshotRow(rows)
-		if err != nil {
-			return nil, err
-		}
-		page = append(page, row)
-	}
-	return page, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: query, args: args},
+		func(rows core.Rows) ([]reference.SnapshotRow, error) {
+			var page []reference.SnapshotRow
+			for rows.Next() {
+				row, err := scanSnapshotRow(rows)
+				if err != nil {
+					return nil, err
+				}
+				page = append(page, row)
+			}
+			return page, nil
+		},
+	)
 }
 
 func scanSnapshotRow(rows rowScanner, prefix ...any) (reference.SnapshotRow, error) {

@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
@@ -60,9 +58,8 @@ func (r *References) CreateDictionary(ctx context.Context, state reference.Dicti
 	for _, kind := range state.AliasKinds {
 		kinds = append(kinds, string(kind))
 	}
-	result, err := core.ExecSQL(
+	result, err := r.connection.ExecNative(
 		ctx,
-		r.db,
 		insertReferenceDictionary,
 		state.Code,
 		string(state.Kind),
@@ -88,47 +85,53 @@ func (r *References) Dictionary(ctx context.Context, code string) (*reference.Di
 
 // Dictionaries — все словари по коду.
 func (r *References) Dictionaries(ctx context.Context) ([]*reference.Dictionary, error) {
-	rows, err := core.RawSQL(ctx, r.db, selectDictionaries).Rows()
+	result, err := readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectDictionaries},
+		func(rows core.Rows) ([]*reference.Dictionary, error) {
+			var out []*reference.Dictionary
+			for rows.Next() {
+				dict, err := scanDictionary(rows)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, dict)
+			}
+			return out, nil
+		},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("словари реестра: %w", err)
+		return result, fmt.Errorf("словари реестра: %w", err)
 	}
-	defer func() {
-		_ = rows.Close()
-	}()
-	var out []*reference.Dictionary
-	for rows.Next() {
-		dict, err := scanDictionary(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, dict)
-	}
-	return out, rows.Err()
+	return result, nil
 }
 
 // DictionaryRevisions читает головы выбранных словарей одним запросом.
 func (r *References) DictionaryRevisions(ctx context.Context, codes []string) (map[string]int64, error) {
-	rows, err := core.RawSQL(ctx, r.db, selectDictionaryRevisions, codes).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	out := make(map[string]int64, len(codes))
-	for rows.Next() {
-		var code string
-		var revision int64
-		if err := rows.Scan(&code, &revision); err != nil {
-			return nil, err
-		}
-		out[code] = revision
-	}
-	return out, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectDictionaryRevisions, args: []any{codes}},
+		func(rows core.Rows) (map[string]int64, error) {
+			out := make(map[string]int64, len(codes))
+			for rows.Next() {
+				var code string
+				var revision int64
+				if err := rows.Scan(&code, &revision); err != nil {
+					return nil, err
+				}
+				out[code] = revision
+			}
+			return out, nil
+		},
+	)
 }
 
 // SaveDictionary переносит голову журнала и счётчик записей; строка уже заблокирована.
 func (r *References) SaveDictionary(ctx context.Context, dict *reference.Dictionary) error {
 	state := dict.State()
-	if _, err := core.ExecSQL(ctx, r.db, updateDictionary, state.Code, state.Revision, state.Entries); err != nil {
+	if _, err := r.connection.ExecNative(ctx, updateDictionary, state.Code, state.Revision, state.Entries); err != nil {
 		return fmt.Errorf("словарь %s: %w", state.Code, err)
 	}
 	if r.wake != nil {
@@ -138,7 +141,7 @@ func (r *References) SaveDictionary(ctx context.Context, dict *reference.Diction
 }
 
 func (r *References) dictionary(ctx context.Context, query, code string) (*reference.Dictionary, error) {
-	dict, err := scanDictionary(core.RawSQL(ctx, r.db, query, code).Row())
+	dict, err := readNativeRow(ctx, r.connection, nativeStatement{text: query, args: []any{code}}, scanDictionary)
 	if core.NotFound(err) {
 		return nil, reference.ErrDictionaryNotFound
 	}
@@ -156,7 +159,7 @@ func scanDictionary(row rowScanner) (*reference.Dictionary, error) {
 		&state.Code,
 		&kind,
 		&state.Identity,
-		pgtype.NewMap().SQLScanner(&kinds),
+		&kinds,
 		&limits,
 		&state.Revision,
 		&state.Entries,

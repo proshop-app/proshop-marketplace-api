@@ -3,8 +3,6 @@ package postgres
 import (
 	"context"
 
-	"gorm.io/gorm"
-
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
@@ -19,17 +17,17 @@ const (
 
 // ModerationRules сериализует правки словаря общей строкой ревизии.
 type ModerationRules struct {
-	db       *gorm.DB
-	snapshot snapshotReader[moderation.Rules]
+	connection moderationRulesSQL
+	snapshot   snapshotReader[moderation.Rules]
 }
 
 func newModerationRules(
-	db *gorm.DB,
+	connection moderationRulesSQL,
 	shared *snapshot[moderation.Rules],
 	afterCommit func(func()),
 ) *ModerationRules {
 	return &ModerationRules{
-		db: db,
+		connection: connection,
 		snapshot: snapshotReader[moderation.Rules]{
 			shared:      shared,
 			afterCommit: afterCommit,
@@ -39,8 +37,8 @@ func newModerationRules(
 
 // Current согласует список фраз с ревизией правил.
 func (r *ModerationRules) Current(ctx context.Context) (moderation.Rules, error) {
-	var revision int64
-	if err := core.RawSQL(ctx, r.db, readModerationRules).Row().Scan(&revision); err != nil {
+	revision, err := r.connection.ReadInt64(ctx, readModerationRules)
+	if err != nil {
 		return moderation.Rules{}, err
 	}
 
@@ -49,19 +47,16 @@ func (r *ModerationRules) Current(ctx context.Context) (moderation.Rules, error)
 
 func (r *ModerationRules) load(ctx context.Context, revision int64) (moderation.Rules, error) {
 	rules := moderation.Rules{Revision: revision, Phrases: []moderation.StopPhrase{}}
-	rows, err := core.RawSQL(ctx, r.db, listModerationPhrases).Rows()
-	if err != nil {
-		return rules, err
-	}
-	defer func() {
-		_ = rows.Close()
-	}()
-	for rows.Next() {
-		var p moderation.StopPhrase
-		if err := rows.Scan(&p.Key, &p.Text, &p.Operator.ID, &p.Operator.Name, &p.CreatedAt); err != nil {
-			return rules, err
+	err := r.connection.QueryNative(ctx, listModerationPhrases, nil, func(rows core.Rows) error {
+		for rows.Next() {
+			var phrase moderation.StopPhrase
+			err := rows.Scan(&phrase.Key, &phrase.Text, &phrase.Operator.ID, &phrase.Operator.Name, &phrase.CreatedAt)
+			if err != nil {
+				return err
+			}
+			rules.Phrases = append(rules.Phrases, phrase)
 		}
-		rules.Phrases = append(rules.Phrases, p)
-	}
-	return rules, rows.Err()
+		return nil
+	})
+	return rules, err
 }

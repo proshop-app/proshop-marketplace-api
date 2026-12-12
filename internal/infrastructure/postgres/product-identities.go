@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
+
+	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -28,9 +29,8 @@ type productIdentity struct {
 
 // SaveIdentities не трогает источник карточки; отдельный CAS каждого товара изолирует конфликты пачки.
 func (r *Products) SaveIdentities(ctx context.Context, products []*catalog.Product) ([]ids.OfferID, error) {
-	result := []ids.OfferID{}
 	if len(products) == 0 {
-		return result, nil
+		return []ids.OfferID{}, nil
 	}
 	values := make([]productIdentity, 0, len(products))
 	byID := map[ids.OfferID]*catalog.Product{}
@@ -50,25 +50,29 @@ func (r *Products) SaveIdentities(ctx context.Context, products []*catalog.Produ
 	if err != nil {
 		return nil, err
 	}
-	rows, err := core.RawSQL(ctx, r.db, saveProductIdentities, string(payload)).Rows()
+	result, err := readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: saveProductIdentities, args: []any{string(payload)}},
+		readSavedIdentities,
+	)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		_ = rows.Close()
-	}()
+	for _, key := range result {
+		byID[key].MarkSaved()
+	}
+	return result, nil
+}
+
+func readSavedIdentities(rows core.Rows) ([]ids.OfferID, error) {
+	result := []ids.OfferID{}
 	for rows.Next() {
 		var key ids.OfferID
 		if err := rows.Scan(&key.Tenant, &key.Product); err != nil {
 			return nil, err
 		}
 		result = append(result, key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	for _, key := range result {
-		byID[key].MarkSaved()
 	}
 	return result, nil
 }
