@@ -17,6 +17,8 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	transport "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpmoderationstatus "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/moderationstatus"
 )
 
 func TestStatusMachineScopeAndLimits(t *testing.T) {
@@ -34,12 +36,16 @@ func TestStatusMachineScopeAndLimits(t *testing.T) {
 	})
 	service := moderationstatus.NewService(store, fake.NewClock(t0), &fake.Publisher{}, "offer", "participant")
 	handler := transport.NewHandler(transport.Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		Statuses:               service,
-		ServerAPIToken:         "server-token",
-		Registerer:             prometheus.NewRegistry(),
-		Logger:                 slog.Default(),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		ModerationStatus: httpmoderationstatus.Dependencies{
+			Service: service,
+		},
+		ServerAPIToken: "server-token",
+		Registerer:     prometheus.NewRegistry(),
+		Logger:         slog.Default(),
 	})
 	for _, tc := range []struct {
 		path   string
@@ -103,11 +109,13 @@ func TestStatusMachineScopeAndLimits(t *testing.T) {
 	}
 	for _, machine := range []string{"", "server-token"} {
 		handler = transport.NewHandler(transport.Deps{
-			RequestTimeout:         time.Minute,
-			ReferenceImportTimeout: time.Minute,
-			ServerAPIToken:         machine,
-			Registerer:             prometheus.NewRegistry(),
-			Logger:                 slog.Default(),
+			Budget: httpkit.Budget{
+				RequestTimeout:         time.Minute,
+				ReferenceImportTimeout: time.Minute,
+			},
+			ServerAPIToken: machine,
+			Registerer:     prometheus.NewRegistry(),
+			Logger:         slog.Default(),
 		})
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/internal/tenants/t1/status", nil)
 		w := httptest.NewRecorder()

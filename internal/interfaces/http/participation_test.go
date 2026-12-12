@@ -15,6 +15,9 @@ import (
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	transport "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpoperator "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
+	httpparticipant "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/participant"
 )
 
 func TestParticipationMachineAndReturn(t *testing.T) {
@@ -32,13 +35,19 @@ func TestParticipationMachineAndReturn(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := transport.NewHandler(transport.Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		Registerer:             prometheus.NewRegistry(),
-		Logger:                 slog.Default(),
-		Participants:           service,
-		OperatorToken:          token,
-		ServerAPIToken:         "server-token",
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		Registerer:     prometheus.NewRegistry(),
+		Logger:         slog.Default(),
+		ServerAPIToken: "server-token",
+		Participant: httpparticipant.Dependencies{
+			Service: service,
+		},
+		Operator: httpoperator.Dependencies{
+			Token: token,
+		},
 	})
 	machine := "/api/v1/internal/tenants/t1/participation"
 	operator := "/api/v1/operator/participants/t1"
@@ -81,11 +90,15 @@ func TestParticipationMachineAndReturn(t *testing.T) {
 		t.Fatal(body)
 	}
 	handler = transport.NewHandler(transport.Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		Registerer:             prometheus.NewRegistry(),
-		Logger:                 slog.Default(),
-		Participants:           service,
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		Registerer: prometheus.NewRegistry(),
+		Logger:     slog.Default(),
+		Participant: httpparticipant.Dependencies{
+			Service: service,
+		},
 	})
 	call("GET", machine, "", "server-token", http.StatusNotFound)
 }

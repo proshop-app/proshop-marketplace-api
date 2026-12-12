@@ -17,6 +17,10 @@ import (
 	"testing"
 	"time"
 
+	httpkit "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpoperator "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
+	httpsynonyms "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/synonyms"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -206,13 +210,19 @@ func assertSynonymEvents(
 
 func synonymHTTP(service *app.Service) http.Handler {
 	return transport.NewHandler(transport.Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		Synonyms:               service,
-		OperatorToken:          synonymOperator,
-		ReferenceReadToken:     synonymReadToken,
-		Registerer:             prometheus.NewRegistry(),
-		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		Synonyms: httpsynonyms.Dependencies{
+			Service: service,
+		},
+		Operator: httpoperator.Dependencies{
+			Token: synonymOperator,
+		},
+		ReferenceReadToken: synonymReadToken,
+		Registerer:         prometheus.NewRegistry(),
+		Logger:             slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 }
 

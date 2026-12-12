@@ -22,15 +22,16 @@ import (
 
 const (
 	headerRequestID = "X-Request-Id"
-	MaxBodyBytes    = 64 << 10
+	// MaxBodyBytes задаёт предел тела обычного JSON-запроса.
+	MaxBodyBytes = 64 << 10
 )
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
-type ContextKey int
+type contextKey int
 
 const (
-	keyLogger ContextKey = iota
+	keyLogger contextKey = iota
 	keyBuyer
 	keyFacts
 )
@@ -43,6 +44,7 @@ type requestFacts struct {
 	catalogFacets *CatalogFacetFacts
 }
 
+// CatalogFacetFacts хранит агрегированные признаки фасетов для метрик и журнала.
 type CatalogFacetFacts struct {
 	Selector   string
 	Class      string
@@ -56,6 +58,7 @@ type statusRecorder struct {
 	written bool
 }
 
+// Metrics хранит HTTP-счётчики и гистограммы.
 type Metrics struct {
 	catalogOffers *prometheus.CounterVec
 	requests      *prometheus.CounterVec
@@ -63,6 +66,7 @@ type Metrics struct {
 	panics        *prometheus.CounterVec
 }
 
+// LoggerFrom возвращает журнал запроса.
 func LoggerFrom(ctx context.Context) *slog.Logger {
 	if logger, ok := ctx.Value(keyLogger).(*slog.Logger); ok {
 		return logger
@@ -87,6 +91,7 @@ func (s *statusRecorder) Unwrap() http.ResponseWriter {
 	return s.ResponseWriter
 }
 
+// NewMetrics регистрирует HTTP-метрики.
 func NewMetrics(registerer prometheus.Registerer) *Metrics {
 	m := &Metrics{
 		catalogOffers: prometheus.NewCounterVec(
@@ -246,6 +251,7 @@ func newRequestID() string {
 	return hex.EncodeToString(buf)
 }
 
+// WriteJSON сериализует и записывает ответ JSON.
 func WriteJSON(w http.ResponseWriter, status int, body any) {
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -256,6 +262,7 @@ func WriteJSON(w http.ResponseWriter, status int, body any) {
 	WriteJSONBytes(w, status, raw)
 }
 
+// WriteJSONBytes записывает уже сериализованный JSON с его статусом.
 func WriteJSONBytes(w http.ResponseWriter, status int, raw []byte) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -300,16 +307,19 @@ func WithBuyer(r *http.Request, id ids.UUID) *http.Request {
 	return r.WithContext(ctx)
 }
 
+// BuyerID возвращает покупателя из контекста запроса.
 func BuyerID(ctx context.Context) ids.UUID {
 	id, _ := ctx.Value(keyBuyer).(ids.UUID)
 	return id
 }
 
+// HasRequestFacts проверяет, включена ли запись сведений о запросе.
 func HasRequestFacts(ctx context.Context) bool {
 	facts, _ := ctx.Value(keyFacts).(*requestFacts)
 	return facts != nil
 }
 
+// RememberCatalogFacets сохраняет агрегаты результата для наблюдения HTTP.
 func RememberCatalogFacets(ctx context.Context, counts CatalogFacetFacts) {
 	if facts, ok := ctx.Value(keyFacts).(*requestFacts); ok {
 		facts.catalogFacets = &counts

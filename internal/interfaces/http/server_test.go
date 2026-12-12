@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
-
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
@@ -35,6 +33,21 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	transport "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	httpcart "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/cart"
+	httpcatalog "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog"
+	httpcheckout "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/checkout"
+	httpdelivery "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/delivery"
+	httphealth "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/health"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpoperator "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
+	httporder "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/order"
+	httpparticipant "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/participant"
+	httppromotion "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/promotion"
+	httpreturns "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/returns"
+	httpsearchfeedback "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/searchfeedback"
+	httptaxonomy "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -139,57 +152,96 @@ func newEnv(t *testing.T, options ...func(*transport.Deps)) *env {
 		TTL:          time.Hour,
 		QuoteTimeout: time.Second,
 	})
+	checkouts := appcheckout.NewService(
+		e.store,
+		e.platform,
+		e.pickups,
+		appcart.NewService(e.store, e.platform, identities, e.clock, time.Hour, "test-cart-key"),
+		identities,
+		e.clock,
+		testCheckout,
+	)
+	buyerAuth := appbuyer.NewAuth(
+		e.store,
+		e.calls,
+		fake.NewIdentityTokens(e.clock),
+		fake.NewLimiter(),
+		identities,
+		e.clock,
+		testBuyerAuth,
+	)
+	catalog := catalogfixture.NewCatalogQueries(
+		e.store,
+		e.index,
+		e.platform,
+		nil,
+		nil,
+		fake.NewClock(time.Time{}),
+	)
 	deps := transport.Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		Cities:                 appbuyer.NewCities(e.citySource, e.citySource, e.limiter),
-		Features:               appbuyer.NewFeatures(e.store, e.citySource, e.pickups),
-		Taxonomy:               apptaxonomy.NewService(e.store, e.clock, nil),
-		Catalog: catalogfixture.NewCatalogQueries(
-			e.store,
-			e.index,
-			e.platform,
-			nil,
-			nil,
-			fake.NewClock(time.Time{}),
-		),
-		Participants: appparticipant.NewService(e.store, e.clock, &fake.IDs{}),
-		Auth: appbuyer.NewAuth(
-			e.store,
-			e.calls,
-			fake.NewIdentityTokens(e.clock),
-			fake.NewLimiter(),
-			identities,
-			e.clock,
-			testBuyerAuth,
-		),
-		Carts:     appcart.NewService(e.store, e.platform, identities, e.clock, time.Hour, "test-cart-key"),
-		Directory: directory,
-		Checkouts: appcheckout.NewService(
-			e.store,
-			e.platform,
-			e.pickups,
-			appcart.NewService(e.store, e.platform, identities, e.clock, time.Hour, "test-cart-key"),
-			identities,
-			e.clock,
-			testCheckout,
-		),
-		Returns:        appreturns.NewService(e.store, e.store, nil, nil, e.clock),
-		OperatorToken:  token,
-		OperatorOrigin: "https://admin.example",
-		OperatorAuth:   testOperatorAuth(e.clock, identities, nil),
-		Events:         messaging.NewEvents(e.store, e.clock, &fake.Replay{}),
-		Checks: []transport.Check{
-			{
-				Name:  "postgres",
-				Probe: func(context.Context) error { return e.healthy },
-			},
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
 		},
-		Metrics:    promhttp.HandlerFor(registry, promhttp.HandlerOpts{}),
+		Delivery: httpdelivery.Dependencies{
+			Cities:    appbuyer.NewCities(e.citySource, e.citySource, e.limiter),
+			Directory: directory,
+			Checkouts: checkouts,
+		},
+		Buyer: httpbuyer.Dependencies{
+			Features:     appbuyer.NewFeatures(e.store, e.citySource, e.pickups),
+			Presentation: catalog,
+			Auth:         buyerAuth,
+		},
+		Participant: httpparticipant.Dependencies{
+			BuyerFeatures: appbuyer.NewFeatures(e.store, e.citySource, e.pickups),
+			Service:       appparticipant.NewService(e.store, e.clock, &fake.IDs{}),
+		},
+		Taxonomy: httptaxonomy.Dependencies{
+			Service: apptaxonomy.NewService(e.store, e.clock, nil),
+			Catalog: catalog,
+		},
+		Catalog: httpcatalog.Dependencies{
+			Queries: catalog,
+		},
+		Promotion: httppromotion.Dependencies{
+			Presentation: catalog,
+		},
+		Returns: httpreturns.Dependencies{
+			Access:  buyerAuth,
+			Service: appreturns.NewService(e.store, e.store, nil, nil, e.clock),
+		},
+		SearchFeedback: httpsearchfeedback.Dependencies{
+			Auth: buyerAuth,
+		},
+		Cart: httpcart.Dependencies{
+			Scenarios: appcart.NewService(e.store, e.platform, identities, e.clock, time.Hour, "test-cart-key"),
+		},
+		Checkout: httpcheckout.Dependencies{
+			Scenarios: checkouts,
+		},
+		Order: httporder.Dependencies{
+			Scenarios: checkouts,
+		},
+		Operator: httpoperator.Dependencies{
+			Token:  token,
+			Origin: "https://admin.example",
+			Auth:   testOperatorAuth(e.clock, identities, nil),
+			Events: messaging.NewEvents(e.store, e.clock, &fake.Replay{}),
+		},
+		Health: httphealth.Dependencies{
+			Checks: []httphealth.Check{
+				{
+					Name:  "postgres",
+					Probe: func(context.Context) error { return e.healthy },
+				},
+			},
+			Metrics: promhttp.HandlerFor(registry, promhttp.HandlerOpts{}),
+		},
 		Registerer: registry,
 		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
-	e.checkouts = deps.Checkouts
+	e.checkouts = checkouts
 	for _, option := range options {
 		option(&deps)
 	}

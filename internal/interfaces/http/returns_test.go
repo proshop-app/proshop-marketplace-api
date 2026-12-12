@@ -13,6 +13,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
 	transport "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -38,7 +39,7 @@ func TestBuyerReturnPhotos(t *testing.T) {
 		},
 	}
 	e := newEnv(t, func(deps *transport.Deps) {
-		deps.Returns = appreturns.NewService(store, store, shop, nil, nil)
+		deps.Returns.Service = appreturns.NewService(store, store, shop, nil, nil)
 	})
 	cookie := e.login(t)
 	me := e.session(t, http.MethodGet, "/api/v1/me", "", cookie)
@@ -130,7 +131,7 @@ func assertBuyerPhotoResponse(t *testing.T, e *env, path, cookie string, want po
 	if err != nil {
 		t.Fatal(err)
 	}
-	request.AddCookie(&http.Cookie{Name: transport.SessionCookie, Value: cookie})
+	request.AddCookie(&http.Cookie{Name: httpkit.SessionCookie, Value: cookie})
 	response, err := e.server.Client().Do(request)
 	if err != nil {
 		t.Fatal(err)

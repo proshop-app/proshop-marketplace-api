@@ -18,6 +18,9 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	transport "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpoperator "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
+	httpreference "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/reference"
 )
 
 const (
@@ -41,15 +44,21 @@ func newBrandIntakeEnv(t *testing.T) *referenceEnv {
 	})
 	service := appreference.NewService(store, fake.NewClock(t0), &fake.IDs{}, &fake.Publisher{}, appreference.Config{})
 	handler := transport.NewHandler(transport.Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		Reference:              service,
-		CandidateIntake:        appreference.NewCandidateIntake(service, fake.NewLimiter()),
-		OperatorToken:          token,
-		ReferenceReadToken:     readToken,
-		ServerAPIToken:         intakeToken,
-		Registerer:             prometheus.NewRegistry(),
-		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		Reference: httpreference.Dependencies{
+			Service: service,
+			Intake:  appreference.NewCandidateIntake(service, fake.NewLimiter()),
+		},
+		Operator: httpoperator.Dependencies{
+			Token: token,
+		},
+		ReferenceReadToken: readToken,
+		ServerAPIToken:     intakeToken,
+		Registerer:         prometheus.NewRegistry(),
+		Logger:             slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)

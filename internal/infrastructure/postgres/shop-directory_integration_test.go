@@ -16,6 +16,9 @@ import (
 	"testing"
 	"time"
 
+	httpkit "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpparticipant "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/participant"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/sync/errgroup"
@@ -67,11 +70,15 @@ func TestShopDirectoryRevisionAtScale(t *testing.T) {
 			pool := pgtest.Pool(t)
 			uow := postgres.NewUnitOfWork(pool)
 			handler := transport.NewHandler(transport.Deps{
-				RequestTimeout:         time.Minute,
-				ReferenceImportTimeout: time.Minute,
-				Registerer:             prometheus.NewRegistry(),
-				Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
-				Participants:           app.NewService(uow, fake.NewClock(at(0)), &fake.IDs{}),
+				Budget: httpkit.Budget{
+					RequestTimeout:         time.Minute,
+					ReferenceImportTimeout: time.Minute,
+				},
+				Registerer: prometheus.NewRegistry(),
+				Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+				Participant: httpparticipant.Dependencies{
+					Service: app.NewService(uow, fake.NewClock(at(0)), &fake.IDs{}),
+				},
 			})
 			exec := func(query string, args ...any) {
 				t.Helper()

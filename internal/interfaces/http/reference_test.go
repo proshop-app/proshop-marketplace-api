@@ -16,6 +16,9 @@ import (
 	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	transport "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpoperator "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
+	httpreference "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/reference"
 )
 
 // readToken — токен читателя реестра в тестах; отличается от операторского.
@@ -53,13 +56,19 @@ func newReferenceEnv(t *testing.T) *referenceEnv {
 	service := appreference.NewService(store, fake.NewClock(t0), &fake.IDs{}, &fake.Publisher{}, config)
 	registry := prometheus.NewRegistry()
 	handler := transport.NewHandler(transport.Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		Reference:              service,
-		OperatorToken:          token,
-		ReferenceReadToken:     readToken,
-		Registerer:             registry,
-		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		Reference: httpreference.Dependencies{
+			Service: service,
+		},
+		Operator: httpoperator.Dependencies{
+			Token: token,
+		},
+		ReferenceReadToken: readToken,
+		Registerer:         registry,
+		Logger:             slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	e := &referenceEnv{server: httptest.NewServer(handler), registry: registry}
 	t.Cleanup(e.server.Close)

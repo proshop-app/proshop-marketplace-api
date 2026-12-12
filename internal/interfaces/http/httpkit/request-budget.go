@@ -9,11 +9,13 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
+// Budget задаёт общие сроки запросов и отдельный срок импорта.
 type Budget struct {
 	RequestTimeout         time.Duration
 	ReferenceImportTimeout time.Duration
 }
 
+// RequestClass выбирает пул базы и срок HTTP-запроса.
 type RequestClass int
 
 // Классы маршрутов. Корзина и оформление имеют собственный пул для запросов HTTP.

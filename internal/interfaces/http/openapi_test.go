@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	yaml "gopkg.in/yaml.v3"
 
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/taxonomydata"
 )
@@ -49,7 +49,9 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 
 	served := map[string]bool{}
 	for _, r := range routes(Deps{}) {
-		served[r.method+" "+r.path] = true
+		if r.Method != "" {
+			served[r.Method+" "+r.Path] = true
+		}
 	}
 
 	var missing, extra []string

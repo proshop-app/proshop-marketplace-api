@@ -1,183 +1,166 @@
-// Package http — REST маркетплейса: каталог для витрины, операторские ручки
-// участников и служебные адреса. Обработчики тонкие: разбор запроса, вызов
-// сценария приложения, ответ.
+// Package http собирает маршруты и общую цепочку обработки HTTP.
 package http
 
 import (
-	"context"
-	"crypto/subtle"
 	"log/slog"
 	"net/http"
-	"strings"
-	"time"
-
-	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	"slices"
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
-	appcart "github.com/proshop-app/proshop-marketplace/internal/application/cart"
-	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
-	"github.com/proshop-app/proshop-marketplace/internal/application/catalogitem"
-	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
-	appdelivery "github.com/proshop-app/proshop-marketplace/internal/application/delivery"
-	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
-	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
-	"github.com/proshop-app/proshop-marketplace/internal/application/moderationstatus"
-	apprefund "github.com/proshop-app/proshop-marketplace/internal/application/moneyrefund"
-	appoperator "github.com/proshop-app/proshop-marketplace/internal/application/operator"
-	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
-	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
-	appreference "github.com/proshop-app/proshop-marketplace/internal/application/reference"
-	appreturns "github.com/proshop-app/proshop-marketplace/internal/application/returns"
-	"github.com/proshop-app/proshop-marketplace/internal/application/searchfeedback"
-	appsynonyms "github.com/proshop-app/proshop-marketplace/internal/application/synonyms"
-	apptaxonomy "github.com/proshop-app/proshop-marketplace/internal/application/taxonomy"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/cart"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalogitem"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/checkout"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/delivery"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/health"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/messaging"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/moderation"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/moderationstatus"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/moneyrefund"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/order"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/promotion"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/reference"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/returns"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/searchfeedback"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/synonyms"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/taxonomy"
 )
 
-// Check — проверка зависимости; Optional не закрывает готовность при частичном отказе.
-type Check struct {
-	Optional bool
-	Name     string
-	Probe    func(ctx context.Context) error
-}
-
-// Deps — сценарии и служебное, из которых собираются маршруты.
+// Deps объединяет зависимости HTTP-контекстов и настройки сервера.
 type Deps struct {
-	MoneyRefunds           *apprefund.Service
-	Items                  *catalogitem.Operator
-	ItemContentCopy        *catalogitem.ContentCopy
-	Cities                 *appbuyer.Cities
-	RequestTimeout         time.Duration
-	ReferenceImportTimeout time.Duration
-	Statuses               *moderationstatus.Service
-	Features               *appbuyer.Features
-	Promotion              *apppromotion.Service
-	ServerAPIToken         string
-	Moderation             *appmoderation.Service
-	Taxonomy               *apptaxonomy.Service
-	Catalog                *appcatalog.Queries
-	SearchFeedback         *searchfeedback.Feedback
-	SearchBuyerKeys        *searchfeedback.BuyerKeys
-	Participants           *appparticipant.Service
-	Auth                   *appbuyer.Auth
-	Carts                  *appcart.Service
-	Directory              *appdelivery.Service
-	Checkouts              *appcheckout.Service
-	Returns                *appreturns.Service
-	Reference              *appreference.Service
-	CandidateIntake        *appreference.CandidateIntake
-	Synonyms               *appsynonyms.Service
-	OperatorToken          string
-	// ReferenceReadToken — токен читателя реестра: снимок, resolve и чтение записей без прав оператора.
+	Budget             httpkit.Budget
+	ServerAPIToken     string
 	ReferenceReadToken string
-	OperatorUpdates    *appoperator.Updates
-	OperatorAuth       *appoperator.Auth
-	Dispatcher         *messaging.Dispatcher
-	Events             *messaging.Events
-	OperatorOrigin     string
-	// TrustedProxies — сколько прокси перед сервисом дописывают X-Forwarded-For; 0 — заголовок не читается.
-	TrustedProxies int
-	Checks         []Check
-	Metrics        http.Handler
-	Registerer     prometheus.Registerer
-	Logger         *slog.Logger
+	Logger             *slog.Logger
+	Registerer         prometheus.Registerer
+	Buyer              buyer.Dependencies
+	Cart               cart.Dependencies
+	Catalog            catalog.Dependencies
+	CatalogItem        catalogitem.Dependencies
+	Checkout           checkout.Dependencies
+	Delivery           delivery.Dependencies
+	Health             health.Dependencies
+	Messaging          messaging.Dependencies
+	Moderation         moderation.Dependencies
+	ModerationStatus   moderationstatus.Dependencies
+	MoneyRefund        moneyrefund.Dependencies
+	Operator           operator.Dependencies
+	Order              order.Dependencies
+	Participant        participant.Dependencies
+	Promotion          promotion.Dependencies
+	Reference          reference.Dependencies
+	Returns            returns.Dependencies
+	SearchFeedback     searchfeedback.Dependencies
+	Synonyms           synonyms.Dependencies
+	Taxonomy           taxonomy.Dependencies
 }
 
-// route — маршрут: класс срока, метод, шаблон пути и обработчик.
-type route struct {
-	class   httpkit.RequestClass
-	method  string
-	path    string
-	handler http.HandlerFunc
+type middleware func(http.HandlerFunc) http.HandlerFunc
+
+type guardDeps struct {
+	buyer        *buyer.Handlers
+	checkout     *checkout.Handlers
+	operator     *operator.Handlers
+	returns      *returns.Handlers
+	machineToken string
+	readerToken  string
 }
 
-type routeGuard func(http.HandlerFunc) http.HandlerFunc
-
-// routes собирает таблицу, которую тесты сверяют с api/openapi.yaml.
-func routes(deps Deps) []route {
-	machine := func(next http.HandlerFunc) http.HandlerFunc { return serverAPI(deps.ServerAPIToken, next) }
-	gateway := &operatorHandlers{
-		auth:           deps.OperatorAuth,
-		updates:        deps.OperatorUpdates,
-		events:         deps.Events,
-		dispatcher:     deps.Dispatcher,
-		origin:         deps.OperatorOrigin,
-		trustedProxies: deps.TrustedProxies,
-	}
-	operator := func(next http.HandlerFunc) http.HandlerFunc { return gateway.only(deps.OperatorToken, next) }
-	signedIn := func(next http.HandlerFunc) http.HandlerFunc { return buyerOnly(deps.Auth, next) }
-	reader := func(next http.HandlerFunc) http.HandlerFunc {
-		return referenceReader(deps.ReferenceReadToken, operator(next), next)
-	}
-	promotion := &promotionHandlers{
-		service:        deps.Promotion,
-		presentation:   deps.Catalog,
-		trustedProxies: deps.TrustedProxies,
-	}
-	checkouts := &checkoutHandlers{checkouts: deps.Checkouts}
-
-	result := buyerRoutes(deps, signedIn)
-	result = append(result, participantRoutes(deps, machine, operator)...)
-	result = append(result, participantModerationRoutes(deps, operator)...)
-	result = append(result, promotionCampaignRoutes(promotion, operator)...)
-	result = append(result, tenantCampaignRoutes(promotion, machine)...)
-	result = append(result, promotionPlacementRoutes(promotion, machine, operator)...)
-	result = append(result, moderationRoutes(deps, operator)...)
-	result = append(result, operatorRoutes(gateway, operator)...)
-	result = append(result, healthRoutes(deps)...)
-	result = append(result, taxonomyRoutes(deps, operator)...)
-	result = append(result, catalogRoutes(deps)...)
-	result = append(result, operatorItemRoutes(deps, operator)...)
-	result = append(result, cartRoutes(deps, signedIn)...)
-	result = append(result, checkoutRoutes(deps, checkouts, signedIn, operator)...)
-	result = append(result, returnRoutes(deps, operator)...)
-	result = append(result, moneyRefundRoutes(deps, operator, gateway.live)...)
-	result = append(result, paymentRoutes(checkouts, signedIn)...)
-	result = append(result, referenceRoutes(deps, operator, reader, machine)...)
-	return result
-}
-
-// NewHandler — маршруты маркетплейса.
+// NewHandler регистрирует таблицы контекстов и оборачивает mux наблюдением запросов.
 func NewHandler(deps Deps) http.Handler {
-	if deps.RequestTimeout <= 0 || deps.ReferenceImportTimeout <= 0 {
+	if deps.Budget.RequestTimeout <= 0 || deps.Budget.ReferenceImportTimeout <= 0 {
 		panic("сроки HTTP должны быть положительными")
 	}
+	routes, guards := assemble(deps)
 	mux := http.NewServeMux()
-
-	for _, r := range routes(deps) {
-		handler := httpkit.RequestBudget(r.class, requestTimeouts(deps), moneyContract(r.path, r.handler))
-		mux.HandleFunc(r.method+" "+r.path, handler)
-		if r.path == shopOfferPath {
-			mux.HandleFunc(r.method+" "+emptyShopOfferPath, handler)
-			mux.HandleFunc(r.method+" "+emptyShopOfferPath+"/{$}", handler)
-		}
+	for _, route := range routes {
+		register(mux, route, deps.Budget, guards[route.Protection])
 	}
-
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeError(w, r, httpkit.ErrRouteNotFound) })
-
 	return httpkit.Observe(deps.Logger, httpkit.NewMetrics(deps.Registerer), mux)
 }
 
-func serverAPI(token string, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if token == "" {
-			http.NotFound(w, r)
-			return
-		}
-		supplied, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || subtle.ConstantTimeCompare([]byte(token), []byte(supplied)) != 1 {
-			writeError(w, r, promotion.ErrUnauthorized)
-			return
-		}
-		next(w, r)
+func register(mux *http.ServeMux, route httpkit.Route, budget httpkit.Budget, guard middleware) {
+	handler := route.Handler
+	if route.Method == "" {
+		mux.HandleFunc(route.Path, handler)
+		return
+	}
+	if guard != nil {
+		handler = guard(handler)
+	}
+	handler = httpkit.RequestBudget(route.Class, budget, httpkit.MoneyContract(route.Path, route.Money, handler))
+	mux.HandleFunc(route.Method+" "+route.Path, handler)
+	for _, alias := range route.Aliases {
+		mux.HandleFunc(route.Method+" "+alias, handler)
 	}
 }
 
-func requestTimeouts(deps Deps) httpkit.Budget {
-	return httpkit.Budget{
-		RequestTimeout:         deps.RequestTimeout,
-		ReferenceImportTimeout: deps.ReferenceImportTimeout,
+func assemble(deps Deps) ([]httpkit.Route, map[httpkit.Protection]middleware) {
+	buyers := buyer.New(deps.Buyer)
+	orders := checkout.New(deps.Checkout)
+	gateway := operator.New(deps.Operator)
+	purchases := returns.New(deps.Returns)
+	feedback := searchfeedback.New(deps.SearchFeedback)
+	deps.Catalog.Search = feedback
+
+	return slices.Concat(
+			buyers.Routes(),
+			cart.New(deps.Cart).Routes(),
+			catalog.New(deps.Catalog).Routes(),
+			catalogitem.New(deps.CatalogItem).Routes(),
+			orders.Routes(),
+			delivery.New(deps.Delivery).Routes(),
+			health.New(deps.Health).Routes(),
+			messaging.New(deps.Messaging).Routes(),
+			moderation.New(deps.Moderation).Routes(),
+			moderationstatus.New(deps.ModerationStatus).Routes(),
+			moneyrefund.New(deps.MoneyRefund).Routes(),
+			gateway.Routes(),
+			order.New(deps.Order).Routes(),
+			participant.New(deps.Participant).Routes(),
+			promotion.New(deps.Promotion).Routes(),
+			reference.New(deps.Reference, deps.Registerer).Routes(),
+			purchases.Routes(),
+			feedback.Routes(),
+			synonyms.New(deps.Synonyms).Routes(),
+			taxonomy.New(deps.Taxonomy).Routes(),
+		), protections(guardDeps{
+			buyer:        buyers,
+			checkout:     orders,
+			operator:     gateway,
+			returns:      purchases,
+			machineToken: deps.ServerAPIToken,
+			readerToken:  deps.ReferenceReadToken,
+		})
+}
+
+func protections(deps guardDeps) map[httpkit.Protection]middleware {
+	return map[httpkit.Protection]middleware{
+		httpkit.Buyer:         deps.buyer.Required,
+		httpkit.PrivateBuyer:  chain(httpkit.Private, deps.buyer.Required),
+		httpkit.OptionalBuyer: deps.buyer.PublicBuyer,
+		httpkit.Machine: func(next http.HandlerFunc) http.HandlerFunc {
+			return promotion.ServerAPI(deps.machineToken, next)
+		},
+		httpkit.Operator:              deps.operator.Only,
+		httpkit.PurchaseBuyer:         deps.returns.Buyer,
+		httpkit.PrivatePurchaseBuyer:  chain(httpkit.Private, deps.returns.Buyer),
+		httpkit.AdmittedPurchaseBuyer: chain(httpkit.Private, deps.returns.AdmittedBuyer),
+		httpkit.PrivateOperator:       chain(deps.operator.Only, httpkit.Private),
+		httpkit.PrivateNamedOperator:  chain(deps.operator.Live, httpkit.Private),
+		httpkit.PaymentBuyer:          chain(deps.checkout.PaymentBrowser, deps.buyer.Required),
+		httpkit.ReferenceReader: func(next http.HandlerFunc) http.HandlerFunc {
+			return reference.Reader(deps.readerToken, deps.operator.Only(next), next)
+		},
+		httpkit.ReferenceImport: chain(deps.operator.Only, reference.ImportBudget),
 	}
+}
+
+func chain(outer, inner middleware) middleware {
+	return func(next http.HandlerFunc) http.HandlerFunc { return outer(inner(next)) }
 }

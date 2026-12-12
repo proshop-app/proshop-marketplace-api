@@ -24,7 +24,7 @@ func TestMoneyRefundRetryRequiresLiveNamedSession(t *testing.T) {
 	const origin = "https://admin.example"
 	current := &liveRefundSession{}
 	e := newEnv(t, func(deps *transport.Deps) {
-		deps.OperatorAuth = testOperatorAuth(fake.NewClock(t0), &fake.IDs{}, current)
+		deps.Operator.Auth = testOperatorAuth(fake.NewClock(t0), &fake.IDs{}, current)
 	})
 	credentials := `{"email":"op@example.test","password":"password"}`
 	login := operatorCall(t, e, http.MethodPost, sessionPath, credentials, "", origin)

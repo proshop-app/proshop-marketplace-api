@@ -14,7 +14,7 @@ import (
 
 func TestOutboxFailuresRequiresOperatorAndValidCursor(t *testing.T) {
 	e := newEnv(t, func(deps *transport.Deps) {
-		deps.Dispatcher = messaging.NewDispatcher(
+		deps.Messaging.Dispatcher = messaging.NewDispatcher(
 			fake.NewStore(),
 			fake.NewClock(t0),
 			messaging.DispatcherConfig{},
@@ -63,7 +63,7 @@ func TestOperatorCanReturnQuarantineByKindAndID(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	e := newEnv(t, func(deps *transport.Deps) { deps.Dispatcher = dispatcher })
+	e := newEnv(t, func(deps *transport.Deps) { deps.Messaging.Dispatcher = dispatcher })
 	path := "/api/v1/operator/outbox/failures/retry"
 	unauthorized := e.call(t, http.MethodPost, path, `{"kind":"bad"}`, false)
 	if unauthorized.status != http.StatusUnauthorized {

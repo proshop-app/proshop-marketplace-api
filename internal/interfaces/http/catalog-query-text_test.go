@@ -12,15 +12,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
-
 	"github.com/prometheus/client_golang/prometheus"
 
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
-
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	httpcatalog "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httppromotion "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/promotion"
+	httpreturns "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/returns"
+	httpsearchfeedback "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/searchfeedback"
+	httptaxonomy "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
@@ -60,15 +65,34 @@ func TestOfferSearchQueryTextHTTP(t *testing.T) {
 	queries := catalogfixture.NewCatalogQueries(store, index, fake.NewPlatform(), nil, nil, clock)
 	var logs bytes.Buffer
 	handler := NewHandler(Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		Auth:                   appbuyer.NewAuth(store, nil, tokens, nil, nil, clock, appbuyer.AuthConfig{}),
-		Catalog:                queries,
-		Promotion: apppromotion.NewService(store, clock, nil, index, apppromotion.Config{
-			Catalog:  queries,
-			Location: time.UTC,
-			Random:   fake.Random{},
-		}),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		Buyer: httpbuyer.Dependencies{
+			Auth:         appbuyer.NewAuth(store, nil, tokens, nil, nil, clock, appbuyer.AuthConfig{}),
+			Presentation: queries,
+		},
+		Returns: httpreturns.Dependencies{
+			Access: appbuyer.NewAuth(store, nil, tokens, nil, nil, clock, appbuyer.AuthConfig{}),
+		},
+		SearchFeedback: httpsearchfeedback.Dependencies{
+			Auth: appbuyer.NewAuth(store, nil, tokens, nil, nil, clock, appbuyer.AuthConfig{}),
+		},
+		Catalog: httpcatalog.Dependencies{
+			Queries: queries,
+		},
+		Promotion: httppromotion.Dependencies{
+			Presentation: queries,
+			Service: apppromotion.NewService(store, clock, nil, index, apppromotion.Config{
+				Catalog:  queries,
+				Location: time.UTC,
+				Random:   fake.Random{},
+			}),
+		},
+		Taxonomy: httptaxonomy.Dependencies{
+			Catalog: queries,
+		},
 		Registerer: prometheus.NewRegistry(),
 		Logger:     slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError})),
 	})
@@ -83,7 +107,7 @@ func TestOfferSearchQueryTextHTTP(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			request := func(text, suffix string, withToken bool) *httptest.ResponseRecorder {
 				r := httptest.NewRequest(http.MethodGet, path+"?q="+url.QueryEscape(text)+suffix, nil)
-				r.Header.Set(moneyUnitHeader, "RUB")
+				r.Header.Set(httpkit.MoneyUnitHeader, "RUB")
 				if withToken {
 					r.Header.Set("Authorization", "Bearer "+access.Token)
 				}
@@ -131,7 +155,7 @@ func TestOfferSearchQueryTextHTTP(t *testing.T) {
 
 func assertOfferSearchRejection(t *testing.T, response *httptest.ResponseRecorder, code, message string) {
 	t.Helper()
-	var body errorBody
+	var body httpkit.ErrorBody
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +168,7 @@ func checkQueryTextCard(t *testing.T, handler http.Handler, store *queryTextStor
 	t.Helper()
 	store.calls = 0
 	r := httptest.NewRequest(http.MethodGet, path, nil)
-	r.Header.Set(moneyUnitHeader, "RUB")
+	r.Header.Set(httpkit.MoneyUnitHeader, "RUB")
 	r.Header.Set("Authorization", "Bearer "+token)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, r)

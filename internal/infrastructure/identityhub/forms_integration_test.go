@@ -16,6 +16,11 @@ import (
 	"testing"
 	"time"
 
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	httpoperator "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
+	httpreturns "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/returns"
+	httpsearchfeedback "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/searchfeedback"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	goredis "github.com/redis/go-redis/v9"
@@ -136,11 +141,21 @@ func TestBrowserForms(t *testing.T) {
 	}))
 	t.Cleanup(operatorServer.Close)
 	handler = transport.NewHandler(transport.Deps{
-		Auth:           auth,
-		OperatorAuth:   operators,
-		OperatorOrigin: operatorServer.URL,
-		Registerer:     prometheus.NewRegistry(),
-		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Buyer: httpbuyer.Dependencies{
+			Auth: auth,
+		},
+		Returns: httpreturns.Dependencies{
+			Access: auth,
+		},
+		SearchFeedback: httpsearchfeedback.Dependencies{
+			Auth: auth,
+		},
+		Operator: httpoperator.Dependencies{
+			Auth:   operators,
+			Origin: operatorServer.URL,
+		},
+		Registerer: prometheus.NewRegistry(),
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	api := httptest.NewServer(handler)
 	t.Cleanup(api.Close)

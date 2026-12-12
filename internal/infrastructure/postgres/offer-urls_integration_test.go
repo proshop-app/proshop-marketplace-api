@@ -14,6 +14,12 @@ import (
 	"testing"
 	"time"
 
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	httpcatalog "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog"
+	httpkit "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httppromotion "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/promotion"
+	httptaxonomy "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/taxonomy"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -256,11 +262,24 @@ func TestOfferByURL(t *testing.T) {
 	urls := postgres.NewOfferURLs(postgres.Single(pool))
 	queries := appcatalog.NewQueries(uow, index, nil, nil, nil, nil, urls)
 	handler := apphttp.NewHandler(apphttp.Deps{
-		Catalog:                queries,
-		Logger:                 slog.Default(),
-		Registerer:             prometheus.NewRegistry(),
-		RequestTimeout:         time.Second,
-		ReferenceImportTimeout: time.Second,
+		Buyer: httpbuyer.Dependencies{
+			Presentation: queries,
+		},
+		Catalog: httpcatalog.Dependencies{
+			Queries: queries,
+		},
+		Promotion: httppromotion.Dependencies{
+			Presentation: queries,
+		},
+		Taxonomy: httptaxonomy.Dependencies{
+			Catalog: queries,
+		},
+		Logger:     slog.Default(),
+		Registerer: prometheus.NewRegistry(),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Second,
+			ReferenceImportTimeout: time.Second,
+		},
 	})
 
 	initial := saveOfferURL(ctx, t, uow, "p1", "pervaya", 1)

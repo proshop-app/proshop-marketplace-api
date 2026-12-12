@@ -41,6 +41,8 @@ domain ← application ← interfaces, infrastructure        сборка гра
 
 ## Раскладка кода
 
+[Где что в HTTP-слое](docs/http-layout.md).
+
 - В файле сначала `const`, `var` и `type`, потом функции и методы. Новый
   тип в конце файла — красный тест.
 - `cmd/*/main.go` — только `func main`. Таблица команд и `run` — в
@@ -131,7 +133,7 @@ domain ← application ← interfaces, infrastructure        сборка гра
   `контекст.причина`. Доменные ошибки объявлены в `errors.go` контекста;
   `errors.Is` сравнивает по ключу, `WithMessage`/`Wrap` его сохраняют.
 - HTTP переводит ошибку в ответ одной таблицей
-  (`internal/interfaces/http/errors.go`, `statusByCode`). Внутренние ошибки
+  (`internal/interfaces/http/httpkit/errors.go`, `statusByCode`). Внутренние ошибки
   клиенту не раскрываются, пишутся в журнал с `requestId`.
 - Kafka: ошибка класса `invalid` — сообщение в отравленные (`parked_events`)
   с метрикой и коммит; остальные — повтор с паузой; после
@@ -198,7 +200,7 @@ domain ← application ← interfaces, infrastructure        сборка гра
   `docs/identity-jwt-cookies.md`. Старые opaque-токены не принимаются.
 - Лимиты входа — на номер и на адрес клиента, окно в Redis; превышение —
   `too_many_requests` с подсказкой, когда повторить.
-- Адрес клиента (лимиты, регион) — только `clientIP` в `interfaces/http`: по
+- Адрес клиента (лимиты, регион) — только `ClientIP` в `interfaces/http/httpkit`: по
   числу доверенных прокси `HTTP_TRUST_PROXY` справа, левое звено
   `X-Forwarded-For` задаёт сам клиент.
 - `buyerId` лежит в контексте запроса и попадает в журнал.

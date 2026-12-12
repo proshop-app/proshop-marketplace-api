@@ -16,6 +16,15 @@ import (
 	"testing"
 	"time"
 
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	httpcheckout "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/checkout"
+	httpdelivery "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/delivery"
+	httpkit "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpoperator "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
+	httporder "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/order"
+	httpreturns "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/returns"
+	httpsearchfeedback "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/searchfeedback"
+
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -62,12 +71,24 @@ func TestOperatorStuckPageAfterRejectedSecondMarkPostgres(t *testing.T) {
 
 	service := appcheckout.NewService(uow, nil, nil, nil, nil, fake.NewClock(at(50)), appcheckout.Config{})
 	handler := transport.NewHandler(transport.Deps{
-		Checkouts:              service,
-		OperatorToken:          "test-operator-token",
-		RequestTimeout:         time.Second,
-		ReferenceImportTimeout: time.Second,
-		Registerer:             prometheus.NewRegistry(),
-		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Checkout: httpcheckout.Dependencies{
+			Scenarios: service,
+		},
+		Delivery: httpdelivery.Dependencies{
+			Checkouts: service,
+		},
+		Order: httporder.Dependencies{
+			Scenarios: service,
+		},
+		Operator: httpoperator.Dependencies{
+			Token: "test-operator-token",
+		},
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Second,
+			ReferenceImportTimeout: time.Second,
+		},
+		Registerer: prometheus.NewRegistry(),
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/operator/checkouts?stuck=true", nil)
 	req.Header.Set("X-Marketplace-Money-Unit", "RUB")
@@ -248,12 +269,30 @@ func TestCheckoutReadHTTPOwnerUnreadableAndForeignHealthyPostgres(t *testing.T) 
 	var logs bytes.Buffer
 	captureCheckoutReadLogs(service, &logs)
 	handler := transport.NewHandler(transport.Deps{
-		Checkouts:              service,
-		Auth:                   auth,
-		RequestTimeout:         time.Second,
-		ReferenceImportTimeout: time.Second,
-		Registerer:             prometheus.NewRegistry(),
-		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Checkout: httpcheckout.Dependencies{
+			Scenarios: service,
+		},
+		Delivery: httpdelivery.Dependencies{
+			Checkouts: service,
+		},
+		Order: httporder.Dependencies{
+			Scenarios: service,
+		},
+		Buyer: httpbuyer.Dependencies{
+			Auth: auth,
+		},
+		Returns: httpreturns.Dependencies{
+			Access: auth,
+		},
+		SearchFeedback: httpsearchfeedback.Dependencies{
+			Auth: auth,
+		},
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Second,
+			ReferenceImportTimeout: time.Second,
+		},
+		Registerer: prometheus.NewRegistry(),
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 
 	for _, tc := range []struct {
@@ -268,7 +307,7 @@ func TestCheckoutReadHTTPOwnerUnreadableAndForeignHealthyPostgres(t *testing.T) 
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/checkout/"+string(tc.id), nil)
 		req.Header.Set("X-Marketplace-Money-Unit", "RUB")
 		req.Header.Set("X-Request-ID", "checkout-read")
-		req.AddCookie(&http.Cookie{Name: transport.SessionCookie, Value: access.Token})
+		req.AddCookie(&http.Cookie{Name: httpkit.SessionCookie, Value: access.Token})
 		handler.ServeHTTP(record, req)
 		var body struct {
 			Error struct {
@@ -311,13 +350,33 @@ func TestCheckoutSellerIsolationInOperatorAndCabinetPostgres(t *testing.T) {
 	}
 	var logs bytes.Buffer
 	handler := transport.NewHandler(transport.Deps{
-		Checkouts:              appcheckout.NewService(uow, nil, nil, nil, nil, clock, appcheckout.Config{}),
-		Auth:                   appbuyer.NewAuth(uow, nil, tokens, nil, nil, clock, appbuyer.AuthConfig{}),
-		OperatorToken:          "test-operator-token",
-		RequestTimeout:         time.Second,
-		ReferenceImportTimeout: time.Second,
-		Registerer:             prometheus.NewRegistry(),
-		Logger:                 slog.New(slog.NewJSONHandler(&logs, nil)),
+		Checkout: httpcheckout.Dependencies{
+			Scenarios: appcheckout.NewService(uow, nil, nil, nil, nil, clock, appcheckout.Config{}),
+		},
+		Delivery: httpdelivery.Dependencies{
+			Checkouts: appcheckout.NewService(uow, nil, nil, nil, nil, clock, appcheckout.Config{}),
+		},
+		Order: httporder.Dependencies{
+			Scenarios: appcheckout.NewService(uow, nil, nil, nil, nil, clock, appcheckout.Config{}),
+		},
+		Buyer: httpbuyer.Dependencies{
+			Auth: appbuyer.NewAuth(uow, nil, tokens, nil, nil, clock, appbuyer.AuthConfig{}),
+		},
+		Returns: httpreturns.Dependencies{
+			Access: appbuyer.NewAuth(uow, nil, tokens, nil, nil, clock, appbuyer.AuthConfig{}),
+		},
+		SearchFeedback: httpsearchfeedback.Dependencies{
+			Auth: appbuyer.NewAuth(uow, nil, tokens, nil, nil, clock, appbuyer.AuthConfig{}),
+		},
+		Operator: httpoperator.Dependencies{
+			Token: "test-operator-token",
+		},
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Second,
+			ReferenceImportTimeout: time.Second,
+		},
+		Registerer: prometheus.NewRegistry(),
+		Logger:     slog.New(slog.NewJSONHandler(&logs, nil)),
 	})
 
 	for _, tc := range []struct {
@@ -332,7 +391,7 @@ func TestCheckoutSellerIsolationInOperatorAndCabinetPostgres(t *testing.T) {
 		req.Header.Set("X-Marketplace-Money-Unit", "RUB")
 		req.Header.Set("X-Request-ID", "seller-read")
 		req.Header.Set("Authorization", "Bearer test-operator-token")
-		req.AddCookie(&http.Cookie{Name: transport.SessionCookie, Value: access.Token})
+		req.AddCookie(&http.Cookie{Name: httpkit.SessionCookie, Value: access.Token})
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, req)
 		assertCheckoutSellerPage(t, response, tc.count, purchases[3].ID(), healthy)
@@ -385,12 +444,24 @@ func TestOperatorMixedReadFailuresShareLogLimitPostgres(t *testing.T) {
 	service := appcheckout.NewService(uow, nil, nil, nil, nil, clock, appcheckout.Config{})
 	captureCheckoutReadLogs(service, &logs)
 	handler := transport.NewHandler(transport.Deps{
-		Checkouts:              service,
-		OperatorToken:          "test-operator-token",
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		Registerer:             prometheus.NewRegistry(),
-		Logger:                 slog.New(slog.NewJSONHandler(&logs, nil)),
+		Checkout: httpcheckout.Dependencies{
+			Scenarios: service,
+		},
+		Delivery: httpdelivery.Dependencies{
+			Checkouts: service,
+		},
+		Order: httporder.Dependencies{
+			Scenarios: service,
+		},
+		Operator: httpoperator.Dependencies{
+			Token: "test-operator-token",
+		},
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		Registerer: prometheus.NewRegistry(),
+		Logger:     slog.New(slog.NewJSONHandler(&logs, nil)),
 	})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/operator/checkouts", nil)
 	req.Header.Set("X-Marketplace-Money-Unit", "RUB")

@@ -180,14 +180,17 @@ func logoutEnv(t *testing.T, hub logoutHub, discardErr error) *env {
 	store := logoutRefreshStore{discardErr: discardErr}
 	tokens := appidentity.NewTokens(hub, nil, store, logoutCipher{}, &fake.IDs{}, nil, 0)
 	return identityEnv(t, tokens, func(deps *transport.Deps) {
-		deps.RequestTimeout = time.Second
+		deps.Budget.RequestTimeout = time.Second
 	})
 }
 
 func identityEnv(t *testing.T, tokens ports.IdentityTokens, options ...func(*transport.Deps)) *env {
 	t.Helper()
 	return newEnv(t, append(options, func(deps *transport.Deps) {
-		deps.Auth = appbuyer.NewAuth(nil, nil, tokens, nil, nil, nil, testBuyerAuth)
-		deps.OperatorAuth = appoperator.NewAuth(tokens, nil, nil, nil, nil, nil, testOperator)
+		auth := appbuyer.NewAuth(nil, nil, tokens, nil, nil, nil, testBuyerAuth)
+		deps.Buyer.Auth = auth
+		deps.Returns.Access = auth
+		deps.SearchFeedback.Auth = auth
+		deps.Operator.Auth = appoperator.NewAuth(tokens, nil, nil, nil, nil, nil, testOperator)
 	})...)
 }

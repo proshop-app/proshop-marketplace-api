@@ -1,14 +1,14 @@
-internal/interfaces/http/checkoutHandlers.paymentBrowser/func#1 WriteHeader response.status	2
-internal/interfaces/http/checkoutHandlers.respond WriteJSONBytes status	1
-internal/interfaces/http/health/func#1 WriteJSON status	2
+internal/interfaces/http/checkout/Handlers.PaymentBrowser/func#1 WriteHeader response.status	2
+internal/interfaces/http/checkout/Handlers.Respond WriteJSONBytes status	1
+internal/interfaces/http/health/probe/func#1 WriteJSON status	2
 internal/interfaces/http/httpkit/RequestBudget/func#1 WriteHeader http.StatusServiceUnavailable	1
+internal/interfaces/http/httpkit/Respond WriteJSON status	1
 internal/interfaces/http/httpkit/WriteErrorWith WriteJSON status	1
 internal/interfaces/http/httpkit/WriteJSON WriteJSONBytes status	1
 internal/interfaces/http/httpkit/WriteJSONBytes WriteHeader status	1
 internal/interfaces/http/httpkit/budgetWriter.WriteHeader WriteHeader status	1
 internal/interfaces/http/httpkit/recoverHandler WriteJSON http.StatusInternalServerError	1
 internal/interfaces/http/httpkit/statusRecorder.WriteHeader WriteHeader status	1
-internal/interfaces/http/respond WriteJSON status	1
-internal/interfaces/http/returnResponseJSON WriteJSON status	1
-internal/interfaces/http/serverAPI/func#1 NotFound	1
-internal/interfaces/http/writeEntry WriteJSON status	1
+internal/interfaces/http/participant/respond WriteJSON status	1
+internal/interfaces/http/promotion/ServerAPI/func#1 NotFound	1
+internal/interfaces/http/reference/writeEntry WriteJSON status	1

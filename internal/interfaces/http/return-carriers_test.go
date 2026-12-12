@@ -96,7 +96,7 @@ func TestReturnReadLimitIsSharedByRoutesAndIsolatedByBuyer(t *testing.T) {
 	limiter.RetryAfter = 1700 * time.Millisecond
 	tokens := fake.NewIdentityTokens(fake.NewClock(time.Now()))
 	e := identityEnv(t, tokens, func(deps *transport.Deps) {
-		deps.Returns = appreturns.NewService(store, store, shop, limiter, nil)
+		deps.Returns.Service = appreturns.NewService(store, store, shop, limiter, nil)
 	})
 	rootA, tokenA := seedReturnReadBuyer(t, store.Store, tokens, fulfillmentPurchase, ids.UUIDFromSHA256("a"))
 	purchaseB := ids.UUIDFromSHA256("purchase-b")

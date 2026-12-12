@@ -23,7 +23,7 @@ func TestScopedHintRulesRequireOperatorCookieCSRFAndDoNotGrantReadTokenWrites(t 
 	})
 	store.SeedReferenceDictionary(reference.DictionaryState{Code: "d1", Kind: reference.KindOpen})
 	e := newEnv(t, func(deps *transport.Deps) {
-		deps.Taxonomy = apptaxonomy.NewService(store, fake.NewClock(t0), nil)
+		deps.Taxonomy.Service = apptaxonomy.NewService(store, fake.NewClock(t0), nil)
 	})
 	origin := "https://admin.example"
 	login := operatorCall(t, e, "POST", sessionPath, `{"email":"op@example.test","password":"password"}`, "", origin)

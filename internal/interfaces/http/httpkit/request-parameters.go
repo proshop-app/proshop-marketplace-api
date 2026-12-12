@@ -9,6 +9,7 @@ import (
 	"strconv"
 )
 
+// ParsePage разбирает предел и смещение страницы.
 func ParsePage(query url.Values, defaultLimit int, nonnegative bool) (int, int, error) {
 	limit, err := pageNumber(query.Get("limit"), defaultLimit, nonnegative)
 	if err != nil {
@@ -51,4 +52,13 @@ func DecodeLimited(w http.ResponseWriter, r *http.Request, out any, limit int64)
 		return failure
 	}
 	return nil
+}
+
+// IntParam разбирает необязательный целочисленный параметр.
+func IntParam(raw string) (int, error) {
+	if raw == "" {
+		return 0, nil
+	}
+
+	return strconv.Atoi(raw)
 }

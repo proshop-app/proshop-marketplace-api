@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,10 +17,7 @@ type scenarioCall struct {
 
 // TestHTTPHandlerBoundaries не даёт вернуть расчёты и координацию приложения в транспорт.
 func TestHTTPHandlerBoundaries(t *testing.T) {
-	sources, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
+	sources := httpSources(t)
 	files := token.NewFileSet()
 	for _, source := range sources {
 		if strings.HasSuffix(source, "_test.go") {
@@ -97,7 +95,12 @@ func isScenarioCall(fn *ast.FuncDecl, method *ast.SelectorExpr) bool {
 		return false
 	}
 	// Приборы транспорта обслуживают сам HTTP-запрос.
-	return dependency.Sel.Name != "resolves"
+	switch dependency.Sel.Name {
+	case "resolves", "search", "metrics":
+		return false
+	default:
+		return true
+	}
 }
 
 func forbiddenHandlerCall(name string) bool {
@@ -109,4 +112,22 @@ func forbiddenHandlerCall(name string) bool {
 	default:
 		return false
 	}
+}
+
+func httpSources(t *testing.T) []string {
+	t.Helper()
+	var sources []string
+	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if !entry.IsDir() && strings.HasSuffix(path, ".go") {
+			sources = append(sources, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sources
 }

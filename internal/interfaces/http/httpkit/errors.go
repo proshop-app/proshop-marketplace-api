@@ -38,6 +38,7 @@ var statusByCode = map[errs.Code]int{
 	errs.Internal:        http.StatusInternalServerError,
 }
 
+// ErrorBody содержит публичную ошибку и допустимые данные конфликта.
 type ErrorBody struct {
 	Weeks    []string    `json:"weeks,omitempty"`
 	Case     any         `json:"case,omitempty"`
@@ -46,6 +47,7 @@ type ErrorBody struct {
 	Event    any         `json:"event,omitempty"`
 }
 
+// ErrorDetail содержит стабильный код и сообщение для клиента.
 type ErrorDetail struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -87,6 +89,7 @@ func WriteErrorWith(w http.ResponseWriter, r *http.Request, err error, enrich fu
 	WriteJSON(w, status, body)
 }
 
+// PublicError преобразует ошибку приложения в публичный код и сообщение.
 func PublicError(err error) ErrorDetail {
 	detail := ErrorDetail{Code: string(errs.Internal), Message: "внутренняя ошибка"}
 	if typed, ok := errs.As(err); ok && typed.Code() != errs.Internal {

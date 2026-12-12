@@ -15,6 +15,8 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	appoperator "github.com/proshop-app/proshop-marketplace/internal/application/operator"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/operator"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpoperator "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
 )
 
 func TestEveryOperatorRouteChecksServerRole(t *testing.T) {
@@ -36,28 +38,32 @@ func TestEveryOperatorRouteChecksServerRole(t *testing.T) {
 		cfg,
 	)
 	deps := Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		OperatorAuth:           auth,
-		OperatorOrigin:         "https://admin.example",
-		Registerer:             prometheus.NewRegistry(),
-		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		Operator: httpoperator.Dependencies{
+			Auth:   auth,
+			Origin: "https://admin.example",
+		},
+		Registerer: prometheus.NewRegistry(),
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	handler := NewHandler(deps)
 	for _, route := range routes(deps) {
-		changesLogin := route.path == "/api/v1/operator/session" &&
-			(route.method == http.MethodPost || route.method == http.MethodDelete)
-		if !strings.HasPrefix(route.path, "/api/v1/operator/") || changesLogin {
+		changesLogin := route.Path == "/api/v1/operator/session" &&
+			(route.Method == http.MethodPost || route.Method == http.MethodDelete)
+		if !strings.HasPrefix(route.Path, "/api/v1/operator/") || changesLogin {
 			continue
 		}
-		t.Run(route.method+" "+route.path, func(t *testing.T) {
-			path := strings.NewReplacer("{tenantId}", "t1", "{eventId}", "1", "{offerId}", "t1~p1").Replace(route.path)
-			request := httptest.NewRequest(route.method, path, strings.NewReader(`{}`))
+		t.Run(route.Method+" "+route.Path, func(t *testing.T) {
+			path := strings.NewReplacer("{tenantId}", "t1", "{eventId}", "1", "{offerId}", "t1~p1").Replace(route.Path)
+			request := httptest.NewRequest(route.Method, path, strings.NewReader(`{}`))
 			request.Header.Set("X-Marketplace-Money-Unit", "RUB")
-			request.AddCookie(&http.Cookie{Name: operatorCookie, Value: access.Token})
-			request.AddCookie(&http.Cookie{Name: operatorKeyCookie, Value: access.Key})
+			request.AddCookie(&http.Cookie{Name: httpoperator.OperatorCookie, Value: access.Token})
+			request.AddCookie(&http.Cookie{Name: httpoperator.OperatorKeyCookie, Value: access.Key})
 			request.Header.Set("Content-Type", "application/json")
-			request.Header.Set("Origin", deps.OperatorOrigin)
+			request.Header.Set("Origin", deps.Operator.Origin)
 			request.Header.Set("X-Requested-With", "KvazarOperator")
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)

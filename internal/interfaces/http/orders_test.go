@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
-	transport "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
-
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -110,13 +110,13 @@ func TestBuyerOrdersAndReturnTrustShopEvent(t *testing.T) {
 		"",
 		"",
 		"Cookie",
-		transport.RefreshCookie+"="+e.refreshKey,
+		httpbuyer.RefreshCookie+"="+e.refreshKey,
 	)
 	if renewed.status != http.StatusOK {
 		t.Fatalf("обновление access перед следующим запросом: %+v", renewed)
 	}
 	for _, item := range (&http.Response{Header: renewed.header}).Cookies() {
-		if item.Name == transport.SessionCookie {
+		if item.Name == httpkit.SessionCookie {
 			cookie = item.Value
 		}
 	}
