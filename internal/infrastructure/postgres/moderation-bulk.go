@@ -62,8 +62,6 @@ type BulkModeration struct {
 	db *gorm.DB
 }
 
-func (s *scope) BulkModeration() ports.BulkModeration { return &BulkModeration{db: s.db} }
-
 func bulkSelection(selector moderation.BulkSelector) (string, []any) {
 	where, args := bulkOpenWhere, []any{}
 	add := func(predicate string, value any) {

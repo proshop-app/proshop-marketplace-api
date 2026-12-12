@@ -114,8 +114,6 @@ type savedLink struct {
 	Reason    string               `json:"reason"`
 }
 
-func (s *scope) CatalogItemLinks() ports.CatalogItemLinks { return itemLinks{s.db} }
-
 func (r itemLinks) Candidates(ctx context.Context, inputs []catalog.ItemInput) ([]ports.ItemMatch, error) {
 	queries := make([]candidateQuery, len(inputs))
 	for i, input := range inputs {

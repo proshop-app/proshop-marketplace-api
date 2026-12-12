@@ -179,7 +179,7 @@ func applyCommand(
 	}
 	wake, closeWake := redis.CommandWorkSignal(os.Getenv("REDIS_URL"), slog.Default(), random.IDs{})
 	defer closeWake()
-	uow := postgres.NewUnitOfWork(pool).WithWorkSignal(wake)
+	uow := postgres.NewUnitOfWorkWithSignal(pool, wake)
 	evaluator := appmoderation.NewService(uow, clock.System{}, random.IDs{}, appmoderation.Config{
 		ProbationOffers: moderationConfig.ProbationOffers,
 		RequireImage:    moderationConfig.RequireImage,

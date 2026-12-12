@@ -67,7 +67,7 @@ func TestPoolsApplyClassBudgetsAndQuotas(t *testing.T) {
 		}
 	}
 	read := ports.WithDatabaseClass(ctx, ports.DatabaseRead)
-	uow := postgres.NewUnitOfWorkByClass(pools)
+	uow := postgres.NewUnitOfWorkByClass(pools, nil)
 
 	// Квота приёма занята целиком — чтение покупателя получает своё соединение.
 	ingestion, err := pools.Pool(ports.DatabaseIngestion).Acquire(ctx)

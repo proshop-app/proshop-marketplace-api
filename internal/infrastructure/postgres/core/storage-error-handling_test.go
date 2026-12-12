@@ -59,7 +59,7 @@ func TestStorageErrorHandling(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	uow := postgres.NewUnitOfWorkByClass(core.NewTestPools(db))
+	uow := postgres.NewUnitOfWorkByClass(core.NewTestPools(db), nil)
 	primary := checkout.ErrConflict
 	err := uow.Do(context.Background(), func(context.Context, ports.Tx) error {
 		return primary

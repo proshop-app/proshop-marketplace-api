@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/fake/transaction"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
@@ -185,21 +186,19 @@ func (s *Store) Do(ctx context.Context, fn func(ctx context.Context, tx ports.Tx
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	working := s.data.clone()
-	scope := &tx{data: working}
-	if err := fn(ctx, scope); err != nil {
-		return err
+	scope := &tx{data: s.data.clone()}
+	memory := transaction.Memory[ports.Tx]{
+		Repositories: scope,
+		Commit: func() error {
+			if s.FailCommit != nil {
+				return s.FailCommit
+			}
+			s.data = scope.data
+			return nil
+		},
+		Hooks: &scope.hooks,
 	}
-	if s.FailCommit != nil {
-		return s.FailCommit
-	}
-
-	s.data = working
-	for _, observe := range scope.afterCommit {
-		observe()
-	}
-
-	return nil
+	return memory.Do(ctx, fn)
 }
 
 func (s *Store) read(fn func(d *data)) {

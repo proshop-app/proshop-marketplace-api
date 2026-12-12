@@ -92,7 +92,7 @@ func (s *server) prepareServiceDependencies() (serviceDependencies, error) {
 		return serviceDependencies{}, err
 	}
 	identities := random.IDs{}
-	s.uow = postgres.NewUnitOfWorkByClass(s.store.pools).WithWorkSignal(s.wake)
+	s.uow = postgres.NewUnitOfWorkByClass(s.store.pools, s.wake)
 	uow := storecache.NewUnitOfWork(
 		s.uow,
 		redis.NewStoreCardCache(s.cache, keyPrefix),
