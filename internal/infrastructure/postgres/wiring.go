@@ -44,6 +44,7 @@ type repositorySession struct {
 	hooks      txport.CommitHooks
 	work       ports.WorkHints
 	db         *gorm.DB
+	connection *core.Connection
 	config     *repositoryConfig
 	taxonomy   *Taxonomy
 	moderation *ModerationRules
@@ -74,8 +75,8 @@ func (u *UnitOfWork) Do(ctx context.Context, fn func(ctx context.Context, tx por
 	return transaction.Run(
 		ctx,
 		u.source,
-		func(ctx context.Context, db *gorm.DB) error {
-			current = newScope(db, &u.repositories)
+		func(ctx context.Context, connection *core.Connection) error {
+			current = newScope(connection.ORM(), connection, &u.repositories)
 			return fn(ctx, current)
 		},
 		func() {
@@ -94,11 +95,12 @@ func newUnitOfWork(source *core.ConnectionSource, wake ports.WorkSignal) *UnitOf
 	}
 }
 
-func newScope(db *gorm.DB, config *repositoryConfig) *scope {
+func newScope(db *gorm.DB, connection *core.Connection, config *repositoryConfig) *scope {
 	current := &scope{
 		repositorySession: repositorySession{
-			db:     db,
-			config: config,
+			db:         db,
+			connection: connection,
+			config:     config,
 		},
 	}
 	current.catalogRepositories.session = &current.repositorySession
@@ -136,15 +138,15 @@ func (s *repositorySession) Inbox() ports.Inbox { return &Inbox{db: s.db} }
 func (s *repositorySession) Parked() ports.ParkedEvents { return &Parked{db: s.db} }
 
 // Buyers связывает хранилище покупателей с транзакцией.
-func (s *repositorySession) Buyers() buyer.Repository { return &Buyers{db: s.db} }
+func (s *repositorySession) Buyers() buyer.Repository { return &Buyers{connection: s.connection} }
 
 // Challenges связывает подтверждения входа с транзакцией.
 func (s *repositorySession) Challenges() buyer.ChallengeRepository {
-	return &Challenges{db: s.db}
+	return &Challenges{connection: s.connection}
 }
 
 // Carts связывает хранилище корзин с транзакцией.
-func (s *repositorySession) Carts() cart.Repository { return &Carts{db: s.db} }
+func (s *repositorySession) Carts() cart.Repository { return &Carts{connection: s.connection} }
 
 // MoneyRefunds связывает денежные возвраты с транзакцией и сигналом фоновой работы.
 func (s *repositorySession) MoneyRefunds() ports.MoneyRefundStore {
@@ -162,7 +164,7 @@ func (s *repositorySession) Promotion() promotion.Repository { return &Promotion
 
 // BuyerFeatures возвращает репозиторий текущей транзакции.
 func (s *repositorySession) BuyerFeatures() ports.BuyerFeatures {
-	return &BuyerFeatures{db: s.db}
+	return &BuyerFeatures{connection: s.connection}
 }
 
 // Participants связывает хранилище участников с транзакцией.

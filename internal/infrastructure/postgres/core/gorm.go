@@ -46,6 +46,7 @@ type ConnectionSource struct {
 type Connection struct {
 	orm        *gorm.DB
 	connection *sql.Conn
+	scope      context.Context
 }
 
 // Single — пул, открытый напрямую (Open, OpenCommand: CLI и тесты), со сроками из
@@ -115,6 +116,7 @@ func (s *ConnectionSource) begin(ctx context.Context, pool *ClassPool) (*Connect
 
 	// Batch использует sql.Conn той же транзакции под блокировкой database/sql.
 	connection.orm = connection.orm.Set(batchConnectionKey, connection.connection)
+	connection.scope = ctx
 	return connection, nil
 }
 

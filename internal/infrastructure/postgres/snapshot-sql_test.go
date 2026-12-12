@@ -254,7 +254,7 @@ func snapshotTransaction(orm *gorm.DB, snapshots *snapshots, run func(*scope) er
 	if tx.Error != nil {
 		return tx.Error
 	}
-	s := newScope(tx, &repositoryConfig{snapshots: snapshots})
+	s := newScope(tx, nil, &repositoryConfig{snapshots: snapshots})
 	defer func() { _ = tx.Rollback().Error }()
 	if err := run(s); err != nil {
 		return err

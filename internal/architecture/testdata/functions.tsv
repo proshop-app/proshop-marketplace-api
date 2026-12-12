@@ -172,7 +172,6 @@ lines internal/infrastructure/localgeoip/Updater.Update	45
 lines internal/infrastructure/platformapi/Client.PickupPoints	57
 lines internal/infrastructure/platformapi/groupPricingJSON.pricing	42
 lines internal/infrastructure/postgres/BulkModeration.Save	62
-lines internal/infrastructure/postgres/Carts.ByBuyer	52
 lines internal/infrastructure/postgres/Checkouts.Add	46
 lines internal/infrastructure/postgres/Checkouts.List	59
 lines internal/infrastructure/postgres/Checkouts.PickupHistory	42
