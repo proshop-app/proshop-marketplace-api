@@ -14,8 +14,6 @@ import (
 // UniqueViolation — SQLSTATE нарушения ограничения уникальности.
 const UniqueViolation = "23505"
 
-const codeForeignKeyViolation = "23503"
-
 // IsUnique проверяет SQLSTATE уникальности и, если задано, имя ограничения.
 func IsUnique(err error, constraint string) bool {
 	var pgErr *pgconn.PgError
@@ -30,7 +28,7 @@ func IsUnique(err error, constraint string) bool {
 func IsForeignKey(err error) bool {
 	var pgErr *pgconn.PgError
 
-	return errors.As(err, &pgErr) && pgErr.Code == codeForeignKeyViolation
+	return errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation
 }
 
 // NotFound проверяет отсутствие строки в результате запроса.

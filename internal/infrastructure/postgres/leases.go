@@ -1,13 +1,13 @@
 package postgres
 
 import (
-	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
-
 	"context"
 	"fmt"
 	"time"
 
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -38,13 +38,13 @@ func NewLeases(pool *core.ClassPool) *Leases {
 func (l *Leases) Acquire(ctx context.Context, name, holder string, ttl time.Duration) (bool, error) {
 	var acquired bool
 
-	err := l.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		affected, err := core.ExecSQL(ctx, db, acquireLease, name, holder, ttl.Seconds())
+	err := l.source.WithNativeConnection(ctx, func(ctx context.Context, conn *pgx.Conn) error {
+		tag, err := conn.Exec(ctx, acquireLease, name, holder, ttl.Seconds())
 		if err != nil {
 			return fmt.Errorf("аренда %s: %w", name, err)
 		}
 
-		acquired = affected == 1
+		acquired = tag.RowsAffected() == 1
 		return nil
 	})
 
@@ -53,8 +53,8 @@ func (l *Leases) Acquire(ctx context.Context, name, holder string, ttl time.Dura
 
 // Release отпускает свою аренду.
 func (l *Leases) Release(ctx context.Context, name, holder string) error {
-	return l.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		if _, err := core.ExecSQL(ctx, db, releaseLease, name, holder); err != nil {
+	return l.source.WithNativeConnection(ctx, func(ctx context.Context, conn *pgx.Conn) error {
+		if _, err := conn.Exec(ctx, releaseLease, name, holder); err != nil {
 			return fmt.Errorf("аренда %s: %w", name, err)
 		}
 
