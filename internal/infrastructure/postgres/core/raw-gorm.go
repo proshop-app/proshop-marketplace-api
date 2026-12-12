@@ -67,27 +67,24 @@ func SendBatch(
 		return errBatchConnection
 	}
 
-	return sendConnectionBatch(ctx, connection, batch, consume)
+	return withNativeDriver(connection, errBatchConnection, func(conn *pgx.Conn) error {
+		return consumeBatch(ctx, conn.SendBatch(ctx, batch), consume)
+	})
 }
 
-func sendConnectionBatch(
-	ctx context.Context,
-	connection *sql.Conn,
-	batch *pgx.Batch,
-	consume func(pgx.BatchResults) error,
-) error {
-	// Raw держит mutex драйвера до закрытия пачки, исключая гонку с автоматическим rollback.
+func withNativeDriver(connection *sql.Conn, unsupported error, run func(*pgx.Conn) error) error {
+	// Raw удерживает mutex драйвера до завершения работы, исключая гонку с автоматическим откатом.
 	var panicValue any
 	err := connection.Raw(func(value any) error {
-		// Паника выходит из Raw после освобождения mutex, до попытки отката транзакции.
+		// Выпускаем панику после освобождения mutex, чтобы транзакция могла откатиться.
 		defer func() {
 			panicValue = recover()
 		}()
 		conn, ok := value.(*stdlib.Conn)
 		if !ok {
-			return errBatchConnection
+			return unsupported
 		}
-		return consumeBatch(ctx, conn.Conn().SendBatch(ctx, batch), consume)
+		return run(conn.Conn())
 	})
 	if panicValue != nil {
 		panic(panicValue)

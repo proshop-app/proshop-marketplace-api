@@ -144,5 +144,5 @@ func TestCartReadSQLIncludesAvailabilityWithoutExtraQuery(t *testing.T) {
 	if _, err := service.Sellers(ctx, current); err != nil {
 		t.Fatal(err)
 	}
-	counter.log(t, "GET корзины с ответом")
+	counter.assert(t, "GET корзины с ответом", map[string]int{"BEGIN": 2, "COMMIT": 2, "SELECT": 2})
 }

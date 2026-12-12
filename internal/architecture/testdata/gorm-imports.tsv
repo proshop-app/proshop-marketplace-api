@@ -1,6 +1,3 @@
-internal/infrastructure/postgres/buyer-features.go gorm.io/gorm	1
-internal/infrastructure/postgres/buyers.go gorm.io/gorm	1
-internal/infrastructure/postgres/carts.go gorm.io/gorm	1
 internal/infrastructure/postgres/catalog-features.go gorm.io/gorm	1
 internal/infrastructure/postgres/catalog-item-content-copy.go gorm.io/gorm	1
 internal/infrastructure/postgres/catalog-item-links.go gorm.io/gorm	1
@@ -14,7 +11,6 @@ internal/infrastructure/postgres/core/raw-gorm.go gorm.io/gorm	1
 internal/infrastructure/postgres/core/raw-gorm.go gorm.io/gorm/clause	1
 internal/infrastructure/postgres/events.go gorm.io/gorm	1
 internal/infrastructure/postgres/idempotent-response.go gorm.io/gorm	1
-internal/infrastructure/postgres/identity_mappings.go gorm.io/gorm	1
 internal/infrastructure/postgres/migrate.go gorm.io/gorm	1
 internal/infrastructure/postgres/moderation-bulk.go gorm.io/gorm	1
 internal/infrastructure/postgres/moderation-cases.go gorm.io/gorm	1

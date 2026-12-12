@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"gorm.io/gorm"
-
 	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -75,7 +73,7 @@ const (
 
 // Carts — корзины в PostgreSQL.
 type Carts struct {
-	db *gorm.DB
+	connection *core.Connection
 }
 
 type cartLineChange struct {
@@ -97,14 +95,16 @@ type cartLineChange struct {
 func (r *Carts) ByBuyer(ctx context.Context, buyerID ids.UUID) (*cart.Cart, error) {
 	var (
 		state         cart.State
-		id, buyerFK   string
 		promos, lines []byte
 	)
 
 	// Версия и строки из одного снимка PostgreSQL, в том числе при повторе добавления.
-	err := core.RawSQL(ctx, r.db, selectCart, string(buyerID)).Row().Scan(
-		&id,
-		&buyerFK,
+	err := r.connection.ScanNative(
+		ctx,
+		selectCart,
+		[]any{string(buyerID)},
+		&state.ID,
+		&state.BuyerID,
 		&state.Version,
 		&state.CreatedAt,
 		&state.UpdatedAt,
@@ -119,15 +119,20 @@ func (r *Carts) ByBuyer(ctx context.Context, buyerID ids.UUID) (*cart.Cart, erro
 		return nil, fmt.Errorf("корзина: %w", err)
 	}
 
-	if err := json.Unmarshal(promos, &state.Promos); err != nil {
+	if err := readCartDetails(&state, promos, lines); err != nil {
 		return nil, err
 	}
-	state.ID = ids.UUID(id)
-	state.BuyerID = ids.UUID(buyerFK)
+	return cart.Restore(state), nil
+}
+
+func readCartDetails(state *cart.State, promos, lines []byte) error {
+	if err := json.Unmarshal(promos, &state.Promos); err != nil {
+		return errCartData.Wrap(err)
+	}
 
 	var stored []cartLineChange
 	if err := json.Unmarshal(lines, &stored); err != nil {
-		return nil, fmt.Errorf("строки корзины: %w", err)
+		return errCartData.Wrap(fmt.Errorf("строки корзины: %w", err))
 	}
 	for _, line := range stored {
 		state.Lines = append(state.Lines, cart.Line{
@@ -144,7 +149,7 @@ func (r *Carts) ByBuyer(ctx context.Context, buyerID ids.UUID) (*cart.Cart, erro
 		})
 	}
 
-	return cart.Restore(state), nil
+	return nil
 }
 
 // Save обновляет корзину условно по версии и записывает только дельту строк.
@@ -192,9 +197,9 @@ func (r *Carts) saveLines(ctx context.Context, c *cart.Cart) error {
 	}
 	payload, err := json.Marshal(changes)
 	if err != nil {
-		return err
+		return errCartData.Wrap(err)
 	}
-	if _, err := core.ExecSQL(ctx, r.db, saveCartLineChanges, c.ID(), payload); err != nil {
+	if _, err := r.connection.ExecNative(ctx, saveCartLineChanges, c.ID(), payload); err != nil {
 		return fmt.Errorf("строки корзины %s: %w", c.ID(), err)
 	}
 	return nil
@@ -202,7 +207,7 @@ func (r *Carts) saveLines(ctx context.Context, c *cart.Cart) error {
 
 // DeleteExpired удаляет просроченные корзины пачкой.
 func (r *Carts) DeleteExpired(ctx context.Context, before time.Time, limit int) (int64, error) {
-	affected, err := core.ExecSQL(ctx, r.db, deleteExpiredCarts, before, limit)
+	affected, err := r.connection.ExecNative(ctx, deleteExpiredCarts, before, limit)
 	if err != nil {
 		return 0, fmt.Errorf("чистка корзин: %w", err)
 	}
@@ -213,11 +218,10 @@ func (r *Carts) DeleteExpired(ctx context.Context, before time.Time, limit int) 
 func (r *Carts) insert(ctx context.Context, s cart.State) error {
 	promos, err := core.JSONValue(s.Promos, "{}")
 	if err != nil {
-		return err
+		return errCartData.Wrap(err)
 	}
-	_, err = core.ExecSQL(
+	_, err = r.connection.ExecNative(
 		ctx,
-		r.db,
 		insertCart,
 		string(s.ID),
 		string(s.BuyerID),
@@ -242,11 +246,10 @@ func (r *Carts) insert(ctx context.Context, s cart.State) error {
 func (r *Carts) update(ctx context.Context, s cart.State, origin int64) error {
 	promos, err := core.JSONValue(s.Promos, "{}")
 	if err != nil {
-		return err
+		return errCartData.Wrap(err)
 	}
-	affected, err := core.ExecSQL(
+	affected, err := r.connection.ExecNative(
 		ctx,
-		r.db,
 		updateCart,
 		string(s.ID),
 		origin,

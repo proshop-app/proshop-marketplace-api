@@ -46,6 +46,27 @@ func nativeFailure(err error, conn *pgx.Conn) error {
 	return errSQLFailure.Wrap(err)
 }
 
+func nativeTransactionFailure(err error, conn *pgx.Conn) error {
+	if err == nil {
+		return nil
+	}
+
+	failure := nativeFailure(err, conn)
+	if conn.IsClosed() {
+		return failure
+	}
+	if _, classified := errs.As(err); classified {
+		return failure
+	}
+	switch errs.CodeOf(failure) {
+	case errs.Conflict, errs.Unavailable:
+		// Сохраняем публичный ответ для неожиданных SQLSTATE в смешанной транзакции.
+		// Причина остаётся доступна через errors.As, поэтому репозиторий может распознать свой конфликт.
+		return errSQLFailure.Wrap(failure)
+	}
+	return failure
+}
+
 func classifySQLState(state string) *errs.Error {
 	switch state {
 	case UniqueViolation, foreignKeyViolation, exclusionViolation:

@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
-	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -43,9 +42,8 @@ const (
 
 // ClaimAdd захватывает новое или оставленное добавление и определяет результат повтора.
 func (r *Carts) ClaimAdd(ctx context.Context, operation cart.AddOperation) (bool, error) {
-	affected, err := core.ExecSQL(
+	affected, err := r.connection.ExecNative(
 		ctx,
-		r.db,
 		claimCartAdd,
 		operation.BuyerID,
 		operation.Key,
@@ -62,11 +60,22 @@ func (r *Carts) ClaimAdd(ctx context.Context, operation cart.AddOperation) (bool
 	if affected != 0 {
 		return false, nil
 	}
+	return r.completedAdd(ctx, operation)
+}
+
+func (r *Carts) completedAdd(ctx context.Context, operation cart.AddOperation) (bool, error) {
 	var offer string
 	var quantity int
 	var completed bool
-	row := core.RawSQL(ctx, r.db, selectCartAdd, operation.BuyerID, operation.Key).Row()
-	if err := row.Scan(&offer, &quantity, &completed); err != nil {
+	err := r.connection.ScanNative(
+		ctx,
+		selectCartAdd,
+		[]any{operation.BuyerID, operation.Key},
+		&offer,
+		&quantity,
+		&completed,
+	)
+	if err != nil {
 		return false, err
 	}
 	if offer != operation.Offer.String() || quantity != operation.Quantity {
@@ -80,7 +89,7 @@ func (r *Carts) ClaimAdd(ctx context.Context, operation cart.AddOperation) (bool
 
 // CompleteAdd фиксируется в одной транзакции с сохранением корзины.
 func (r *Carts) CompleteAdd(ctx context.Context, operation cart.AddOperation) error {
-	affected, err := core.ExecSQL(ctx, r.db, completeCartAdd, operation.BuyerID, operation.Key, operation.Owner)
+	affected, err := r.connection.ExecNative(ctx, completeCartAdd, operation.BuyerID, operation.Key, operation.Owner)
 	if err != nil {
 		return err
 	}
@@ -92,6 +101,6 @@ func (r *Carts) CompleteAdd(ctx context.Context, operation cart.AddOperation) er
 
 // ReleaseAdd освобождает аренду, сохраняя привязку ключа к телу запроса.
 func (r *Carts) ReleaseAdd(ctx context.Context, operation cart.AddOperation) error {
-	_, err := core.ExecSQL(ctx, r.db, releaseCartAdd, operation.BuyerID, operation.Key, operation.Owner)
+	_, err := r.connection.ExecNative(ctx, releaseCartAdd, operation.BuyerID, operation.Key, operation.Owner)
 	return err
 }

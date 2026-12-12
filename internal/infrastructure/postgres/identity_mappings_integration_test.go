@@ -78,7 +78,8 @@ func TestIdentityMappingsWithSingleConnection(t *testing.T) {
 
 	canceled, stop := context.WithCancel(ctx)
 	stop()
-	if _, err := mapping.Find(canceled, "subject"); !errors.Is(err, postgres.ErrIdentityStorage) {
-		t.Fatalf("ошибка получения соединения скрыта: %v", err)
+	_, err = mapping.Find(canceled, "subject")
+	if !errors.Is(err, postgres.ErrIdentityStorage) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("публичная ошибка скрывает причину, сохраняя отмену в цепочке: %v", err)
 	}
 }

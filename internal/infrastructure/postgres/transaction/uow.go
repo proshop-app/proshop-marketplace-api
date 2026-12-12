@@ -18,7 +18,7 @@ import (
 func Run(
 	ctx context.Context,
 	source *core.ConnectionSource,
-	operation func(context.Context, *gorm.DB) error,
+	operation func(context.Context, *core.Connection) error,
 	committed func(),
 ) error {
 	connection, ctx, cancel, err := source.Begin(ctx)
@@ -42,7 +42,7 @@ func Run(
 func execute(
 	ctx context.Context,
 	connection *core.Connection,
-	operation func(context.Context, *gorm.DB) error,
+	operation func(context.Context, *core.Connection) error,
 ) (err error) {
 	db := connection.ORM()
 	defer func() {
@@ -59,7 +59,7 @@ func execute(
 		}
 	}()
 
-	if err = operation(ctx, db); err != nil {
+	if err = operation(ctx, connection); err != nil {
 		return connection.Failure(ctx, err)
 	}
 	if err = ctx.Err(); err != nil {
