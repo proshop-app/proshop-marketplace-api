@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	fakeclock "github.com/proshop-app/proshop-marketplace/internal/application/fake/clock"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
@@ -19,7 +21,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
-func guardTestClock() *fake.Scheduler {
+func guardTestClock() *fakeclock.Scheduler {
 	return fake.NewClock(time.Unix(1000, 0)).Scheduler()
 }
 

@@ -8,6 +8,7 @@ import (
 
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
+	fakeclock "github.com/proshop-app/proshop-marketplace/internal/application/fake/clock"
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	"github.com/proshop-app/proshop-marketplace/internal/application/platformguard"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -170,7 +171,7 @@ func testSilentCreationServer(
 	ctx context.Context,
 	t *testing.T,
 	load creationLoad,
-	clock *fake.Scheduler,
+	clock *fakeclock.Scheduler,
 	upstream *scheduledCreationPlatform,
 ) {
 	t.Helper()

@@ -63,6 +63,10 @@ func allowedDependency(file, target string) bool {
 }
 
 func allowedApplicationImport(source, target, file string) bool {
+	if packageWithin(source, "fake") && packageWithin(target, "fake") {
+		return allowedFakeImport(source, target)
+	}
+
 	source = topPackage(source)
 	if source == topPackage(target) || topPackage(target) == "ports" {
 		return true
@@ -77,6 +81,21 @@ func allowedApplicationImport(source, target, file string) bool {
 		return source == "cart" || source == "checkout"
 	case "catalog":
 		return file == "promotion/storefront.go" || file == "fake/buyer-features.go"
+	default:
+		return false
+	}
+}
+
+func allowedFakeImport(source, target string) bool {
+	if source == target {
+		return true
+	}
+	if source != "fake" {
+		return false
+	}
+	switch target {
+	case "fake/catalog", "fake/clock", "fake/messaging", "fake/platform", "fake/transaction":
+		return true
 	default:
 		return false
 	}
@@ -117,7 +136,11 @@ func TestDependencyGuard(t *testing.T) {
 		{applicationPath + "promotion/storefront.go", applicationPath + "catalog", true},
 		{applicationPath + "promotion/list.go", applicationPath + "catalog", false},
 		{"cmd/marketplace/server.go", fakePath + "/fixture", false},
-		{fakePath + "/cart.go", fakePath + "/fixture", true},
+		{fakePath + "/store.go", fakePath + "/transaction", true},
+		{fakePath + "/store.go", fakePath + "/messaging", true},
+		{fakePath + "/store.go", fakePath + "/fixture", false},
+		{fakePath + "/messaging/events.go", fakePath + "/transaction", false},
+		{fakePath + "/transaction/store.go", fakePath, false},
 		{httpPath + "httpkit/errors.go", httpPath + "checkout", false},
 		{httpPath + "checkout/routes.go", httpPath + "httpkit", true},
 		{postgresPath + "pgtest/pgtest.go", strings.TrimSuffix(postgresPath, "/"), true},

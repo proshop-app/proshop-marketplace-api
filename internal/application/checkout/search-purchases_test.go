@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/fake/transaction"
+
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -274,7 +276,7 @@ func TestSearchPurchaseEventWithoutPaidTransitionDoesNotOpenExtraTransaction(t *
 func assertSearchPurchases(t *testing.T, e *env, original checkout.State, key string, times []time.Time) {
 	t.Helper()
 	rows := e.store.OutboxRows()
-	rows = slices.DeleteFunc(rows, func(row fake.OutboxRow) bool { return row.Kind != ports.TaskSearchPurchase })
+	rows = slices.DeleteFunc(rows, func(row transaction.OutboxRow) bool { return row.Kind != ports.TaskSearchPurchase })
 	if len(rows) != len(times) {
 		t.Fatalf("событий оплаты %d, ожидалось %d", len(rows), len(times))
 	}

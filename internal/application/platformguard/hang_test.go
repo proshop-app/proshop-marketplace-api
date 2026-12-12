@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	fakeclock "github.com/proshop-app/proshop-marketplace/internal/application/fake/clock"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -16,7 +18,7 @@ import (
 type hungTenant struct {
 	ports.PlatformAPI
 	tenant ids.TenantID
-	clock  *fake.Scheduler
+	clock  *fakeclock.Scheduler
 }
 
 // Бюджет, переданный вызывающим данными, ограждение ставит само и засчитывает его истечение магазину.

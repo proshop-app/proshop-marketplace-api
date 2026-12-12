@@ -9,6 +9,7 @@ import (
 
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
+	fakeclock "github.com/proshop-app/proshop-marketplace/internal/application/fake/clock"
 	"github.com/proshop-app/proshop-marketplace/internal/application/platformguard"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
@@ -18,7 +19,7 @@ import (
 type lostCreationReply struct {
 	ports.PlatformAPI
 	lost  atomic.Bool
-	clock *fake.Scheduler
+	clock *fakeclock.Scheduler
 }
 
 func (p *lostCreationReply) CreateOrder(

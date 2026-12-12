@@ -35,7 +35,7 @@ func (t *tx) Outbox() ports.Outbox { return outbox{t.data} }
 
 func (t *tx) Inbox() ports.Inbox { return inbox{t.data} }
 
-func (t *tx) Parked() ports.ParkedEvents { return parked{t.data} }
+func (t *tx) Parked() ports.ParkedEvents { return &t.data.events }
 
 func (t *tx) Buyers() buyer.Repository { return buyers{t.data} }
 

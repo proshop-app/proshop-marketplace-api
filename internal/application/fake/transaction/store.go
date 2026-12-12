@@ -2,30 +2,27 @@
 package transaction
 
 import (
-	"context"
+	"sync"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports/transaction"
 )
 
-// Memory связывает репозитории рабочего снимка, его фиксацию и наблюдения.
-type Memory[Scope any] struct {
-	// Repositories работают с одним снимком тестового хранилища.
-	Repositories Scope
-	// Commit публикует снимок или возвращает ошибку фиксации.
-	Commit func() error
-	// Hooks содержат наблюдения, зарегистрированные в ходе операции.
-	Hooks *transaction.CommitHooks
+// Run фиксирует снимок под общей блокировкой и выполняет наблюдения после её освобождения.
+func Run(lock *sync.Mutex, commit func() (*transaction.CommitHooks, error)) error {
+	hooks, err := commitLocked(lock, commit)
+	if err != nil {
+		return err
+	}
+	hooks.Notify()
+	return nil
 }
 
-// Do публикует снимок и выполняет его наблюдения только при успехе операции и фиксации.
-func (m Memory[Scope]) Do(ctx context.Context, fn func(context.Context, Scope) error) error {
-	if err := fn(ctx, m.Repositories); err != nil {
-		return err
-	}
-	if err := m.Commit(); err != nil {
-		return err
-	}
+func commitLocked(
+	lock *sync.Mutex,
+	commit func() (*transaction.CommitHooks, error),
+) (*transaction.CommitHooks, error) {
+	lock.Lock()
+	defer lock.Unlock()
 
-	m.Hooks.Notify()
-	return nil
+	return commit()
 }
