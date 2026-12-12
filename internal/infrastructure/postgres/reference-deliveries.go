@@ -42,7 +42,10 @@ const (
 // LatestDelivery — последняя по номеру поставка словаря; nil — поставок не было.
 func (r *References) LatestDelivery(ctx context.Context, dictionary string) (*reference.DeliveryRecord, error) {
 	var record reference.DeliveryRecord
-	err := core.RawSQL(ctx, r.db, selectLatestDelivery, dictionary).Row().Scan(
+	err := r.connection.ScanNative(
+		ctx,
+		selectLatestDelivery,
+		[]any{dictionary},
 		&record.Dictionary,
 		&record.Version,
 		&record.Checksum,
@@ -63,9 +66,8 @@ func (r *References) LatestDelivery(ctx context.Context, dictionary string) (*re
 
 // RecordDelivery фиксируется той же транзакцией, что и записи поставки.
 func (r *References) RecordDelivery(ctx context.Context, record reference.DeliveryRecord) error {
-	_, err := core.ExecSQL(
+	_, err := r.connection.ExecNative(
 		ctx,
-		r.db,
 		insertDelivery,
 		record.Dictionary,
 		record.Version,
@@ -85,7 +87,7 @@ func (r *References) RecordDelivery(ctx context.Context, record reference.Delive
 
 // MarkDeliveryRollback отмечает откат той же транзакцией, что и обратные ревизии.
 func (r *References) MarkDeliveryRollback(ctx context.Context, dictionary string, version, revision int64) error {
-	tag, err := core.ExecSQL(ctx, r.db, markDeliveryRollback, dictionary, version, revision)
+	tag, err := r.connection.ExecNative(ctx, markDeliveryRollback, dictionary, version, revision)
 	if err != nil {
 		return fmt.Errorf("откат поставки %s/%d: %w", dictionary, version, err)
 	}
@@ -102,7 +104,7 @@ func (r *References) ReplacePresence(
 	rows []reference.Presence,
 	at time.Time,
 ) error {
-	if _, err := core.ExecSQL(ctx, r.db, deletePresence, string(entry)); err != nil {
+	if _, err := r.connection.ExecNative(ctx, deletePresence, string(entry)); err != nil {
 		return fmt.Errorf("присутствие %s: %w", entry, err)
 	}
 	if len(rows) == 0 {
@@ -116,7 +118,7 @@ func (r *References) ReplacePresence(
 		offers = append(offers, int32(row.Offers))    //nolint:gosec // счётчик предложений меньше int32
 		sellers = append(sellers, int32(row.Sellers)) //nolint:gosec // счётчик продавцов меньше int32
 	}
-	_, err := core.ExecSQL(ctx, r.db, insertPresence, string(entry), categories, offers, sellers, at)
+	_, err := r.connection.ExecNative(ctx, insertPresence, string(entry), categories, offers, sellers, at)
 	if core.IsForeignKey(err) {
 		return reference.ErrEntryNotFound
 	}

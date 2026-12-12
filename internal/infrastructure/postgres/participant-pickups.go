@@ -4,8 +4,10 @@ import (
 	"context"
 	"slices"
 
-	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
+
+	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
+
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -31,18 +33,20 @@ func (r *Participants) PickupSources(
 	}) {
 		return nil, delivery.ErrInvalidCarrier
 	}
-	rows, err := core.RawSQL(ctx, r.db, query, string(after), limit).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	result := []ids.TenantID{}
-	for rows.Next() {
-		var tenant ids.TenantID
-		if err := rows.Scan(&tenant); err != nil {
-			return nil, err
-		}
-		result = append(result, tenant)
-	}
-	return result, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: query, args: []any{string(after), limit}},
+		func(rows core.Rows) ([]ids.TenantID, error) {
+			result := []ids.TenantID{}
+			for rows.Next() {
+				var tenant ids.TenantID
+				if err := rows.Scan(&tenant); err != nil {
+					return nil, err
+				}
+				result = append(result, tenant)
+			}
+			return result, nil
+		},
+	)
 }

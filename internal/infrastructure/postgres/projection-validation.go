@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 
-	"gorm.io/gorm"
-
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
@@ -30,7 +28,7 @@ const readValidationSources = `SELECT k.tenant_id, k.product_id, th.version, mr.
 
 // ProjectionValidation читает только метаданные допуска и прежний вердикт.
 type ProjectionValidation struct {
-	db *gorm.DB
+	connection nativeRowReader
 }
 
 // Current — источники допуска одного товара, пачкой из одного.
@@ -50,36 +48,38 @@ func (r *ProjectionValidation) CurrentMany(
 	keys []ids.OfferID,
 ) (map[ids.OfferID]ports.ValidationSources, error) {
 	tenants, products := core.OfferKeyColumns(keys)
-	rows, err := core.RawSQL(ctx, r.db, readValidationSources, tenants, products).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	found := make(map[ids.OfferID]ports.ValidationSources, len(keys))
-	for rows.Next() {
-		var tenant, product string
-		var sources ports.ValidationSources
-		var raw []byte
-		err := rows.Scan(
-			&tenant,
-			&product,
-			&sources.TaxonomyVersion,
-			&sources.RulesRevision,
-			&sources.Participant,
-			&sources.Probation,
-			&raw,
-		)
-		if err != nil {
-			return nil, err
-		}
-		if len(raw) > 0 {
-			var state moderation.VerdictState
-			if err := json.Unmarshal(raw, &state); err != nil {
-				return nil, err
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: readValidationSources, args: []any{tenants, products}},
+		func(rows core.Rows) (map[ids.OfferID]ports.ValidationSources, error) {
+			found := make(map[ids.OfferID]ports.ValidationSources, len(keys))
+			for rows.Next() {
+				var tenant, product string
+				var sources ports.ValidationSources
+				var raw []byte
+				err := rows.Scan(
+					&tenant,
+					&product,
+					&sources.TaxonomyVersion,
+					&sources.RulesRevision,
+					&sources.Participant,
+					&sources.Probation,
+					&raw,
+				)
+				if err != nil {
+					return nil, err
+				}
+				if len(raw) > 0 {
+					var state moderation.VerdictState
+					if err := json.Unmarshal(raw, &state); err != nil {
+						return nil, err
+					}
+					sources.Verdict = moderation.RestoreVerdict(state)
+				}
+				found[ids.OfferID{Tenant: ids.TenantID(tenant), Product: ids.ProductID(product)}] = sources
 			}
-			sources.Verdict = moderation.RestoreVerdict(state)
-		}
-		found[ids.OfferID{Tenant: ids.TenantID(tenant), Product: ids.ProductID(product)}] = sources
-	}
-	return found, rows.Err()
+			return found, nil
+		},
+	)
 }

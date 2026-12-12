@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
-	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
+
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -73,22 +73,24 @@ func (r *References) Append(ctx context.Context, change reference.Change) (int64
 		reverts = change.Reverts
 	}
 	var revision int64
-	err = core.RawSQL(
+	err = r.connection.ScanNative(
 		ctx,
-		r.db,
 		insertChange,
-		change.Dictionary,
-		string(change.EntryID),
-		uuidStrings(change.EntryIDs),
-		string(change.Kind),
-		change.Meta.Actor,
-		string(change.Meta.Source),
-		change.Meta.Reason,
-		reverts,
-		string(forward),
-		string(inverse),
-		change.At,
-	).Row().Scan(&revision)
+		[]any{
+			change.Dictionary,
+			string(change.EntryID),
+			uuidStrings(change.EntryIDs),
+			string(change.Kind),
+			change.Meta.Actor,
+			string(change.Meta.Source),
+			change.Meta.Reason,
+			reverts,
+			string(forward),
+			string(inverse),
+			change.At,
+		},
+		&revision,
+	)
 	if err != nil {
 		return 0, fmt.Errorf("журнал %s: %w", change.Dictionary, err)
 	}
@@ -98,66 +100,76 @@ func (r *References) Append(ctx context.Context, change reference.Change) (int64
 // RegistryChangedSince отличает правки реестра от восстановления образов.
 func (r *References) RegistryChangedSince(ctx context.Context, dictionary string, since int64) (bool, error) {
 	var changed bool
-	err := core.RawSQL(
+	err := r.connection.ScanNative(
 		ctx,
-		r.db,
 		selectRegistryChangedSince,
-		dictionary,
-		since,
-		string(reference.ChangeSnapshotBackfilled),
-	).Row().Scan(&changed)
+		[]any{dictionary, since, string(reference.ChangeSnapshotBackfilled)},
+		&changed,
+	)
 	return changed, err
 }
 
 // Changes — записи журнала словаря в (from, to].
 func (r *References) Changes(ctx context.Context, dictionary string, from, to int64) ([]reference.Change, error) {
-	rows, err := core.RawSQL(ctx, r.db, selectChanges, dictionary, from, to).Rows()
+	result, err := readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectChanges, args: []any{dictionary, from, to}},
+		func(rows core.Rows) ([]reference.Change, error) {
+			var out []reference.Change
+			for rows.Next() {
+				change, err := scanReferenceChange(rows)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, change)
+			}
+			return out, nil
+		},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("журнал %s: %w", dictionary, err)
+		return result, fmt.Errorf("журнал %s: %w", dictionary, err)
 	}
-	defer func() {
-		_ = rows.Close()
-	}()
-	var out []reference.Change
-	for rows.Next() {
-		var (
-			change           reference.Change
-			entry, kind      string
-			source           string
-			entries          []string
-			forward, inverse []byte
-		)
-		err := rows.Scan(
-			&change.Revision,
-			&change.Dictionary,
-			&entry,
-			pgtype.NewMap().SQLScanner(&entries),
-			&kind,
-			&change.Meta.Actor,
-			&source,
-			&change.Meta.Reason,
-			&change.Reverts,
-			&forward,
-			&inverse,
-			&change.At,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("журнал %s: %w", dictionary, err)
-		}
-		if err := json.Unmarshal(forward, &change.Forward); err != nil {
-			return nil, fmt.Errorf("журнал %s, ревизия %d: %w", dictionary, change.Revision, err)
-		}
-		if err := json.Unmarshal(inverse, &change.Inverse); err != nil {
-			return nil, fmt.Errorf("журнал %s, ревизия %d: %w", dictionary, change.Revision, err)
-		}
-		change.EntryID, change.Kind = ids.UUID(entry), reference.ChangeKind(kind)
-		change.Meta.Source = reference.Source(source)
-		for _, id := range entries {
-			change.EntryIDs = append(change.EntryIDs, ids.UUID(id))
-		}
-		out = append(out, change)
+	return result, nil
+}
+
+func scanReferenceChange(row rowScanner) (reference.Change, error) {
+	var (
+		change           reference.Change
+		entry, kind      string
+		source           string
+		entries          []string
+		forward, inverse []byte
+	)
+	err := row.Scan(
+		&change.Revision,
+		&change.Dictionary,
+		&entry,
+		&entries,
+		&kind,
+		&change.Meta.Actor,
+		&source,
+		&change.Meta.Reason,
+		&change.Reverts,
+		&forward,
+		&inverse,
+		&change.At,
+	)
+	if err != nil {
+		return reference.Change{}, err
 	}
-	return out, rows.Err()
+	if err := json.Unmarshal(forward, &change.Forward); err != nil {
+		return reference.Change{}, fmt.Errorf("журнал %s, ревизия %d: %w", change.Dictionary, change.Revision, err)
+	}
+	if err := json.Unmarshal(inverse, &change.Inverse); err != nil {
+		return reference.Change{}, fmt.Errorf("журнал %s, ревизия %d: %w", change.Dictionary, change.Revision, err)
+	}
+	change.EntryID, change.Kind = ids.UUID(entry), reference.ChangeKind(kind)
+	change.Meta.Source = reference.Source(source)
+	for _, id := range entries {
+		change.EntryIDs = append(change.EntryIDs, ids.UUID(id))
+	}
+	return change, nil
 }
 
 // SnapshotSinceExpired проверяет, пропустил ли потребитель изменения старше горизонта.
@@ -168,6 +180,11 @@ func (r *References) SnapshotSinceExpired(
 	before time.Time,
 ) (bool, error) {
 	var expired bool
-	err := core.RawSQL(ctx, r.db, selectSnapshotSinceExpired, dictionary, since, revision, before).Row().Scan(&expired)
+	err := r.connection.ScanNative(
+		ctx,
+		selectSnapshotSinceExpired,
+		[]any{dictionary, since, revision, before},
+		&expired,
+	)
 	return expired, err
 }

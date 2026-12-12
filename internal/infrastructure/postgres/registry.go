@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"gorm.io/gorm"
-
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -46,12 +44,17 @@ const (
 
 // Registry — зеркало реестра магазинов в PostgreSQL.
 type Registry struct {
-	db *gorm.DB
+	connection *core.Connection
 }
 
 // Get — запись реестра.
 func (r *Registry) Get(ctx context.Context, tenantID ids.TenantID) (*participant.Tenant, error) {
-	tenant, err := scanTenant(core.RawSQL(ctx, r.db, selectTenant, string(tenantID)).Row())
+	tenant, err := readNativeRow(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectTenant, args: []any{string(tenantID)}},
+		scanTenant,
+	)
 	if core.NotFound(err) {
 		return nil, participant.ErrTenantNotFound
 	}
@@ -102,7 +105,7 @@ func (r *Registry) Save(ctx context.Context, tenant *participant.Tenant) error {
 	}
 
 	if tenant.OriginVersion() == 0 {
-		_, err := core.ExecSQL(ctx, r.db, insertTenant, args...)
+		_, err := r.connection.ExecNative(ctx, insertTenant, args...)
 		if core.IsUnique(err, "tenants_pkey") {
 			return participant.ErrTenantConflict
 		}
@@ -115,7 +118,7 @@ func (r *Registry) Save(ctx context.Context, tenant *participant.Tenant) error {
 		return nil
 	}
 
-	affected, err := core.ExecSQL(ctx, r.db, updateTenant, append(args, tenant.OriginVersion())...)
+	affected, err := r.connection.ExecNative(ctx, updateTenant, append(args, tenant.OriginVersion())...)
 	if err != nil {
 		return fmt.Errorf("запись реестра %s: %w", s.TenantID, err)
 	}
@@ -139,22 +142,22 @@ func (r *Registry) list(
 	after ids.TenantID,
 	limit int,
 ) ([]*participant.Tenant, error) {
-	rows, err := core.RawSQL(ctx, r.db, query, after, limit).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		_ = rows.Close()
-	}()
-	result := []*participant.Tenant{}
-	for rows.Next() {
-		tenant, err := scanTenant(rows)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, tenant)
-	}
-	return result, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: query, args: []any{after, limit}},
+		func(rows core.Rows) ([]*participant.Tenant, error) {
+			result := []*participant.Tenant{}
+			for rows.Next() {
+				tenant, err := scanTenant(rows)
+				if err != nil {
+					return nil, err
+				}
+				result = append(result, tenant)
+			}
+			return result, nil
+		},
+	)
 }
 
 // MissingParticipants не повторяет вставку кандидатов, уже появившихся из событий или предыдущей сверки.

@@ -1,11 +1,33 @@
 package postgres
 
 import (
+	"context"
 	"sync"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 )
+
+type snapshotSQL interface {
+	ExecNative(context.Context, string, ...any) (int64, error)
+	ReadInt64(context.Context, string) (int64, error)
+}
+
+type taxonomySQL interface {
+	snapshotSQL
+	ScanNative(context.Context, string, []any, ...any) error
+	ReadBytes(context.Context, string) ([]byte, error)
+}
+
+type moderationRulesSQL interface {
+	snapshotSQL
+	nativeRowReader
+}
+
+type policySQL interface {
+	taxonomySQL
+	moderationRulesSQL
+}
 
 // snapshots хранит последние зафиксированные неизменяемые снимки одной базы.
 // Принадлежит UnitOfWork; нулевое значение готово к работе.

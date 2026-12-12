@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
+
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -22,18 +23,24 @@ func (r *References) CandidateEntryIDs(
 	excluded []ids.UUID,
 	limit int,
 ) ([]ids.UUID, error) {
-	rows, err := core.RawSQL(ctx, r.db, selectReviewCandidates, dictionary, uuidStrings(excluded), limit).Rows()
+	result, err := readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectReviewCandidates, args: []any{dictionary, uuidStrings(excluded), limit}},
+		func(rows core.Rows) ([]ids.UUID, error) {
+			selected := []ids.UUID{}
+			for rows.Next() {
+				var id string
+				if err := rows.Scan(&id); err != nil {
+					return nil, err
+				}
+				selected = append(selected, ids.UUID(id))
+			}
+			return selected, nil
+		},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("кандидаты словаря %s: %w", dictionary, err)
+		return result, fmt.Errorf("кандидаты словаря %s: %w", dictionary, err)
 	}
-	defer func() { _ = rows.Close() }()
-	selected := []ids.UUID{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		selected = append(selected, ids.UUID(id))
-	}
-	return selected, rows.Err()
+	return result, nil
 }

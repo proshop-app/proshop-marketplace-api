@@ -109,7 +109,7 @@ func (r *ModerationVerdicts) SaveMany(ctx context.Context, verdicts []*moderatio
 		return err
 	}
 	var written int64
-	if err := core.RawSQL(ctx, r.db, saveVerdicts, writes.args()...).Row().Scan(&written); err != nil {
+	if err := r.connection.ScanNative(ctx, saveVerdicts, writes.args(), &written); err != nil {
 		return fmt.Errorf("вердикты: %w", err)
 	}
 	if written != int64(len(sorted)) {
@@ -127,21 +127,27 @@ func (r *ModerationVerdicts) GetMany(
 	keys []ids.OfferID,
 ) (map[ids.OfferID]*moderation.Verdict, error) {
 	tenants, products := core.OfferKeyColumns(keys)
-	rows, err := core.RawSQL(ctx, r.db, selectVerdictBatch, tenants, products).Rows()
+	result, err := readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectVerdictBatch, args: []any{tenants, products}},
+		func(rows core.Rows) (map[ids.OfferID]*moderation.Verdict, error) {
+			found := make(map[ids.OfferID]*moderation.Verdict, len(keys))
+			for rows.Next() {
+				verdict, err := scanModerationVerdict(rows)
+				if err != nil {
+					return nil, err
+				}
+				state := verdict.State()
+				found[ids.OfferID{Tenant: state.TenantID, Product: state.ProductID}] = verdict
+			}
+			return found, nil
+		},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("пачка вердиктов: %w", err)
+		return result, fmt.Errorf("пачка вердиктов: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-	found := make(map[ids.OfferID]*moderation.Verdict, len(keys))
-	for rows.Next() {
-		verdict, err := scanModerationVerdict(rows)
-		if err != nil {
-			return nil, fmt.Errorf("пачка вердиктов: %w", err)
-		}
-		state := verdict.State()
-		found[ids.OfferID{Tenant: state.TenantID, Product: state.ProductID}] = verdict
-	}
-	return found, rows.Err()
+	return result, nil
 }
 
 func verdictWritesOf(verdicts []*moderation.Verdict) (verdictWrites, error) {

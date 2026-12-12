@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
+
+	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
+
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -62,20 +64,22 @@ type candidateInsert struct {
 func (r *References) CandidateReceipts(
 	ctx context.Context, tenant ids.TenantID, requestIDs []string,
 ) (map[string]reference.CandidateReceipt, error) {
-	rows, err := core.RawSQL(ctx, r.db, selectCandidateReceipts, tenant, requestIDs).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	receipts := make(map[string]reference.CandidateReceipt, len(requestIDs))
-	for rows.Next() {
-		var item reference.CandidateReceipt
-		if err := rows.Scan(&item.RequestID, &item.Key, &item.EntryID); err != nil {
-			return nil, err
-		}
-		receipts[item.RequestID] = item
-	}
-	return receipts, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectCandidateReceipts, args: []any{tenant, requestIDs}},
+		func(rows core.Rows) (map[string]reference.CandidateReceipt, error) {
+			receipts := make(map[string]reference.CandidateReceipt, len(requestIDs))
+			for rows.Next() {
+				var item reference.CandidateReceipt
+				if err := rows.Scan(&item.RequestID, &item.Key, &item.EntryID); err != nil {
+					return nil, err
+				}
+				receipts[item.RequestID] = item
+			}
+			return receipts, nil
+		},
+	)
 }
 
 // SaveCandidateReceipts записывает выдаваемые магазину квитанции одной командой.
@@ -86,7 +90,7 @@ func (r *References) SaveCandidateReceipts(
 	if err != nil {
 		return err
 	}
-	count, err := core.ExecSQL(ctx, r.db, insertCandidateReceipts, tenant, string(encoded))
+	count, err := r.connection.ExecNative(ctx, insertCandidateReceipts, tenant, string(encoded))
 	if err == nil && count != int64(len(receipts)) {
 		return reference.ErrCandidateRequestConflict
 	}
@@ -113,10 +117,9 @@ func (r *References) InsertCandidates(ctx context.Context, entries []*reference.
 		return err
 	}
 	var insertedEntries, insertedAliases int
-	if err := core.RawSQL(ctx, r.db, insertReferenceCandidates, string(encoded)).Row().Scan(
-		&insertedEntries,
-		&insertedAliases,
-	); err != nil {
+	args := []any{string(encoded)}
+	err = r.connection.ScanNative(ctx, insertReferenceCandidates, args, &insertedEntries, &insertedAliases)
+	if err != nil {
 		return err
 	}
 	// Обычные конкуренты видят победителя под блокировкой словаря. Если ключ

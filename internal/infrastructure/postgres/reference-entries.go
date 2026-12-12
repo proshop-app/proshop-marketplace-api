@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
+
+	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
+
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -119,7 +121,7 @@ func (r *References) List(
 ) ([]*reference.Entry, int, error) {
 	var total int
 	status := string(filter.Status)
-	if err := core.RawSQL(ctx, r.db, countReferenceEntries, dictionary, status).Row().Scan(&total); err != nil {
+	if err := r.connection.ScanNative(ctx, countReferenceEntries, []any{dictionary, status}, &total); err != nil {
 		return nil, 0, fmt.Errorf("записи %s: %w", dictionary, err)
 	}
 	entries, err := r.entries(ctx, listReferenceEntries, dictionary, status, filter.Limit, filter.Offset)
@@ -148,28 +150,33 @@ func (r *References) EntryByAlias(ctx context.Context, dictionary string, alias 
 
 // KeyOwners — владельцы занятых ключей.
 func (r *References) KeyOwners(ctx context.Context, dictionary string, keys []string) (map[string]ids.UUID, error) {
-	rows, err := core.RawSQL(ctx, r.db, selectKeyOwners, dictionary, keys).Rows()
+	result, err := readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectKeyOwners, args: []any{dictionary, keys}},
+		func(rows core.Rows) (map[string]ids.UUID, error) {
+			owners := map[string]ids.UUID{}
+			for rows.Next() {
+				var key, owner string
+				if err := rows.Scan(&key, &owner); err != nil {
+					return nil, err
+				}
+				owners[key] = ids.UUID(owner)
+			}
+			return owners, nil
+		},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("ключи %s: %w", dictionary, err)
+		return result, fmt.Errorf("ключи %s: %w", dictionary, err)
 	}
-	defer func() {
-		_ = rows.Close()
-	}()
-	owners := map[string]ids.UUID{}
-	for rows.Next() {
-		var key, owner string
-		if err := rows.Scan(&key, &owner); err != nil {
-			return nil, err
-		}
-		owners[key] = ids.UUID(owner)
-	}
-	return owners, rows.Err()
+	return result, nil
 }
 
 // CountStatus — записей словаря в статусе.
 func (r *References) CountStatus(ctx context.Context, dictionary string, status reference.Status) (int64, error) {
 	var count int64
-	if err := core.RawSQL(ctx, r.db, countReferenceStatus, dictionary, string(status)).Row().Scan(&count); err != nil {
+	args := []any{dictionary, string(status)}
+	if err := r.connection.ScanNative(ctx, countReferenceStatus, args, &count); err != nil {
 		return 0, fmt.Errorf("записи %s в статусе %s: %w", dictionary, status, err)
 	}
 	return count, nil
@@ -177,24 +184,8 @@ func (r *References) CountStatus(ctx context.Context, dictionary string, status 
 
 // entries — записи по запросу с entryColumns и их варианты вторым запросом.
 func (r *References) entries(ctx context.Context, query string, args ...any) ([]*reference.Entry, error) {
-	rows, err := core.RawSQL(ctx, r.db, query, args...).Rows()
+	states, err := readNativeRows(ctx, r.connection, nativeStatement{text: query, args: args}, scanEntries)
 	if err != nil {
-		return nil, fmt.Errorf("записи реестра: %w", err)
-	}
-	defer func() {
-		_ = rows.Close()
-	}()
-
-	var states []reference.EntryState
-	for rows.Next() {
-		state, err := scanEntry(rows)
-		if err != nil {
-			return nil, err
-		}
-		states = append(states, state)
-	}
-	_ = rows.Close()
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("записи реестра: %w", err)
 	}
 	if len(states) == 0 {
@@ -212,6 +203,18 @@ func (r *References) entries(ctx context.Context, query string, args ...any) ([]
 	return out, nil
 }
 
+func scanEntries(rows core.Rows) ([]reference.EntryState, error) {
+	var states []reference.EntryState
+	for rows.Next() {
+		state, err := scanEntry(rows)
+		if err != nil {
+			return nil, err
+		}
+		states = append(states, state)
+	}
+	return states, nil
+}
+
 func (r *References) aliases(
 	ctx context.Context,
 	states []reference.EntryState,
@@ -220,27 +223,31 @@ func (r *References) aliases(
 	for _, state := range states {
 		list = append(list, string(state.ID))
 	}
-	rows, err := core.RawSQL(ctx, r.db, selectEntryAliases, list).Rows()
+	result, err := readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectEntryAliases, args: []any{list}},
+		func(rows core.Rows) (map[ids.UUID][]reference.AliasState, error) {
+			out := map[ids.UUID][]reference.AliasState{}
+			for rows.Next() {
+				var (
+					alias                   reference.AliasState
+					entry, id, kind, source string
+				)
+				err := rows.Scan(&entry, &id, &alias.Text, &alias.Key, &kind, &alias.Locale, &source, &alias.Weight)
+				if err != nil {
+					return nil, err
+				}
+				alias.ID, alias.Kind, alias.Source = ids.UUID(id), reference.AliasKind(kind), reference.Source(source)
+				out[ids.UUID(entry)] = append(out[ids.UUID(entry)], alias)
+			}
+			return out, nil
+		},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("варианты реестра: %w", err)
+		return result, fmt.Errorf("варианты реестра: %w", err)
 	}
-	defer func() {
-		_ = rows.Close()
-	}()
-	out := map[ids.UUID][]reference.AliasState{}
-	for rows.Next() {
-		var (
-			alias                   reference.AliasState
-			entry, id, kind, source string
-		)
-		err := rows.Scan(&entry, &id, &alias.Text, &alias.Key, &kind, &alias.Locale, &source, &alias.Weight)
-		if err != nil {
-			return nil, err
-		}
-		alias.ID, alias.Kind, alias.Source = ids.UUID(id), reference.AliasKind(kind), reference.Source(source)
-		out[ids.UUID(entry)] = append(out[ids.UUID(entry)], alias)
-	}
-	return out, rows.Err()
+	return result, nil
 }
 
 func scanEntry(row rowScanner) (reference.EntryState, error) {

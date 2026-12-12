@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"gorm.io/gorm"
-
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
@@ -42,7 +40,7 @@ const (
 
 // Products — проекция товаров в PostgreSQL.
 type Products struct {
-	db *gorm.DB
+	connection *core.Connection
 }
 
 // cardJSON — карточка товара в колонке jsonb.
@@ -107,7 +105,7 @@ func (r *Products) get(
 	productID ids.ProductID,
 ) (*catalog.Product, error) {
 	var row productRow
-	err := core.RawSQL(ctx, r.db, query, string(tenantID), string(productID)).Row().Scan(row.targets()...)
+	err := r.connection.ScanNative(ctx, query, []any{string(tenantID), string(productID)}, row.targets()...)
 	if core.NotFound(err) {
 		return nil, catalog.ErrProductNotFound
 	}

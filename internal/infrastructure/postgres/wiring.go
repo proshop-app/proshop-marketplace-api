@@ -51,7 +51,10 @@ type repositorySession struct {
 }
 
 type catalogRepositories struct{ session *repositorySession }
-type policyRepositories struct{ session *repositorySession }
+type policyRepositories struct {
+	session   *repositorySession
+	policySQL policySQL
+}
 
 // NewUnitOfWork — UnitOfWork поверх одного пула с общими снимками всех его транзакций:
 // CLI и тесты, где классы нагрузки не разделяются.
@@ -104,7 +107,10 @@ func newScope(db *gorm.DB, connection *core.Connection, config *repositoryConfig
 		},
 	}
 	current.catalogRepositories.session = &current.repositorySession
-	current.policyRepositories.session = &current.repositorySession
+	current.policyRepositories = policyRepositories{
+		session:   &current.repositorySession,
+		policySQL: connection,
+	}
 	return current
 }
 
@@ -169,20 +175,28 @@ func (s *repositorySession) BuyerFeatures() ports.BuyerFeatures {
 
 // Participants связывает хранилище участников с транзакцией.
 func (s catalogRepositories) Participants() participant.Repository {
-	return &Participants{db: s.session.db}
+	return &Participants{connection: s.session.connection}
 }
 
 // TenantPurge связывает удаление данных магазина с транзакцией.
-func (s catalogRepositories) TenantPurge() ports.TenantPurge { return tenantPurge{db: s.session.db} }
+func (s catalogRepositories) TenantPurge() ports.TenantPurge {
+	return tenantPurge{connection: s.session.connection}
+}
 
 // Registry связывает зеркало реестра с транзакцией.
-func (s catalogRepositories) Registry() participant.Registry { return &Registry{db: s.session.db} }
+func (s catalogRepositories) Registry() participant.Registry {
+	return &Registry{connection: s.session.connection}
+}
 
 // Products связывает хранилище товарных проекций с транзакцией.
-func (s catalogRepositories) Products() catalog.ProductRepository { return &Products{db: s.session.db} }
+func (s catalogRepositories) Products() catalog.ProductRepository {
+	return &Products{connection: s.session.connection}
+}
 
 // Signals связывает хранилище цен и остатков с транзакцией.
-func (s catalogRepositories) Signals() catalog.SignalsRepository { return &Signals{db: s.session.db} }
+func (s catalogRepositories) Signals() catalog.SignalsRepository {
+	return &Signals{connection: s.session.connection}
+}
 
 // StoreCards связывает карточки магазинов с транзакцией и сигналом фоновой работы.
 func (s catalogRepositories) StoreCards() ports.StoreCards {
@@ -194,7 +208,7 @@ func (s catalogRepositories) Offers() ports.OfferStates { return &Offers{db: s.s
 
 // CatalogItemLinks связывает сопоставление товаров с транзакцией.
 func (s catalogRepositories) CatalogItemLinks() ports.CatalogItemLinks {
-	return itemLinks{s.session.db}
+	return itemLinks{connection: s.session.connection}
 }
 
 // OfferIndexWork связывает журнал индекса предложений с транзакцией.
@@ -206,7 +220,7 @@ func (s catalogRepositories) OfferIndexWork() ports.OfferIndexWork {
 func (s policyRepositories) Taxonomy() taxonomy.Repository {
 	session := s.session
 	if session.taxonomy == nil {
-		session.taxonomy = newTaxonomy(session.db, &session.config.snapshots.taxonomy, session.AfterCommit)
+		session.taxonomy = newTaxonomy(s.policySQL, &session.config.snapshots.taxonomy, session.AfterCommit)
 		session.taxonomy.wake = session.markWork
 	}
 	return session.taxonomy
@@ -214,17 +228,17 @@ func (s policyRepositories) Taxonomy() taxonomy.Repository {
 
 // Reference связывает справочники с транзакцией и сигналом фоновой работы.
 func (s policyRepositories) Reference() reference.Repository {
-	return &References{db: s.session.db, wake: s.session.markWork}
+	return &References{connection: s.session.connection, wake: s.session.markWork}
 }
 
 // ModerationVerdicts связывает вердикты модерации с транзакцией.
 func (s policyRepositories) ModerationVerdicts() moderation.VerdictRepository {
-	return &ModerationVerdicts{db: s.session.db}
+	return &ModerationVerdicts{connection: s.session.connection}
 }
 
 // ProjectionValidation связывает результаты проверки проекций с транзакцией.
 func (s policyRepositories) ProjectionValidation() ports.ProjectionValidation {
-	return &ProjectionValidation{db: s.session.db}
+	return &ProjectionValidation{connection: s.policySQL}
 }
 
 // ModerationCases связывает карточки модерации с транзакцией.
@@ -241,19 +255,23 @@ func (s policyRepositories) ModerationDecisions() moderation.DecisionRepository 
 func (s policyRepositories) ModerationRules() moderation.RulesRepository {
 	session := s.session
 	if session.moderation == nil {
-		session.moderation = newModerationRules(session.db, &session.config.snapshots.moderation, session.AfterCommit)
+		session.moderation = newModerationRules(
+			s.policySQL,
+			&session.config.snapshots.moderation,
+			session.AfterCommit,
+		)
 	}
 	return session.moderation
 }
 
 // ParticipantDecisions связывает решения по участникам с транзакцией.
 func (s policyRepositories) ParticipantDecisions() participant.DecisionRepository {
-	return &ParticipantDecisions{db: s.session.db}
+	return &ParticipantDecisions{connection: s.session.connection}
 }
 
 // Revalidation связывает переоценку с транзакцией и сигналом фоновой работы.
 func (s policyRepositories) Revalidation() ports.RevalidationStore {
-	return &Revalidations{db: s.session.db, wake: s.session.markWork}
+	return &Revalidations{connection: s.session.connection, wake: s.session.markWork}
 }
 
 // BulkModeration связывает пакетную модерацию с транзакцией.

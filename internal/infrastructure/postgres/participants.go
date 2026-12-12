@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"gorm.io/gorm"
-
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -82,7 +80,7 @@ const (
 
 // Participants — участники в PostgreSQL.
 type Participants struct {
-	db *gorm.DB
+	connection *core.Connection
 }
 
 // rowScanner объединяет чтение одной строки и набора строк database/sql.
@@ -92,7 +90,12 @@ type rowScanner interface {
 
 // Get — участник.
 func (r *Participants) Get(ctx context.Context, tenantID ids.TenantID) (*participant.Participant, error) {
-	p, err := scanParticipant(core.RawSQL(ctx, r.db, selectParticipant, string(tenantID)).Row())
+	p, err := readNativeRow(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectParticipant, args: []any{string(tenantID)}},
+		scanParticipant,
+	)
 	if core.NotFound(err) {
 		return nil, participant.ErrNotFound
 	}
@@ -105,64 +108,55 @@ func (r *Participants) Get(ctx context.Context, tenantID ids.TenantID) (*partici
 
 // TenantIDsAfter читает только ключи следующей страницы через первичный индекс.
 func (r *Participants) TenantIDsAfter(ctx context.Context, after ids.TenantID, limit int) ([]ids.TenantID, error) {
-	rows, err := core.RawSQL(ctx, r.db, listParticipantTenantIDs, string(after), limit).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		_ = rows.Close()
-	}()
-	keys := make([]ids.TenantID, 0, limit)
-	for rows.Next() {
-		var key ids.TenantID
-		if err := rows.Scan(&key); err != nil {
-			return nil, err
-		}
-		keys = append(keys, key)
-	}
-	return keys, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: listParticipantTenantIDs, args: []any{string(after), limit}},
+		func(rows core.Rows) ([]ids.TenantID, error) {
+			keys := make([]ids.TenantID, 0, limit)
+			for rows.Next() {
+				var key ids.TenantID
+				if err := rows.Scan(&key); err != nil {
+					return nil, err
+				}
+				keys = append(keys, key)
+			}
+			return keys, nil
+		},
+	)
 }
 
 // List — участники по времени создания.
 func (r *Participants) List(ctx context.Context, page participant.Page) ([]*participant.Participant, int, error) {
 	var total int
 	args := []any{page.Trust, page.Stage, page.Queue}
-	if err := core.RawSQL(ctx, r.db, countParticipants, args...).Row().Scan(&total); err != nil {
+	if err := r.connection.ScanNative(ctx, countParticipants, args, &total); err != nil {
 		return nil, 0, fmt.Errorf("число участников: %w", err)
 	}
 
-	rows, err := core.RawSQL(
+	pageArgs := []any{page.Limit, page.Offset, page.Trust, page.Stage, page.Queue}
+	items, err := readNativeRows(
 		ctx,
-		r.db,
-		listParticipants,
-		page.Limit,
-		page.Offset,
-		page.Trust,
-		page.Stage,
-		page.Queue,
-	).Rows()
+		r.connection,
+		nativeStatement{text: listParticipants, args: pageArgs},
+		func(rows core.Rows) ([]*participant.Participant, error) {
+			items := make([]*participant.Participant, 0, page.Limit)
+
+			for rows.Next() {
+				p, err := scanParticipant(rows)
+				if err != nil {
+					return nil, err
+				}
+
+				items = append(items, p)
+			}
+
+			return items, nil
+		},
+	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("список участников: %w", err)
 	}
-	defer func() {
-		_ = rows.Close()
-	}()
-
-	items := make([]*participant.Participant, 0, page.Limit)
-
-	for rows.Next() {
-		p, err := scanParticipant(rows)
-		if err != nil {
-			return nil, 0, fmt.Errorf("список участников: %w", err)
-		}
-
-		items = append(items, p)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("список участников: %w", err)
-	}
-
 	return items, total, nil
 }
 
@@ -175,9 +169,30 @@ func (r *Participants) Add(ctx context.Context, p *participant.Participant) erro
 		return fmt.Errorf("карточка участника %s: %w", s.TenantID, err)
 	}
 
-	affected, err := core.ExecSQL(
+	affected, err := r.insert(ctx, p, s, card)
+
+	switch {
+	case err == nil && affected == 0:
+		return r.insertConflict(ctx, s)
+	case core.IsForeignKey(err):
+		return participant.ErrTenantUnknown
+	case err != nil:
+		return fmt.Errorf("новый участник %s: %w", s.TenantID, err)
+	}
+
+	p.MarkSaved()
+
+	return nil
+}
+
+func (r *Participants) insert(
+	ctx context.Context,
+	p *participant.Participant,
+	s participant.State,
+	card string,
+) (int64, error) {
+	return r.connection.ExecNative(
 		ctx,
-		r.db,
 		insertParticipant,
 		string(s.TenantID),
 		s.Slug,
@@ -198,14 +213,27 @@ func (r *Participants) Add(ctx context.Context, p *participant.Participant) erro
 		p.CardReady(),
 		s.AllowContentCopy,
 	)
+}
+
+// Update сохраняет изменения условно: статус и версия в базе должны совпасть
+// с прочитанными, иначе ErrConflict.
+func (r *Participants) Update(ctx context.Context, p *participant.Participant) error {
+	s := p.State()
+
+	card, err := encodeStoreCard(s.StoreCard)
+	if err != nil {
+		return fmt.Errorf("карточка участника %s: %w", s.TenantID, err)
+	}
+
+	affected, err := r.update(ctx, p, s, card)
 
 	switch {
-	case err == nil && affected == 0:
-		return r.insertConflict(ctx, s)
-	case core.IsForeignKey(err):
-		return participant.ErrTenantUnknown
+	case core.IsUnique(err, "participants_slug_key"):
+		return participant.ErrSlugTaken
 	case err != nil:
-		return fmt.Errorf("новый участник %s: %w", s.TenantID, err)
+		return fmt.Errorf("участник %s: %w", s.TenantID, err)
+	case affected == 0:
+		return participant.ErrConflict
 	}
 
 	p.MarkSaved()
@@ -213,20 +241,15 @@ func (r *Participants) Add(ctx context.Context, p *participant.Participant) erro
 	return nil
 }
 
-// Update сохраняет изменения условно: статус и версия в базе должны совпасть
-// с прочитанными, иначе ErrConflict.
-func (r *Participants) Update(ctx context.Context, p *participant.Participant) error {
-	s := p.State()
+func (r *Participants) update(
+	ctx context.Context,
+	p *participant.Participant,
+	s participant.State,
+	card string,
+) (int64, error) {
 	origin := p.Origin()
-
-	card, err := encodeStoreCard(s.StoreCard)
-	if err != nil {
-		return fmt.Errorf("карточка участника %s: %w", s.TenantID, err)
-	}
-
-	affected, err := core.ExecSQL(
+	return r.connection.ExecNative(
 		ctx,
-		r.db,
 		updateParticipant,
 		string(s.TenantID),
 		string(origin.Stage),
@@ -248,19 +271,6 @@ func (r *Participants) Update(ctx context.Context, p *participant.Participant) e
 		p.CardReady(),
 		s.AllowContentCopy,
 	)
-
-	switch {
-	case core.IsUnique(err, "participants_slug_key"):
-		return participant.ErrSlugTaken
-	case err != nil:
-		return fmt.Errorf("участник %s: %w", s.TenantID, err)
-	case affected == 0:
-		return participant.ErrConflict
-	}
-
-	p.MarkSaved()
-
-	return nil
 }
 
 func scanParticipant(row rowScanner) (*participant.Participant, error) {
@@ -334,7 +344,7 @@ func encodeLastDecision(d *participant.LastDecision) any {
 func (r *Participants) Count(ctx context.Context, page participant.Page) (int, error) {
 	var total int
 	args := []any{page.Trust, page.Stage, page.Queue}
-	err := core.RawSQL(ctx, r.db, countParticipants, args...).Row().Scan(&total)
+	err := r.connection.ScanNative(ctx, countParticipants, args, &total)
 	return total, err
 }
 
@@ -346,7 +356,7 @@ func (r *Participants) Count(ctx context.Context, page participant.Page) (int, e
 func (r *Participants) insertConflict(ctx context.Context, s participant.State) error {
 	var sameTenant bool
 
-	err := core.RawSQL(ctx, r.db, selectInsertConflict, string(s.TenantID), s.Slug).Row().Scan(&sameTenant)
+	err := r.connection.ScanNative(ctx, selectInsertConflict, []any{string(s.TenantID), s.Slug}, &sameTenant)
 
 	switch {
 	case core.NotFound(err):

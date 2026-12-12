@@ -11,7 +11,6 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
-	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -181,24 +180,25 @@ func (r *Revalidations) saveRevalidation(
 	if len(items) == 0 {
 		return nil, nil
 	}
-	if _, err := core.ExecSQL(ctx, r.db, revalidationSavepoint); err != nil {
+	if _, err := r.connection.ExecNative(ctx, revalidationSavepoint); err != nil {
 		return nil, err
 	}
 	err := r.writeRevalidation(ctx, items)
 	if err == nil {
 		return nil, r.releaseRevalidation(ctx, items)
 	}
-	if !permanentRevalidationSQL(err) {
+	cause := permanentRevalidationSQL(err)
+	if cause == nil {
 		return nil, err
 	}
-	if _, rollbackErr := core.ExecSQL(ctx, r.db, revalidationRollback); rollbackErr != nil {
+	if _, rollbackErr := r.connection.ExecNative(ctx, revalidationRollback); rollbackErr != nil {
 		return nil, rollbackErr
 	}
-	if _, releaseErr := core.ExecSQL(ctx, r.db, revalidationRelease); releaseErr != nil {
+	if _, releaseErr := r.connection.ExecNative(ctx, revalidationRelease); releaseErr != nil {
 		return nil, releaseErr
 	}
 	if len(items) == 1 {
-		return []ports.RevalidationFailure{revalidationWriteFailure(items[0].change, "save: "+err.Error())}, nil
+		return []ports.RevalidationFailure{revalidationWriteFailure(items[0].change, "save: "+cause.Error())}, nil
 	}
 	left, err := r.saveRevalidation(ctx, items[:len(items)/2])
 	if err != nil {
@@ -209,7 +209,7 @@ func (r *Revalidations) saveRevalidation(
 }
 
 func (r *Revalidations) releaseRevalidation(ctx context.Context, items []preparedRevalidation) error {
-	if _, err := core.ExecSQL(ctx, r.db, revalidationRelease); err != nil {
+	if _, err := r.connection.ExecNative(ctx, revalidationRelease); err != nil {
 		return err
 	}
 	for _, item := range items {
@@ -251,7 +251,7 @@ func (r *Revalidations) writeRevalidation(ctx context.Context, items []preparedR
 	if err != nil {
 		return err
 	}
-	_, err = core.ExecSQL(ctx, r.db, insertRevalidationTasks, string(raw))
+	_, err = r.connection.ExecNative(ctx, insertRevalidationTasks, string(raw))
 	return err
 }
 
@@ -263,7 +263,7 @@ func (r *Revalidations) writeRevalidationRows(ctx context.Context, query string,
 	if err != nil {
 		return err
 	}
-	count, err := core.ExecSQL(ctx, r.db, query, string(raw))
+	count, err := r.connection.ExecNative(ctx, query, string(raw))
 	if err != nil {
 		return err
 	}
@@ -312,17 +312,21 @@ func revalidationWrites(items []preparedRevalidation) (
 	return products, verdicts, cases, tasks
 }
 
-func permanentRevalidationSQL(err error) bool {
+func permanentRevalidationSQL(err error) *pgconn.PgError {
 	// Класс 22 — ошибка значения/кодирования строки; 23502/23503/23514 — нарушение
 	// NOT NULL, внешнего ключа или CHECK. Повтор той же карточки их не исправит.
 	// 23505 может быть гонкой вставки; 40001 (сериализация) и 40P01 (deadlock)
 	// требуют повтора всей транзакции, сохраняя прежний курсор и атомарность страницы.
 	var pgError *pgconn.PgError
-	if !errors.As(err, &pgError) {
-		return false
+	if !errors.As(err, &pgError) || len(pgError.Code) != 5 {
+		return nil
 	}
-	return len(pgError.Code) == 5 && (pgError.Code[:2] == "22" ||
-		pgError.Code == "23514" || pgError.Code == "23502" || pgError.Code == "23503")
+	switch {
+	case pgError.Code[:2] == "22", pgError.Code == "23514", pgError.Code == "23502", pgError.Code == "23503":
+		return pgError
+	default:
+		return nil
+	}
 }
 
 func revalidationWriteFailure(change ports.RevalidationChange, diagnostic string) ports.RevalidationFailure {

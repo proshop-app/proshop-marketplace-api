@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 
-	"gorm.io/gorm"
-
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
@@ -87,7 +85,7 @@ const unassignedItemsSQL = `WITH page AS MATERIALIZED (
     RETURNING p.*
 ) SELECT ` + productColumns + ` FROM claimed p ORDER BY tenant_id,product_id`
 
-type itemLinks struct{ db *gorm.DB }
+type itemLinks struct{ connection *core.Connection }
 
 type candidateQuery struct {
 	Pos       int      `json:"pos"`
@@ -114,7 +112,68 @@ type savedLink struct {
 	Reason    string               `json:"reason"`
 }
 
+// Candidates читает варианты сопоставления товаров одной пачкой.
 func (r itemLinks) Candidates(ctx context.Context, inputs []catalog.ItemInput) ([]ports.ItemMatch, error) {
+	data, err := json.Marshal(itemCandidateQueries(inputs))
+	if err != nil {
+		return nil, err
+	}
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: itemCandidatesSQL, args: []any{string(data)}},
+		func(rows core.Rows) ([]ports.ItemMatch, error) {
+			matches := make([]ports.ItemMatch, 0, len(inputs))
+			for rows.Next() {
+				m, err := scanItemMatch(rows)
+				if err != nil {
+					return nil, err
+				}
+				matches = append(matches, m)
+			}
+			return matches, nil
+		},
+	)
+}
+
+func scanItemMatch(row rowScanner) (ports.ItemMatch, error) {
+	var m ports.ItemMatch
+	var current, requested, exact *int64
+	var source, requestedBrand, exactBrand, state *string
+	var codes []byte
+	c := &m.Candidates
+	if err := row.Scan(
+		&m.NewID,
+		&current,
+		&source,
+		&c.Blocked,
+		&requested,
+		&requestedBrand,
+		&state,
+		&exact,
+		&exactBrand,
+		&codes,
+		&m.BrandID,
+	); err != nil {
+		return ports.ItemMatch{}, err
+	}
+	if current != nil {
+		c.Current = *current
+		c.Source = *source
+	}
+	if requested != nil {
+		c.Requested = catalog.ItemCandidate{ID: *requested, BrandKey: *requestedBrand, Merged: *state == "merged"}
+	}
+	if exact != nil {
+		c.Exact = catalog.ItemCandidate{ID: *exact, BrandKey: *exactBrand}
+	}
+	if err := json.Unmarshal(codes, &c.Barcodes); err != nil {
+		return ports.ItemMatch{}, err
+	}
+	return m, nil
+}
+
+func itemCandidateQueries(inputs []catalog.ItemInput) []candidateQuery {
 	queries := make([]candidateQuery, len(inputs))
 	for i, input := range inputs {
 		brand := ""
@@ -131,55 +190,10 @@ func (r itemLinks) Candidates(ctx context.Context, inputs []catalog.ItemInput) (
 			Brand:     brand,
 		}
 	}
-	data, err := json.Marshal(queries)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := core.RawSQL(ctx, r.db, itemCandidatesSQL, string(data)).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	matches := make([]ports.ItemMatch, 0, len(inputs))
-	for rows.Next() {
-		var m ports.ItemMatch
-		var current, requested, exact *int64
-		var source, requestedBrand, exactBrand, state *string
-		var codes []byte
-		c := &m.Candidates
-		if err := rows.Scan(
-			&m.NewID,
-			&current,
-			&source,
-			&c.Blocked,
-			&requested,
-			&requestedBrand,
-			&state,
-			&exact,
-			&exactBrand,
-			&codes,
-			&m.BrandID,
-		); err != nil {
-			return nil, err
-		}
-		if current != nil {
-			c.Current = *current
-			c.Source = *source
-		}
-		if requested != nil {
-			c.Requested = catalog.ItemCandidate{ID: *requested, BrandKey: *requestedBrand, Merged: *state == "merged"}
-		}
-		if exact != nil {
-			c.Exact = catalog.ItemCandidate{ID: *exact, BrandKey: *exactBrand}
-		}
-		if err := json.Unmarshal(codes, &c.Barcodes); err != nil {
-			return nil, err
-		}
-		matches = append(matches, m)
-	}
-	return matches, rows.Err()
+	return queries
 }
 
+// SaveLinks применяет результат выбора ко всей пачке.
 func (r itemLinks) SaveLinks(ctx context.Context, links []ports.ItemLink) error {
 	writes := make([]savedLink, len(links))
 	for i, link := range links {
@@ -209,7 +223,7 @@ func (r itemLinks) SaveLinks(ctx context.Context, links []ports.ItemLink) error 
 		return err
 	}
 	var retry bool
-	if err := core.RawSQL(ctx, r.db, saveItemLinksSQL, string(data)).Row().Scan(&retry); err != nil {
+	if err := r.connection.ScanNative(ctx, saveItemLinksSQL, []any{string(data)}, &retry); err != nil {
 		return err
 	}
 	if retry {
@@ -218,23 +232,26 @@ func (r itemLinks) SaveLinks(ctx context.Context, links []ports.ItemLink) error 
 	return nil
 }
 
+// ClaimUnassigned блокирует страницу несопоставленных товаров до фиксации.
 func (r itemLinks) ClaimUnassigned(ctx context.Context, limit int) ([]catalog.ProductState, error) {
-	rows, err := core.RawSQL(ctx, r.db, unassignedItemsSQL, limit).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var result []catalog.ProductState
-	for rows.Next() {
-		var row productRow
-		if err := rows.Scan(row.targets()...); err != nil {
-			return nil, err
-		}
-		product, err := row.product()
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, product.State())
-	}
-	return result, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: unassignedItemsSQL, args: []any{limit}},
+		func(rows core.Rows) ([]catalog.ProductState, error) {
+			var result []catalog.ProductState
+			for rows.Next() {
+				var row productRow
+				if err := rows.Scan(row.targets()...); err != nil {
+					return nil, err
+				}
+				product, err := row.product()
+				if err != nil {
+					return nil, err
+				}
+				result = append(result, product.State())
+			}
+			return result, nil
+		},
+	)
 }

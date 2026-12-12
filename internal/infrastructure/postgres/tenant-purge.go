@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"gorm.io/gorm"
-
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -83,7 +81,7 @@ const (
 var purgeTenantRows = tenantDeleteQuery()
 
 type tenantPurge struct {
-	db *gorm.DB
+	connection *core.Connection
 }
 
 type tenantPurgeTable struct {
@@ -98,31 +96,39 @@ type tenantPurgeChild struct {
 	key    string
 }
 
+// Available проверяет, какие магазины ещё принимают изменения.
 func (r tenantPurge) Available(ctx context.Context, tenants []ids.TenantID) (map[ids.TenantID]bool, error) {
-	rows, err := core.RawSQL(ctx, r.db, openTenants, tenants).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	available := make(map[ids.TenantID]bool, len(tenants))
-	for rows.Next() {
-		var tenant ids.TenantID
-		if err := rows.Scan(&tenant); err != nil {
-			return nil, err
-		}
-		available[tenant] = true
-	}
-	return available, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: openTenants, args: []any{tenants}},
+		func(rows core.Rows) (map[ids.TenantID]bool, error) {
+			available := make(map[ids.TenantID]bool, len(tenants))
+			for rows.Next() {
+				var tenant ids.TenantID
+				if err := rows.Scan(&tenant); err != nil {
+					return nil, err
+				}
+				available[tenant] = true
+			}
+			return available, nil
+		},
+	)
 }
 
+// Begin записывает начало удаления магазина.
 func (r tenantPurge) Begin(ctx context.Context, tenant ids.TenantID) (bool, error) {
-	count, err := core.ExecSQL(ctx, r.db, beginTenantPurge, tenant)
+	count, err := r.connection.ExecNative(ctx, beginTenantPurge, tenant)
 	return count > 0, err
 }
 
+// LockCursor блокирует позицию удаления до конца транзакции.
 func (r tenantPurge) LockCursor(ctx context.Context, tenant ids.TenantID) (ports.TenantPurgeCursor, error) {
 	var cursor ports.TenantPurgeCursor
-	err := core.RawSQL(ctx, r.db, lockPurgeCursor, tenant).Row().Scan(
+	err := r.connection.ScanNative(
+		ctx,
+		lockPurgeCursor,
+		[]any{tenant},
 		&cursor.Step,
 		&cursor.Product,
 		&cursor.IndexDone,
@@ -131,11 +137,12 @@ func (r tenantPurge) LockCursor(ctx context.Context, tenant ids.TenantID) (ports
 	return cursor, err
 }
 
+// IndexPage читает следующую страницу удаляемых позиций индекса.
 func (r tenantPurge) IndexPage(
 	ctx context.Context, tenant ids.TenantID, step int64, limit int,
 ) ([]ids.ProductID, bool, error) {
 	var encoded []byte
-	err := core.RawSQL(ctx, r.db, purgeIndexProducts, tenant, step, limit).Row().Scan(&encoded)
+	err := r.connection.ScanNative(ctx, purgeIndexProducts, []any{tenant, step, limit}, &encoded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -147,27 +154,29 @@ func (r tenantPurge) IndexPage(
 	return products, err == nil, err
 }
 
+// DeletePage удаляет страницу данных магазина.
 func (r tenantPurge) DeletePage(ctx context.Context, tenant ids.TenantID, limit int) (time.Time, error) {
-	if _, err := core.ExecSQL(ctx, r.db, setPurgeTenant, tenant); err != nil {
+	if _, err := r.connection.ExecNative(ctx, setPurgeTenant, tenant); err != nil {
 		return time.Time{}, err
 	}
 	var resume sql.NullTime
-	err := core.RawSQL(ctx, r.db, purgeTenantRows, tenant, limit).Row().Scan(&resume)
+	err := r.connection.ScanNative(ctx, purgeTenantRows, []any{tenant, limit}, &resume)
 	return resume.Time, err
 }
 
+// Finish записывает завершение удаления и чистит версию карточки.
 func (r tenantPurge) Finish(ctx context.Context, tenant ids.TenantID) error {
-	if _, err := core.ExecSQL(ctx, r.db, finishTenantPurge, tenant); err != nil {
+	if _, err := r.connection.ExecNative(ctx, finishTenantPurge, tenant); err != nil {
 		return err
 	}
-	_, err := core.ExecSQL(ctx, r.db, deletePurgeCacheVersion, tenant)
+	_, err := r.connection.ExecNative(ctx, deletePurgeCacheVersion, tenant)
 	return err
 }
 
+// Advance сохраняет позицию для продолжения удаления.
 func (r tenantPurge) Advance(ctx context.Context, tenant ids.TenantID, cursor ports.TenantPurgeCursor) error {
-	_, err := core.ExecSQL(
+	_, err := r.connection.ExecNative(
 		ctx,
-		r.db,
 		advancePurgeCursor,
 		tenant,
 		cursor.Step,

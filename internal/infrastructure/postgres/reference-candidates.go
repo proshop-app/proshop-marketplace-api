@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
+
+	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
+
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -41,30 +43,34 @@ func (r *References) Candidates(
 	dictionary, key string,
 	limit int,
 ) ([]reference.Candidate, error) {
-	rows, err := core.RawSQL(ctx, r.db, selectCandidates, dictionary, key, likePrefix(key), limit).Rows()
+	result, err := readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: selectCandidates, args: []any{dictionary, key, likePrefix(key), limit}},
+		func(rows core.Rows) ([]reference.Candidate, error) {
+			var out []reference.Candidate
+			for rows.Next() {
+				var (
+					candidate reference.Candidate
+					id        string
+					status    string
+					score     float32
+				)
+				err := rows.Scan(&id, &candidate.Canonical, &candidate.AliasKey, &status, &candidate.Prefix, &score)
+				if err != nil {
+					return nil, err
+				}
+				candidate.EntryID, candidate.Status = ids.UUID(id), reference.Status(status)
+				candidate.Similarity = float64(score)
+				out = append(out, candidate)
+			}
+			return out, nil
+		},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("кандидаты %s: %w", dictionary, err)
+		return result, fmt.Errorf("кандидаты %s: %w", dictionary, err)
 	}
-	defer func() {
-		_ = rows.Close()
-	}()
-	var out []reference.Candidate
-	for rows.Next() {
-		var (
-			candidate reference.Candidate
-			id        string
-			status    string
-			score     float32
-		)
-		err := rows.Scan(&id, &candidate.Canonical, &candidate.AliasKey, &status, &candidate.Prefix, &score)
-		if err != nil {
-			return nil, err
-		}
-		candidate.EntryID, candidate.Status = ids.UUID(id), reference.Status(status)
-		candidate.Similarity = float64(score)
-		out = append(out, candidate)
-	}
-	return out, rows.Err()
+	return result, nil
 }
 
 // CandidateCounts агрегирует только изменившиеся словари одной пачкой, включая нулевые очереди.
@@ -73,22 +79,22 @@ func (r *References) CandidateCounts(ctx context.Context, codes []string) (map[s
 	if len(codes) == 0 {
 		return result, nil
 	}
-	rows, err := core.RawSQL(ctx, r.db, candidateCounts, codes).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		_ = rows.Close()
-	}()
-	for rows.Next() {
-		var code string
-		var count int64
-		if err := rows.Scan(&code, &count); err != nil {
-			return nil, err
-		}
-		result[code] = count
-	}
-	return result, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: candidateCounts, args: []any{codes}},
+		func(rows core.Rows) (map[string]int64, error) {
+			for rows.Next() {
+				var code string
+				var count int64
+				if err := rows.Scan(&code, &count); err != nil {
+					return nil, err
+				}
+				result[code] = count
+			}
+			return result, nil
+		},
+	)
 }
 
 // likePrefix — шаблон LIKE «начинается с ключа»: спецсимволы ключа экранируются.

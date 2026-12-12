@@ -41,7 +41,7 @@ const (
 
 // QueueRevalidation не читает товары: одна запись пачки категорий в транзакции публикации.
 func (r *Taxonomy) QueueRevalidation(ctx context.Context, version int64, categories []string) error {
-	affected, err := core.ExecSQL(ctx, r.db, queueRevalidation, version, categories)
+	affected, err := r.connection.ExecNative(ctx, queueRevalidation, version, categories)
 	if err == nil && affected > 0 && r.wake != nil {
 		r.wake(ports.TaxonomyWork, time.Time{})
 	}
@@ -60,7 +60,10 @@ func (r *Taxonomy) LockRevalidation(ctx context.Context, job taxonomy.Revalidati
 
 func (r *Taxonomy) revalidation(ctx context.Context, query string, args ...any) (*taxonomy.Revalidation, error) {
 	var job taxonomy.Revalidation
-	err := core.RawSQL(ctx, r.db, query, args...).Row().Scan(
+	err := r.connection.ScanNative(
+		ctx,
+		query,
+		args,
 		&job.Version,
 		&job.Category,
 		&job.TenantCursor,
@@ -78,9 +81,8 @@ func (r *Taxonomy) revalidation(ctx context.Context, query string, args ...any) 
 
 // AdvanceRevalidation вызывается под блокировкой LockRevalidation.
 func (r *Taxonomy) AdvanceRevalidation(ctx context.Context, job taxonomy.Revalidation) error {
-	_, err := core.ExecSQL(
+	_, err := r.connection.ExecNative(
 		ctx,
-		r.db,
 		advanceRevalidation,
 		job.Version,
 		job.Category,

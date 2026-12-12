@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"gorm.io/gorm"
-
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -44,7 +42,7 @@ const (
 
 // Signals — проекция остатков и цен в PostgreSQL.
 type Signals struct {
-	db *gorm.DB
+	connection *core.Connection
 }
 
 // signalsRow — строка сигналов; в модели чтения предложений её может не быть вовсе.
@@ -64,7 +62,7 @@ type signalsRow struct {
 func (r *Signals) Get(ctx context.Context, tenantID ids.TenantID, productID ids.ProductID) (*catalog.Signals, error) {
 	var row signalsRow
 
-	err := core.RawSQL(ctx, r.db, selectSignals, string(tenantID), string(productID)).Row().Scan(row.targets()...)
+	err := r.connection.ScanNative(ctx, selectSignals, []any{string(tenantID), string(productID)}, row.targets()...)
 	if core.NotFound(err) {
 		return nil, catalog.ErrSignalsNotFound
 	}
@@ -116,14 +114,14 @@ func (r *Signals) Save(ctx context.Context, signals *catalog.Signals) error {
 
 func (r *Signals) writeSignals(ctx context.Context, version int64, args []any) error {
 	if version == 0 {
-		_, err := core.ExecSQL(ctx, r.db, insertSignals, args...)
+		_, err := r.connection.ExecNative(ctx, insertSignals, args...)
 		if core.IsUnique(err, "offers_pkey") {
 			return catalog.ErrConflict
 		}
 		return err
 	}
 
-	affected, err := core.ExecSQL(ctx, r.db, updateSignals, append(args, version)...)
+	affected, err := r.connection.ExecNative(ctx, updateSignals, append(args, version)...)
 	if err == nil && affected == 0 {
 		return catalog.ErrConflict
 	}

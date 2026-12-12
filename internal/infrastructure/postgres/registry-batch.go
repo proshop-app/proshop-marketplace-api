@@ -3,8 +3,10 @@ package postgres
 import (
 	"context"
 
-	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
+
+	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -17,19 +19,19 @@ func (r *Registry) Batch(ctx context.Context, keys []ids.TenantID) (map[ids.Tena
 	if len(keys) == 0 {
 		return result, nil
 	}
-	rows, err := core.RawSQL(ctx, r.db, batchTenants, keys).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		_ = rows.Close()
-	}()
-	for rows.Next() {
-		tenant, err := scanTenant(rows)
-		if err != nil {
-			return nil, err
-		}
-		result[tenant.ID()] = tenant
-	}
-	return result, rows.Err()
+	return readNativeRows(
+		ctx,
+		r.connection,
+		nativeStatement{text: batchTenants, args: []any{keys}},
+		func(rows core.Rows) (map[ids.TenantID]*participant.Tenant, error) {
+			for rows.Next() {
+				tenant, err := scanTenant(rows)
+				if err != nil {
+					return nil, err
+				}
+				result[tenant.ID()] = tenant
+			}
+			return result, nil
+		},
+	)
 }
