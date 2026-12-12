@@ -7,6 +7,7 @@ import (
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/moneyrefund"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -40,6 +41,8 @@ type quoteJSON struct {
 }
 
 type checkoutGroupJSON struct {
+	MoneyRefundSummary        *moneyrefund.Summary `json:"moneyRefundSummary,omitempty"`
+	UnclaimedMoneyRefund      *moneyrefund.Public  `json:"unclaimedMoneyRefund,omitempty"`
 	PaymentHold               string               `json:"paymentHold,omitempty"`
 	Regions                   []string             `json:"regions"`
 	Carriers                  []string             `json:"carriers"`
@@ -170,6 +173,8 @@ func checkoutResponse(state appcheckout.View) checkoutJSON {
 
 func checkoutGroupResponse(group appcheckout.GroupView) checkoutGroupJSON {
 	g := checkoutGroupJSON{
+		MoneyRefundSummary:        group.MoneyRefundSummary,
+		UnclaimedMoneyRefund:      group.UnclaimedMoneyRefund,
 		TenantID:                  string(group.TenantID),
 		Carriers:                  append([]string{}, group.Carriers...),
 		Regions:                   append([]string{}, group.Regions...),

@@ -14,6 +14,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/application/moderationstatus"
+	apprefund "github.com/proshop-app/proshop-marketplace/internal/application/moneyrefund"
 	appoperator "github.com/proshop-app/proshop-marketplace/internal/application/operator"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -40,13 +41,14 @@ import (
 )
 
 type serviceDependencies struct {
-	uow        ports.UnitOfWork
-	clock      ports.Clock
-	identities ports.IDs
-	tokens     ports.IdentityTokens
-	upstream   ports.CitySuggestions
-	platform   guardedPlatform
-	resyncing  ports.PlatformAPI
+	refundProjection ports.SellerRefundProjection
+	uow              ports.UnitOfWork
+	clock            ports.Clock
+	identities       ports.IDs
+	tokens           ports.IdentityTokens
+	upstream         ports.CitySuggestions
+	platform         guardedPlatform
+	resyncing        ports.PlatformAPI
 }
 
 // promotionRandom использует math/rand/v2: ротации не нужна криптографическая случайность.
@@ -60,6 +62,7 @@ func (s *server) services(ctx context.Context) (services, error) {
 	}
 
 	var app services
+	s.buildMoneyRefunds(deps, &app)
 	updates := postgres.NewOperatorUpdates(s.store.pools.Class(ports.DatabaseBackground))
 	app.operatorUpdates = appoperator.NewUpdates(updates, deps.clock)
 	if err := s.buildCatalogServices(deps, &app); err != nil {
@@ -97,13 +100,14 @@ func (s *server) prepareServiceDependencies() (serviceDependencies, error) {
 	// корзина и покупка узнают об отказе участия первыми — по нему сверка настроек внеочередная
 	resyncing := appparticipant.NewResyncingPlatform(platform, uow, now)
 	return serviceDependencies{
-		uow:        uow,
-		clock:      now,
-		identities: identities,
-		tokens:     tokens,
-		upstream:   upstream,
-		platform:   platform,
-		resyncing:  resyncing,
+		uow:              uow,
+		clock:            now,
+		identities:       identities,
+		tokens:           tokens,
+		upstream:         upstream,
+		refundProjection: upstream,
+		platform:         platform,
+		resyncing:        resyncing,
 	}, nil
 }
 
@@ -221,7 +225,7 @@ func (s *server) buildBuyerServices(ctx context.Context, deps serviceDependencie
 		deps.platform,
 		redis.NewLimiter(s.cache, keyPrefix),
 		now,
-	)
+	).WithMoneyRefunds(app.moneyRefunds)
 	app.searchFeedback = feedback
 	app.searchBuyerKeys = searchBuyerKeys
 	app.creation = appcheckout.NewExecutor(
@@ -244,7 +248,8 @@ func (s *server) buildModerationServices(deps serviceDependencies, app *services
 	})
 	projector := appcatalog.NewProjector(uow, now, moderation, cfg.Images)
 	registry := appparticipant.NewRegistry(uow, now, identities)
-	router := kafka.NewRouter(projector, registry).WithOrders(app.checkouts).WithReturns(app.returns)
+	router := kafka.NewRouter(projector, registry).WithOrders(app.checkouts).WithReturns(app.returns).
+		WithUnclaimedReturns(app.moneyRefunds)
 	replay := kafka.NewReplay(router, cfg.Kafka.TopicPrefix)
 	events := messaging.NewEvents(uow, now, replay)
 	var operatorTokens ports.IdentityTokens
@@ -263,6 +268,7 @@ func (s *server) buildModerationServices(deps serviceDependencies, app *services
 	}
 	operatorAuth := appoperator.NewAuth(
 		operatorTokens,
+		redis.NewIdentityRefreshes(s.cache, keyPrefix+cfg.Identity.OperatorClientID+":"),
 		redis.NewLimiter(s.cache, keyPrefix),
 		password.Verifier{},
 		identities,
@@ -337,4 +343,19 @@ func (s *server) searchSynonyms(uow ports.UnitOfWork, now ports.Clock, writer po
 		return service
 	}
 	return service.WithModel(model)
+}
+
+func (s *server) buildMoneyRefunds(deps serviceDependencies, app *services) {
+	background := s.store.pools.Class(ports.DatabaseBackground)
+	app.moneyRefunds = apprefund.NewService(
+		deps.uow,
+		deps.clock,
+		deps.identities,
+		postgres.NewTestRefundCash(background, deps.clock),
+		deps.refundProjection,
+		postgres.NewRefundQueries(s.store.pools.Class(ports.DatabaseRead), background),
+		jobs.NewMoneyRefundMetrics(s.logger, s.metrics),
+	)
+	queue := postgres.NewTaskQueue(background).WithWorkSignal(s.wake)
+	app.refundWorker = apprefund.NewWorker(queue, deps.clock, app.moneyRefunds, s.cfg.Outbox.MaxAttempts)
 }

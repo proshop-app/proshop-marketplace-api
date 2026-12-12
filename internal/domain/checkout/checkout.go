@@ -11,6 +11,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/moneyrefund"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -50,6 +51,8 @@ type Line struct {
 
 // Group — заказ одного продавца в покупке.
 type Group struct {
+	MoneyRefundSummary   *moneyrefund.Summary `json:"-"`
+	UnclaimedMoneyRefund *moneyrefund.Public  `json:"-"`
 	// PaymentPending сохраняет неопределённость отправленной оплаты до подтверждения магазина.
 	PaymentPending bool
 

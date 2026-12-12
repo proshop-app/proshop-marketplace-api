@@ -175,6 +175,10 @@ func (s *scope) Challenges() buyer.ChallengeRepository { return &Challenges{db: 
 
 func (s *scope) Carts() cart.Repository { return &Carts{db: s.db} }
 
+func (s *scope) MoneyRefunds() ports.MoneyRefundStore {
+	return refundWrites{db: s.db, wake: s.markWork}
+}
+
 func (s *scope) Returns() ports.ReturnStore { return returnWrites{db: s.db} }
 
 func (s *scope) Checkouts() checkout.Repository { return &Checkouts{db: s.db} }

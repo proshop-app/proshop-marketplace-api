@@ -11,3 +11,8 @@ type PasswordVerifier interface {
 type EventReplay interface {
 	Replay(ctx context.Context, event ParkedEvent) error
 }
+
+// OperatorSessionReader проверяет отзывную запись именной сессии оператора.
+type OperatorSessionReader interface {
+	Active(context.Context, string, string) (bool, error)
+}

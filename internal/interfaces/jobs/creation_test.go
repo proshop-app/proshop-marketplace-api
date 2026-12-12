@@ -115,7 +115,7 @@ func TestCreationSignalReplacesBlockedDeadline(t *testing.T) {
 	clock := fake.NewClock(time.Unix(0, 0)).Scheduler()
 	gate := &creationGateProbe{at: clock.Now().Add(5 * time.Second)}
 	queue := &creationDeadlineProbe{at: clock.Now()}
-	executor := appcheckout.NewExecutor(queue, clock, nil, gate, messaging.DefaultMaxAttempts)
+	executor := appcheckout.NewExecutor(queue, clock, &appcheckout.Service{}, gate, messaging.DefaultMaxAttempts)
 	runner := NewCreationRunner(executor, nil, nil, clock)
 	cycle := creationCycle{
 		runner: runner,

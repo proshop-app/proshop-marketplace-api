@@ -32,8 +32,8 @@ func returnRoutes(deps Deps, operator routeGuard) []route {
 	h := returnHandlers{service: deps.Returns}
 	return []route{
 		{writeRequest, http.MethodPost, buyerReturnsPath, signedIn(h.submit)},
-		{readRequest, http.MethodGet, buyerReturnsPath, signedIn(h.list)},
-		{readRequest, http.MethodGet, buyerReturnPath, signedIn(h.get)},
+		{readRequest, http.MethodGet, buyerReturnsPath, privateBuyer(signedIn(h.list))},
+		{readRequest, http.MethodGet, buyerReturnPath, privateBuyer(signedIn(h.get))},
 		{readRequest, http.MethodGet, returnPickupPath, admitted(h.pickupPoints)},
 		{readRequest, http.MethodGet, returnCarriersPath, admitted(h.carriers)},
 		{readRequest, http.MethodGet, buyerPhotoPath, signedIn(h.buyerPhotos)},

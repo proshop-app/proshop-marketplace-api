@@ -24,6 +24,7 @@ func (s *server) buildOutbox(deps serviceDependencies, app *services) {
 		appcheckout.TaskPollOrder,
 		appcheckout.TaskCancelOrder,
 	}
+	exclude = append(exclude, app.refundWorker.WorkKinds()...)
 	dispatcher := messaging.NewDispatcher(
 		postgres.NewTaskQueue(background).WithWorkSignal(s.wake),
 		now,

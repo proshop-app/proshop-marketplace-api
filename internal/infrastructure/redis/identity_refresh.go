@@ -15,6 +15,14 @@ import (
 const refreshWait = 8 * time.Second
 
 var (
+	activeIdentityRefresh = goredis.NewScript(`
+local raw = redis.call('GET', KEYS[1])
+if not raw then return 0 end
+local doc = cjson.decode(raw)
+if doc.record.LocalID == ARGV[1] then return 1 end
+return 0
+`)
+
 	claimIdentityRefresh = goredis.NewScript(`
 local raw = redis.call('GET', KEYS[1])
 if not raw then return {0, ''} end
@@ -172,4 +180,13 @@ func (s *IdentityRefreshes) Discard(ctx context.Context, hash, owner string) err
 	}
 
 	return nil
+}
+
+// Active проверяет наличие сессии и принадлежность текущему оператору.
+func (s *IdentityRefreshes) Active(ctx context.Context, hash, expected string) (bool, error) {
+	result, err := activeIdentityRefresh.Run(ctx, s.client, []string{s.prefix + hash}, expected).Int()
+	if err != nil {
+		return false, ErrUnavailable
+	}
+	return result == 1, nil
 }

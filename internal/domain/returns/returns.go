@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/moneyrefund"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -115,6 +116,7 @@ type Snapshot struct {
 
 // Record связывает снимок с покупкой и полями подачи.
 type Record struct {
+	MoneyRefund *moneyrefund.Detail `json:"moneyRefund,omitempty"`
 	Snapshot
 	PurchaseID ids.UUID   `json:"purchaseId"`
 	Comment    string     `json:"comment,omitempty"`
