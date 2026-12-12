@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
-
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
 	appcart "github.com/proshop-app/proshop-marketplace/internal/application/cart"
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
@@ -25,6 +23,13 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	httpcart "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/cart"
+	httpcatalog "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpparticipant "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/participant"
+	httppromotion "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/promotion"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -35,11 +40,11 @@ type dependencyFixture struct {
 	guarded   *platformguard.Client
 	metrics   *fake.PlatformMetrics
 	clock     *fake.Clock
-	catalog   *catalogHandlers
-	promotion *promotionHandlers
-	cart      *cartHandlers
-	buyer     *buyerFeatureHandlers
-	shops     *participantHandlers
+	catalog   *httpcatalog.Handlers
+	promotion *httppromotion.Handlers
+	cart      *httpcart.Handlers
+	buyer     *httpbuyer.Handlers
+	shops     *httpparticipant.Handlers
 }
 
 type dependencyRoute struct {
@@ -112,26 +117,36 @@ func newDependencyFixture(t *testing.T) *dependencyFixture {
 	})
 	buyers := appbuyer.NewFeatures(store, nil, &fake.PickupLookup{})
 	return &dependencyFixture{
-		store:     store,
-		upstream:  upstream,
-		guarded:   guarded,
-		metrics:   metrics,
-		clock:     clock,
-		catalog:   &catalogHandlers{queries: queries},
-		promotion: &promotionHandlers{presentation: queries, service: promotions},
-		cart: &cartHandlers{carts: appcart.NewService(
-			store,
-			guarded,
-			&fake.IDs{},
-			clock,
-			time.Hour,
-			"test-cart-key",
-		)},
-		buyer: &buyerFeatureHandlers{presentation: queries, service: buyers},
-		shops: &participantHandlers{
-			service:       appparticipant.NewService(store, clock, &fake.IDs{}),
-			buyerFeatures: buyers,
-		},
+		store:    store,
+		upstream: upstream,
+		guarded:  guarded,
+		metrics:  metrics,
+		clock:    clock,
+		catalog: httpcatalog.New(httpcatalog.Dependencies{
+			Queries: queries,
+		}),
+		promotion: httppromotion.New(httppromotion.Dependencies{
+			Presentation: queries,
+			Service:      promotions,
+		}),
+		cart: httpcart.New(httpcart.Dependencies{
+			Scenarios: appcart.NewService(
+				store,
+				guarded,
+				&fake.IDs{},
+				clock,
+				time.Hour,
+				"test-cart-key",
+			),
+		}),
+		buyer: httpbuyer.New(httpbuyer.Dependencies{
+			Presentation: queries,
+			Features:     buyers,
+		}),
+		shops: httpparticipant.New(httpparticipant.Dependencies{
+			Service:       appparticipant.NewService(store, clock, &fake.IDs{}),
+			BuyerFeatures: buyers,
+		}),
 	}
 }
 
@@ -140,7 +155,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/catalog/offers",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.catalog.list
+				return f.catalog.List
 			},
 			operation: "",
 			array:     "items",
@@ -148,7 +163,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/catalog/offers?tenant=t1&groupId=g1",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.catalog.list
+				return f.catalog.List
 			},
 			operation: "",
 			array:     "items",
@@ -156,7 +171,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/recommendations?context=home",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.catalog.recommendations
+				return f.catalog.Recommendations
 			},
 			operation: "",
 			array:     "items",
@@ -164,7 +179,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/recommendations?context=offer&offerId=t1~p1",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.catalog.recommendations
+				return f.catalog.Recommendations
 			},
 			operation: "",
 			array:     "items",
@@ -172,7 +187,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/catalog/sponsored?category=c1",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.promotion.sponsored
+				return f.promotion.Sponsored
 			},
 			operation: "",
 			array:     "items",
@@ -180,7 +195,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/catalog/sponsored?q=Товар",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.promotion.sponsored
+				return f.promotion.Sponsored
 			},
 			operation: "",
 			array:     "items",
@@ -188,7 +203,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/catalog/offers/t1~p1",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.catalog.card
+				return f.catalog.Card
 			},
 			operation: "",
 			array:     "",
@@ -196,7 +211,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/catalog/offers/t1~p1/reviews",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.catalog.reviews
+				return f.catalog.Reviews
 			},
 			operation: "reviews",
 			array:     "items",
@@ -204,7 +219,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/cart",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.cart.get
+				return f.cart.Get
 			},
 			operation: "",
 			array:     "",
@@ -212,7 +227,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/buyer/favorites",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.buyer.favorites
+				return f.buyer.Favorites
 			},
 			operation: "",
 			array:     "",
@@ -220,7 +235,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/buyer/price-watches",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.buyer.watches
+				return f.buyer.Watches
 			},
 			operation: "",
 			array:     "",
@@ -228,7 +243,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/buyer/profile",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.buyer.profile
+				return f.buyer.Profile
 			},
 			operation: "",
 			array:     "",
@@ -236,7 +251,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/shops",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.shops.shops
+				return f.shops.Shops
 			},
 			operation: "",
 			array:     "",
@@ -244,7 +259,7 @@ func dependencyRoutes() []dependencyRoute {
 		{
 			path: "/api/v1/shops/shop",
 			handler: func(f *dependencyFixture) http.HandlerFunc {
-				return f.shops.shop
+				return f.shops.Shop
 			},
 			operation: "",
 			array:     "",
@@ -279,7 +294,7 @@ func TestPlatformDependencyReadRoutes(t *testing.T) {
 					request := httptest.NewRequest(http.MethodGet, route.path, nil)
 					request.SetPathValue("offerId", "t1~p1")
 					request.SetPathValue("slug", "shop")
-					request = request.WithContext(context.WithValue(request.Context(), keyBuyer, ids.UUID("b1")))
+					request = httpkit.WithBuyer(request, ids.UUID("b1"))
 					response := httptest.NewRecorder()
 					route.handler(f)(response, request)
 					if response.Code != http.StatusOK {
@@ -331,10 +346,10 @@ func TestPlatformDependencyCartVerifyStaysStrict(t *testing.T) {
 		return ctx.Err()
 	}
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/cart/verify", nil)
-	request = request.WithContext(context.WithValue(request.Context(), keyBuyer, ids.UUID("b1")))
+	request = httpkit.WithBuyer(request, ids.UUID("b1"))
 	response := httptest.NewRecorder()
-	f.cart.verify(response, request)
-	var body errorBody
+	f.cart.Verify(response, request)
+	var body httpkit.ErrorBody
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
@@ -347,10 +362,10 @@ func TestPublicPriceMatchesAuthenticatedResponse(t *testing.T) {
 	f := newDependencyFixture(t)
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/catalog/offers", nil)
 	before := httptest.NewRecorder()
-	f.catalog.list(before, request)
-	request = request.WithContext(context.WithValue(request.Context(), keyBuyer, ids.UUID("b1")))
+	f.catalog.List(before, request)
+	request = httpkit.WithBuyer(request, ids.UUID("b1"))
 	after := httptest.NewRecorder()
-	f.catalog.list(after, request)
+	f.catalog.List(after, request)
 	if before.Code != http.StatusOK || before.Body.String() != after.Body.String() {
 		t.Fatal(before.Body.String(), after.Body.String())
 	}

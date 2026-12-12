@@ -110,7 +110,7 @@ func httpErrorWrite(source goSource, call *ast.CallExpr) (string, error) {
 	switch label {
 	case "WriteHeader":
 		return checkHTTPStatus(source, call, 0)
-	case "writeJSON", "writeJSONBytes":
+	case "writeJSON", "writeJSONBytes", "WriteJSON", "WriteJSONBytes":
 		return checkHTTPStatus(source, call, 1)
 	case "Error", "NotFound":
 		receiver, ok := call.Fun.(*ast.SelectorExpr)

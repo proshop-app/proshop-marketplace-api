@@ -14,6 +14,8 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	transport "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
@@ -30,7 +32,7 @@ func (e *env) session(t *testing.T, method, path, body, cookie string, headers .
 		t.Fatal(err)
 	}
 	if cookie != "" {
-		request.AddCookie(&http.Cookie{Name: transport.SessionCookie, Value: cookie})
+		request.AddCookie(&http.Cookie{Name: httpkit.SessionCookie, Value: cookie})
 	}
 	request.Header.Set("X-Marketplace-Money-Unit", "RUB")
 	if method == http.MethodPost && path == "/api/v1/cart/lines" {
@@ -99,10 +101,10 @@ func (e *env) login(t *testing.T) string {
 
 	var cookie *http.Cookie
 	for _, c := range (&http.Response{Header: confirmed.header}).Cookies() {
-		if c.Name == transport.RefreshCookie {
+		if c.Name == httpbuyer.RefreshCookie {
 			e.refreshKey = c.Value
 		}
-		if c.Name == transport.SessionCookie {
+		if c.Name == httpkit.SessionCookie {
 			cookie = c
 		}
 	}
@@ -169,7 +171,7 @@ func TestLoginIPLimitIgnoresForgedForwardedFor(t *testing.T) {
 		{name: "два доверенных прокси", trusted: 2, chain: "203.0.113.7, 10.0.0.2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := newEnv(t, func(deps *transport.Deps) { deps.TrustedProxies = tc.trusted })
+			e := newEnv(t, func(deps *transport.Deps) { deps.Buyer.TrustedProxies = tc.trusted })
 			start := func(phone, forwarded string) response {
 				body := `{"phone":"` + phone + `"}`
 				return e.session(t, http.MethodPost, "/api/v1/auth/call", body, "", "X-Forwarded-For", forwarded)

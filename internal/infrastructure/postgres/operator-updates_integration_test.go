@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	httpkit "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpoperator "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -209,12 +212,16 @@ func decideUpdateCase(t *testing.T, pool *pgxpool.Pool) {
 
 func operatorUpdatesHandler(reader ports.OperatorUpdatesReader, now ports.Clock) http.Handler {
 	return transport.NewHandler(transport.Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		OperatorToken:          "operator-token",
-		OperatorUpdates:        operator.NewUpdates(reader, now),
-		Registerer:             prometheus.NewRegistry(),
-		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		Operator: httpoperator.Dependencies{
+			Token:   "operator-token",
+			Updates: operator.NewUpdates(reader, now),
+		},
+		Registerer: prometheus.NewRegistry(),
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 }
 

@@ -12,12 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
-
 	"github.com/prometheus/client_golang/prometheus"
 
 	appbuyer "github.com/proshop-app/proshop-marketplace/internal/application/buyer"
-
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	appidentity "github.com/proshop-app/proshop-marketplace/internal/application/identity"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -25,6 +22,16 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/identitycache"
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	httpcatalog "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog"
+	httpdelivery "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/delivery"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpoperator "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
+	httppromotion "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/promotion"
+	httpreturns "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/returns"
+	httpsearchfeedback "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/searchfeedback"
+	httptaxonomy "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -162,23 +169,44 @@ func newFeedbackHTTPWithAuth(
 	}
 	keys := searchfeedback.NewBuyerKeys(strings.Repeat("k", 32))
 	sink, limiter := &feedbackSink{}, fake.NewLimiter()
-	var service *searchfeedback.Feedback
 	buyerKey := keys.Key(feedbackBuyer)
+	feedback := httpsearchfeedback.Dependencies{Auth: auth, TrustedProxies: 1}
 	if enabled {
-		service = searchfeedback.NewFeedback(sink, limiter, keys)
-	} else {
-		keys = nil
+		feedback.Feedback = searchfeedback.NewFeedback(sink, limiter, keys)
+		feedback.Keys = keys
 	}
 	handler := NewHandler(Deps{
-		RequestTimeout:         time.Second,
-		ReferenceImportTimeout: time.Second,
-		Auth:                   auth,
-		Catalog:                catalogfixture.NewCatalogQueries(store, index, nil, nil, nil, clock),
-		SearchFeedback:         service,
-		SearchBuyerKeys:        keys,
-		TrustedProxies:         1,
-		Registerer:             prometheus.NewRegistry(),
-		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Second,
+			ReferenceImportTimeout: time.Second,
+		},
+		Buyer: httpbuyer.Dependencies{
+			Auth:           auth,
+			Presentation:   catalogfixture.NewCatalogQueries(store, index, nil, nil, nil, clock),
+			TrustedProxies: 1,
+		},
+		Returns: httpreturns.Dependencies{
+			Access: auth,
+		},
+		SearchFeedback: feedback,
+		Catalog: httpcatalog.Dependencies{
+			Queries: catalogfixture.NewCatalogQueries(store, index, nil, nil, nil, clock),
+		},
+		Promotion: httppromotion.Dependencies{
+			Presentation:   catalogfixture.NewCatalogQueries(store, index, nil, nil, nil, clock),
+			TrustedProxies: 1,
+		},
+		Taxonomy: httptaxonomy.Dependencies{
+			Catalog: catalogfixture.NewCatalogQueries(store, index, nil, nil, nil, clock),
+		},
+		Delivery: httpdelivery.Dependencies{
+			TrustedProxies: 1,
+		},
+		Operator: httpoperator.Dependencies{
+			TrustedProxies: 1,
+		},
+		Registerer: prometheus.NewRegistry(),
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	return feedbackHTTPEnv{
 		handler: handler,
@@ -191,10 +219,10 @@ func newFeedbackHTTPWithAuth(
 
 func (e feedbackHTTPEnv) send(method, path, body, cookie, bearer, ip string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
-	request.Header.Set(moneyUnitHeader, "RUB")
+	request.Header.Set(httpkit.MoneyUnitHeader, "RUB")
 	request.Header.Set("X-Forwarded-For", ip)
 	if cookie != "" {
-		request.AddCookie(&http.Cookie{Name: SessionCookie, Value: cookie})
+		request.AddCookie(&http.Cookie{Name: httpkit.SessionCookie, Value: cookie})
 	}
 	if bearer != "" {
 		request.Header.Set("Authorization", "Bearer "+bearer)
@@ -267,7 +295,7 @@ func TestCatalogSearchObservation(t *testing.T) {
 		e.index.Query = ports.OfferQuery{}
 		cache := "private, no-store"
 		if path == route+"?q=товар" {
-			cache = publicCatalogCacheControl
+			cache = httpkit.PublicCatalogCacheControl
 		}
 		response = e.send(http.MethodGet, path, "", e.token, "", "")
 		assertObservation(t, response, "", cache)
@@ -326,7 +354,7 @@ func TestCatalogSearchObservationSurvivesIdentityAndReceiptFailures(t *testing.T
 
 func assertObservation(t *testing.T, response *httptest.ResponseRecorder, receipt, cache string) {
 	t.Helper()
-	var body offerPageJSON
+	var body httpcatalog.OfferPageJSON
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +439,7 @@ func TestSearchFeedbackRejectsMalformedBeforeDependencies(t *testing.T) {
 
 func assertFeedback(t *testing.T, response *httptest.ResponseRecorder, accepted bool) {
 	t.Helper()
-	want, _ := json.Marshal(searchFeedbackResponse{Data: accepted})
+	want, _ := json.Marshal(httpsearchfeedback.Response{Data: accepted})
 	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != string(want) ||
 		response.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatal(response.Code, response.Header(), response.Body.String())

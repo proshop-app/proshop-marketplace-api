@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
-
 	"github.com/prometheus/client_golang/prometheus"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
@@ -23,6 +21,14 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	httpcatalog "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog"
+	catalogquery "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog/query"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpoperator "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
+	httppromotion "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/promotion"
+	httptaxonomy "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 	pricemoney "github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
@@ -74,20 +80,56 @@ func newTaxonomyHTTPFixture(t *testing.T) taxonomyHTTPFixture {
 	clock := fake.NewClock(time.Now())
 	index := fake.NewIndex()
 	handler := NewHandler(Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		Registerer:             prometheus.NewRegistry(),
-		Taxonomy:               apptaxonomy.NewService(store, clock, nil),
-		Catalog: catalogfixture.NewCatalogQueries(
-			store,
-			index,
-			fake.NewPlatform(),
-			nil,
-			nil,
-			fake.NewClock(time.Time{}),
-		),
-		OperatorToken: "token",
-		Logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		Registerer: prometheus.NewRegistry(),
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Taxonomy: httptaxonomy.Dependencies{
+			Service: apptaxonomy.NewService(store, clock, nil),
+			Catalog: catalogfixture.NewCatalogQueries(
+				store,
+				index,
+				fake.NewPlatform(),
+				nil,
+				nil,
+				fake.NewClock(time.Time{}),
+			),
+		},
+		Buyer: httpbuyer.Dependencies{
+			Presentation: catalogfixture.NewCatalogQueries(
+				store,
+				index,
+				fake.NewPlatform(),
+				nil,
+				nil,
+				fake.NewClock(time.Time{}),
+			),
+		},
+		Catalog: httpcatalog.Dependencies{
+			Queries: catalogfixture.NewCatalogQueries(
+				store,
+				index,
+				fake.NewPlatform(),
+				nil,
+				nil,
+				fake.NewClock(time.Time{}),
+			),
+		},
+		Promotion: httppromotion.Dependencies{
+			Presentation: catalogfixture.NewCatalogQueries(
+				store,
+				index,
+				fake.NewPlatform(),
+				nil,
+				nil,
+				fake.NewClock(time.Time{}),
+			),
+		},
+		Operator: httpoperator.Dependencies{
+			Token: "token",
+		},
 	})
 	call := func(method, path, body, token, etag string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -225,7 +267,7 @@ func TestTaxonomyCatalogHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	w = call(http.MethodGet, "/api/v1/catalog/offers?category=c1&attr.a1=v1", "", "", "")
-	var page offerPageJSON
+	var page httpcatalog.OfferPageJSON
 	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +298,7 @@ func TestAttributeQueryParsing(t *testing.T) {
 		nil,
 	)
 	r.Header.Set("X-Marketplace-Money-Unit", "RUB")
-	q, err := parseOfferQuery(r)
+	q, err := catalogquery.ParseOfferQuery(r)
 	if len(q.TenantIDs) != 2 || q.TenantIDs[0] != "t1" || q.TenantIDs[1] != "t2" {
 		t.Fatal(q.TenantIDs)
 	}
@@ -305,7 +347,7 @@ func TestTrackQueryParsing(t *testing.T) {
 	for _, suffix := range []string{"", "&track=true", "&track=1"} {
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/catalog/offers?q=test"+suffix, nil)
 		r.Header.Set("X-Marketplace-Money-Unit", "RUB")
-		query, err := parseOfferQuery(r)
+		query, err := catalogquery.ParseOfferQuery(r)
 		if err != nil || query.TrackQuery != (suffix != "") {
 			t.Fatalf("%s: %+v %v", suffix, query, err)
 		}
@@ -313,7 +355,7 @@ func TestTrackQueryParsing(t *testing.T) {
 	for _, raw := range []string{"", "false", "0", "TRUE", "yes", "true&track=1"} {
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/catalog/offers?track="+raw, nil)
 		r.Header.Set("X-Marketplace-Money-Unit", "RUB")
-		if _, err := parseOfferQuery(r); err == nil {
+		if _, err := catalogquery.ParseOfferQuery(r); err == nil {
 			t.Fatalf("принят track=%s", raw)
 		}
 	}
@@ -328,11 +370,15 @@ func TestTaxonomyAttributeFormatHTTP(t *testing.T) {
 		Categories: []taxonomy.Category{{ID: "c1", Name: "Категория", Slug: "c1", Schema: "s1"}},
 	})
 	handler := NewHandler(Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		Registerer:             prometheus.NewRegistry(),
-		Taxonomy:               apptaxonomy.NewService(store, fake.NewClock(time.Now()), nil),
-		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		Registerer: prometheus.NewRegistry(),
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Taxonomy: httptaxonomy.Dependencies{
+			Service: apptaxonomy.NewService(store, fake.NewClock(time.Now()), nil),
+		},
 	})
 	for _, path := range []string{"/api/v1/taxonomy/attributes", "/api/v1/taxonomy/categories/c1/schema"} {
 		response := httptest.NewRecorder()
@@ -367,11 +413,15 @@ func TestTaxonomyFacetSnapshotHTTP(t *testing.T) {
 		},
 	})
 	handler := NewHandler(Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		Registerer:             prometheus.NewRegistry(),
-		Taxonomy:               apptaxonomy.NewService(store, fake.NewClock(time.Now()), nil),
-		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		Registerer: prometheus.NewRegistry(),
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Taxonomy: httptaxonomy.Dependencies{
+			Service: apptaxonomy.NewService(store, fake.NewClock(time.Now()), nil),
+		},
 	})
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/taxonomy/attributes", nil))

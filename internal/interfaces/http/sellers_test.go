@@ -15,6 +15,9 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	httpcart "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/cart"
+	httpcheckout "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/checkout"
+	httporder "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/order"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -84,7 +87,9 @@ func assertCartSellerBatch(t *testing.T, carts *appcart.Service, uow *sellerCoun
 	}}
 	response := httptest.NewRecorder()
 	view, err := carts.PrepareCartView(request.Context(), state, nil)
-	(&cartHandlers{carts: carts}).respond(response, request, view, err)
+	(httpcart.New(httpcart.Dependencies{
+		Scenarios: carts,
+	})).Respond(response, request, view, err)
 	var body struct {
 		Lines []map[string]json.RawMessage `json:"lines"`
 	}
@@ -117,7 +122,9 @@ func assertCheckoutSellerBatch(
 		}},
 		{Groups: []checkout.Group{{TenantID: "t1"}, {TenantID: "t2"}}},
 	}
-	h := &checkoutHandlers{checkouts: checkouts}
+	h := httpcheckout.New(httpcheckout.Dependencies{
+		Scenarios: checkouts,
+	})
 	for _, mode := range []string{"checkout", "orders", "delivery_changed"} {
 		t.Run(mode, func(t *testing.T) {
 			uow.calls = 0
@@ -125,8 +132,8 @@ func assertCheckoutSellerBatch(
 			switch mode {
 			case "orders":
 				page := appcheckout.ListPage[checkout.State]{Items: states}
-				view, err := checkouts.OrderListSnapshot(request.Context(), page, false, encodeCheckout)
-				writeOrderList(response, request, view, err)
+				view, err := checkouts.OrderListSnapshot(request.Context(), page, false, httporder.EncodeCheckout)
+				httporder.WriteOrderList(response, request, view, err)
 			case "delivery_changed":
 				view, err := checkouts.PrepareCheckoutView(
 					request.Context(),
@@ -134,10 +141,10 @@ func assertCheckoutSellerBatch(
 					states[0],
 					checkout.ErrDeliveryChanged,
 				)
-				h.respond(response, request, http.StatusOK, view, err)
+				h.Respond(response, request, http.StatusOK, view, err)
 			default:
 				view, err := checkouts.PrepareCheckoutView(request.Context(), "", states[0], nil)
-				h.respond(response, request, http.StatusOK, view, err)
+				h.Respond(response, request, http.StatusOK, view, err)
 			}
 			var result map[string]json.RawMessage
 			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {

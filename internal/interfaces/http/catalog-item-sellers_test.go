@@ -13,6 +13,11 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	httpcatalog "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httppromotion "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/promotion"
+	httptaxonomy "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
@@ -24,11 +29,24 @@ func TestItemSellersHTTP(t *testing.T) {
 	index := fake.NewIndex()
 	queries := catalogfixture.NewCatalogQueries(fake.NewStore(), index, nil, nil, nil, nil)
 	handler := NewHandler(Deps{
-		Catalog:                queries,
-		Logger:                 slog.Default(),
-		Registerer:             prometheus.NewRegistry(),
-		RequestTimeout:         time.Second,
-		ReferenceImportTimeout: time.Second,
+		Buyer: httpbuyer.Dependencies{
+			Presentation: queries,
+		},
+		Catalog: httpcatalog.Dependencies{
+			Queries: queries,
+		},
+		Promotion: httppromotion.Dependencies{
+			Presentation: queries,
+		},
+		Taxonomy: httptaxonomy.Dependencies{
+			Catalog: queries,
+		},
+		Logger:     slog.Default(),
+		Registerer: prometheus.NewRegistry(),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Second,
+			ReferenceImportTimeout: time.Second,
+		},
 	})
 	calls := 0
 	index.BeforeGet = func(context.Context, string) error {
@@ -59,7 +77,7 @@ func TestItemSellersHTTP(t *testing.T) {
 	expected := `{"shops":[{"tenantId":"other","offerId":"other~p2","seller":{"slug":"other","name":"Магазин"},` +
 		`"minPrice":123.45,"inStock":true}],"nextAfter":"other"}`
 	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != expected || calls != 1 ||
-		response.Header().Get(moneyUnitHeader) != "RUB" {
+		response.Header().Get(httpkit.MoneyUnitHeader) != "RUB" {
 		t.Fatal(response.Code, response.Body.String(), calls)
 	}
 	response = getItemSellers(handler, path+"&after=other", "RUB")
@@ -97,7 +115,7 @@ func checkItemSellersValidation(t *testing.T, handler http.Handler) {
 func getItemSellers(handler http.Handler, path, unit string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodGet, path, nil)
 	if unit != "" {
-		request.Header.Set(moneyUnitHeader, unit)
+		request.Header.Set(httpkit.MoneyUnitHeader, unit)
 	}
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)

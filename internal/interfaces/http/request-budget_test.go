@@ -8,23 +8,30 @@ import (
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
 )
 
 func TestEveryRouteHasExplicitBudgetAndUniformTimeoutStatus(t *testing.T) {
 	deps := Deps{
-		RequestTimeout:         -time.Second,
-		ReferenceImportTimeout: -time.Second,
+		Budget: httpkit.Budget{
+			RequestTimeout:         -time.Second,
+			ReferenceImportTimeout: -time.Second,
+		},
 	}
-	classes := map[requestClass]ports.DatabaseClass{
-		readRequest:       ports.DatabaseRead,
-		checkoutRequest:   ports.DatabaseCheckout,
-		writeRequest:      ports.DatabaseWrite,
-		backgroundRequest: ports.DatabaseBackground,
-		importRequest:     ports.DatabaseBackground,
+	classes := map[httpkit.RequestClass]ports.DatabaseClass{
+		httpkit.ReadRequest:       ports.DatabaseRead,
+		httpkit.CheckoutRequest:   ports.DatabaseCheckout,
+		httpkit.WriteRequest:      ports.DatabaseWrite,
+		httpkit.BackgroundRequest: ports.DatabaseBackground,
+		httpkit.ImportRequest:     ports.DatabaseBackground,
 	}
 	for _, route := range routes(deps) {
-		t.Run(route.method+" "+route.path, func(t *testing.T) {
-			class, ok := classes[route.class]
+		if route.Method == "" {
+			continue
+		}
+		t.Run(route.Method+" "+route.Path, func(t *testing.T) {
+			class, ok := classes[route.Class]
 			if !ok {
 				t.Fatal("не задан класс маршрута")
 			}
@@ -34,16 +41,16 @@ func TestEveryRouteHasExplicitBudgetAndUniformTimeoutStatus(t *testing.T) {
 						t.Fatal(got, class)
 					}
 					<-r.Context().Done()
-					clearBuyerCookies(w)
+					httpbuyer.ClearBuyerCookies(w)
 					if lateSuccess {
-						writeJSON(w, http.StatusOK, true)
+						httpkit.WriteJSON(w, http.StatusOK, true)
 						return
 					}
-					writeError(w, r, context.DeadlineExceeded)
+					httpkit.WriteError(w, r, context.DeadlineExceeded)
 				}
 				recorder := httptest.NewRecorder()
-				request := httptest.NewRequest(route.method, "/any-path/operator/checkout", nil)
-				requestBudget(route.class, deps, next)(recorder, request)
+				request := httptest.NewRequest(route.Method, "/any-path/operator/checkout", nil)
+				httpkit.RequestBudget(route.Class, deps.Budget, next)(recorder, request)
 				if recorder.Code != http.StatusServiceUnavailable {
 					t.Fatal("срок должен отвечать 503 для любого маршрута", recorder.Code, recorder.Body.String())
 				}
@@ -60,25 +67,25 @@ func TestDeadlineErrorUses503BeforeWritingHeaders(t *testing.T) {
 	defer cancel()
 	request := httptest.NewRequest(http.MethodGet, "/any", nil).WithContext(ctx)
 	recorder := httptest.NewRecorder()
-	writeError(recorder, request, context.DeadlineExceeded)
+	httpkit.WriteError(recorder, request, context.DeadlineExceeded)
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatal("истечение срока стало внутренней ошибкой", recorder.Code, recorder.Body.String())
 	}
 }
 
 func TestAuxiliaryWritesUseTheirOwnDatabaseClass(t *testing.T) {
-	want := map[string]requestClass{
-		"POST /api/v1/checkout":         checkoutRequest,
-		"POST /api/v1/cart/lines":       checkoutRequest,
-		"POST /api/v1/promotion/events": writeRequest,
-		"PATCH /api/v1/buyer/profile":   writeRequest,
-		"POST /api/v1/auth/call":        writeRequest,
+	want := map[string]httpkit.RequestClass{
+		"POST /api/v1/checkout":         httpkit.CheckoutRequest,
+		"POST /api/v1/cart/lines":       httpkit.CheckoutRequest,
+		"POST /api/v1/promotion/events": httpkit.WriteRequest,
+		"PATCH /api/v1/buyer/profile":   httpkit.WriteRequest,
+		"POST /api/v1/auth/call":        httpkit.WriteRequest,
 	}
 	for _, route := range routes(Deps{}) {
-		key := route.method + " " + route.path
+		key := route.Method + " " + route.Path
 		if class, ok := want[key]; ok {
-			if route.class != class {
-				t.Errorf("%s: класс %d, ожидается %d", key, route.class, class)
+			if route.Class != class {
+				t.Errorf("%s: класс %d, ожидается %d", key, route.Class, class)
 			}
 			delete(want, key)
 		}

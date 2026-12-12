@@ -8,6 +8,28 @@ import (
 	"net/http"
 	"time"
 
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	httpcart "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/cart"
+	httpcatalog "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog"
+	httpcatalogitem "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalogitem"
+	httpcheckout "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/checkout"
+	httpdelivery "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/delivery"
+	httphealth "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/health"
+	httpkit "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpmessaging "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/messaging"
+	httpmoderation "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/moderation"
+	httpmoderationstatus "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/moderationstatus"
+	httpmoneyrefund "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/moneyrefund"
+	httpoperator "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
+	httporder "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/order"
+	httpparticipant "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/participant"
+	httppromotion "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/promotion"
+	httpreference "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/reference"
+	httpreturns "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/returns"
+	httpsearchfeedback "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/searchfeedback"
+	httpsynonyms "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/synonyms"
+	httptaxonomy "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/taxonomy"
+
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/sync/errgroup"
 
@@ -172,70 +194,128 @@ func (s *server) orderReconciliation(ctx context.Context) error {
 // httpServer — HTTP с маршрутами маркетплейса и проверками зависимостей.
 func (s *server) httpServer() *http.Server {
 	cfg := s.cfg
+	return &http.Server{
+		Addr:              cfg.HTTP.Addr,
+		Handler:           transport.NewHandler(s.httpDependencies()),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      cfg.HTTP.RequestTimeout + 5*time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+}
+
+func (s *server) httpDependencies() transport.Deps {
+	cfg := s.cfg
+	deps := transport.Deps{
+		Budget: httpkit.Budget{
+			RequestTimeout:         cfg.HTTP.RequestTimeout,
+			ReferenceImportTimeout: cfg.HTTP.ReferenceImportTimeout,
+		},
+		ServerAPIToken:     cfg.Promotion.ServerAPIToken,
+		ReferenceReadToken: cfg.Reference.ReadToken,
+		Registerer:         s.metrics,
+		Logger:             s.logger,
+		Health: httphealth.Dependencies{
+			Checks:  s.httpChecks(),
+			Metrics: promhttp.HandlerFor(s.metrics, promhttp.HandlerOpts{}),
+		},
+	}
+	s.bindBuyerHTTP(&deps)
+	s.bindCatalogHTTP(&deps)
+	s.bindOperatorHTTP(&deps)
+	return deps
+}
+
+func (s *server) bindBuyerHTTP(deps *transport.Deps) {
+	cfg := s.cfg
+	deps.Buyer = httpbuyer.Dependencies{
+		Features:       s.app.buyerFeatures,
+		Presentation:   s.app.queries,
+		Auth:           s.app.auth,
+		TrustedProxies: cfg.HTTP.TrustedProxies,
+	}
+	deps.Cart = httpcart.Dependencies{Scenarios: s.app.carts}
+	deps.Checkout = httpcheckout.Dependencies{Scenarios: s.app.checkouts}
+	deps.Order = httporder.Dependencies{Scenarios: s.app.checkouts}
+	deps.Delivery = httpdelivery.Dependencies{
+		Cities:         s.app.cities,
+		Directory:      s.app.directory,
+		Checkouts:      s.app.checkouts,
+		TrustedProxies: cfg.HTTP.TrustedProxies,
+	}
+	deps.Returns = httpreturns.Dependencies{
+		Access:  s.app.auth,
+		Service: s.app.returns,
+	}
+	deps.MoneyRefund = httpmoneyrefund.Dependencies{Service: s.app.moneyRefunds}
+}
+
+func (s *server) bindCatalogHTTP(deps *transport.Deps) {
+	cfg := s.cfg
+	source := postgres.NewItemContentSource(s.store.pools.Class(ports.DatabaseWrite), cfg.Images)
+	itemContentCopy := catalogitem.NewContentCopy(source)
+	itemContentCopy.SetVariantSources(source, cfg.Search.Token)
+
+	deps.Catalog = httpcatalog.Dependencies{Queries: s.app.queries}
+	deps.CatalogItem = httpcatalogitem.Dependencies{
+		Operator:    s.app.itemOperator,
+		ContentCopy: itemContentCopy,
+	}
+	deps.ModerationStatus = httpmoderationstatus.Dependencies{Service: s.app.statuses}
+	deps.Participant = httpparticipant.Dependencies{
+		BuyerFeatures: s.app.buyerFeatures,
+		Service:       s.app.participants,
+	}
+	deps.Promotion = httppromotion.Dependencies{
+		Service:        s.app.promotion,
+		Presentation:   s.app.queries,
+		TrustedProxies: cfg.HTTP.TrustedProxies,
+	}
+	deps.SearchFeedback = httpsearchfeedback.Dependencies{
+		Feedback:       s.app.searchFeedback,
+		Keys:           s.app.searchBuyerKeys,
+		Auth:           s.app.auth,
+		TrustedProxies: cfg.HTTP.TrustedProxies,
+	}
+	deps.Taxonomy = httptaxonomy.Dependencies{
+		Service: s.app.taxonomy,
+		Catalog: s.app.queries,
+	}
+}
+
+func (s *server) bindOperatorHTTP(deps *transport.Deps) {
+	cfg := s.cfg
+	deps.Operator = httpoperator.Dependencies{
+		Token:          cfg.Operator.Token,
+		Auth:           s.app.operatorAuth,
+		Updates:        s.app.operatorUpdates,
+		Events:         s.app.events,
+		Origin:         cfg.Operator.Origin,
+		TrustedProxies: cfg.HTTP.TrustedProxies,
+	}
+	deps.Moderation = httpmoderation.Dependencies{Service: s.app.moderation}
+	deps.Messaging = httpmessaging.Dependencies{Dispatcher: s.app.dispatcher}
+	deps.Reference = httpreference.Dependencies{
+		Service: s.app.reference,
+		Intake: appreference.NewCandidateIntake(
+			s.app.reference,
+			redis.NewLimiter(s.cache, keyPrefix),
+		),
+	}
+	deps.Synonyms = httpsynonyms.Dependencies{Service: s.app.synonyms}
+}
+
+func (s *server) httpChecks() []httphealth.Check {
 	// Готовность требует только PostgreSQL: без поиска корзина, оформление, заказы и
 	// приём событий работают, а выдача отвечает unavailable.
-	checks := []transport.Check{
+	return []httphealth.Check{
 		{Name: "postgres", Probe: s.store.pools.Ping},
 		{Name: "search", Optional: true, Probe: s.store.index.Ping},
 		{Name: "redis", Optional: true, Probe: func(ctx context.Context) error { return s.cache.Ping(ctx).Err() }},
 		{
 			Name:     "kafka",
 			Optional: true,
-			Probe:    func(ctx context.Context) error { return infrakafka.Ping(ctx, cfg.Kafka.Brokers) },
+			Probe:    func(ctx context.Context) error { return infrakafka.Ping(ctx, s.cfg.Kafka.Brokers) },
 		},
-	}
-	source := postgres.NewItemContentSource(s.store.pools.Class(ports.DatabaseWrite), cfg.Images)
-	itemContentCopy := catalogitem.NewContentCopy(source)
-	itemContentCopy.SetVariantSources(source, cfg.Search.Token)
-	handler := transport.NewHandler(transport.Deps{
-		RequestTimeout:         cfg.HTTP.RequestTimeout,
-		ReferenceImportTimeout: cfg.HTTP.ReferenceImportTimeout,
-		Statuses:               s.app.statuses,
-		Features:               s.app.buyerFeatures,
-		Cities:                 s.app.cities,
-		Promotion:              s.app.promotion,
-		ServerAPIToken:         cfg.Promotion.ServerAPIToken,
-		Moderation:             s.app.moderation,
-		Taxonomy:               s.app.taxonomy,
-		Items:                  s.app.itemOperator,
-		ItemContentCopy:        itemContentCopy,
-		Catalog:                s.app.queries,
-		SearchFeedback:         s.app.searchFeedback,
-		SearchBuyerKeys:        s.app.searchBuyerKeys,
-		Participants:           s.app.participants,
-		Auth:                   s.app.auth,
-		Carts:                  s.app.carts,
-		Directory:              s.app.directory,
-		Checkouts:              s.app.checkouts,
-		Returns:                s.app.returns,
-		MoneyRefunds:           s.app.moneyRefunds,
-		Reference:              s.app.reference,
-		CandidateIntake: appreference.NewCandidateIntake(
-			s.app.reference,
-			redis.NewLimiter(s.cache, keyPrefix),
-		),
-		Synonyms:      s.app.synonyms,
-		OperatorToken: cfg.Operator.Token,
-		// Снимки и списки реестра открывает отдельный токен читателя.
-		ReferenceReadToken: cfg.Reference.ReadToken,
-		OperatorAuth:       s.app.operatorAuth,
-		OperatorUpdates:    s.app.operatorUpdates,
-		Events:             s.app.events,
-		Dispatcher:         s.app.dispatcher,
-		OperatorOrigin:     cfg.Operator.Origin,
-		TrustedProxies:     cfg.HTTP.TrustedProxies,
-		Checks:             checks,
-		Metrics:            promhttp.HandlerFor(s.metrics, promhttp.HandlerOpts{}),
-		Registerer:         s.metrics,
-		Logger:             s.logger,
-	})
-
-	return &http.Server{
-		Addr:              cfg.HTTP.Addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      cfg.HTTP.RequestTimeout + 5*time.Second,
-		IdleTimeout:       2 * time.Minute,
 	}
 }

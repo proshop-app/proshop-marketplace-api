@@ -24,6 +24,10 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	transport "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httpoperator "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/operator"
+	httpparticipant "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/participant"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
@@ -69,18 +73,31 @@ func TestStoreCardHTTP(t *testing.T) {
 	}
 	refresh()
 	handler := transport.NewHandler(transport.Deps{
-		RequestTimeout:         time.Minute,
-		ReferenceImportTimeout: time.Minute,
-		Features: appbuyer.NewFeatures(
-			store,
-			nil,
-			&fake.PickupLookup{},
-		),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Minute,
+			ReferenceImportTimeout: time.Minute,
+		},
+		Buyer: httpbuyer.Dependencies{
+			Features: appbuyer.NewFeatures(
+				store,
+				nil,
+				&fake.PickupLookup{},
+			),
+		},
+		Participant: httpparticipant.Dependencies{
+			BuyerFeatures: appbuyer.NewFeatures(
+				store,
+				nil,
+				&fake.PickupLookup{},
+			),
+			Service: service,
+		},
 		Registerer:     prometheus.NewRegistry(),
 		Logger:         slog.Default(),
-		Participants:   service,
-		OperatorToken:  token,
 		ServerAPIToken: "server-token",
+		Operator: httpoperator.Dependencies{
+			Token: token,
+		},
 	})
 	call := func(method, path, body, bearer string, status int) *httptest.ResponseRecorder {
 		t.Helper()

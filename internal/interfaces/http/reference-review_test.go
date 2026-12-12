@@ -160,7 +160,13 @@ func TestReferenceBulkReviewCookieCSRF(t *testing.T) {
 		AliasKinds: reference.AliasKinds,
 	})
 	e := newEnv(t, func(deps *transport.Deps) {
-		deps.Reference = appreference.NewService(store, fake.NewClock(t0), &fake.IDs{}, nil, appreference.Config{})
+		deps.Reference.Service = appreference.NewService(
+			store,
+			fake.NewClock(t0),
+			&fake.IDs{},
+			nil,
+			appreference.Config{},
+		)
 	})
 	origin := "https://admin.example"
 	login := operatorCall(t, e, "POST", sessionPath, `{"email":"op@example.test","password":"password"}`, "", origin)

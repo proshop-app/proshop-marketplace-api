@@ -14,6 +14,11 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
+	httpcatalog "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	httppromotion "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/promotion"
+	httptaxonomy "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 )
 
@@ -40,16 +45,29 @@ func TestOfferCardItemID(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := NewHandler(Deps{
-		Catalog:                catalogfixture.NewCatalogQueries(fake.NewStore(), index, nil, nil, nil, nil),
-		Logger:                 slog.Default(),
-		Registerer:             prometheus.NewRegistry(),
-		RequestTimeout:         time.Second,
-		ReferenceImportTimeout: time.Second,
+		Buyer: httpbuyer.Dependencies{
+			Presentation: catalogfixture.NewCatalogQueries(fake.NewStore(), index, nil, nil, nil, nil),
+		},
+		Catalog: httpcatalog.Dependencies{
+			Queries: catalogfixture.NewCatalogQueries(fake.NewStore(), index, nil, nil, nil, nil),
+		},
+		Promotion: httppromotion.Dependencies{
+			Presentation: catalogfixture.NewCatalogQueries(fake.NewStore(), index, nil, nil, nil, nil),
+		},
+		Taxonomy: httptaxonomy.Dependencies{
+			Catalog: catalogfixture.NewCatalogQueries(fake.NewStore(), index, nil, nil, nil, nil),
+		},
+		Logger:     slog.Default(),
+		Registerer: prometheus.NewRegistry(),
+		Budget: httpkit.Budget{
+			RequestTimeout:         time.Second,
+			ReferenceImportTimeout: time.Second,
+		},
 	})
 	for _, item := range items {
 		t.Run(item.ID, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, "/api/v1/catalog/offers/"+item.ID, nil)
-			request.Header.Set(moneyUnitHeader, "RUB")
+			request.Header.Set(httpkit.MoneyUnitHeader, "RUB")
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
 

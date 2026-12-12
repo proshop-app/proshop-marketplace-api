@@ -23,7 +23,7 @@ func TestOperatorReferenceImportAndApprovalUseExistingCookieCSRF(t *testing.T) {
 	store := fake.NewStore()
 	service := appreference.NewService(store, fake.NewClock(t0), &fake.IDs{}, &fake.Publisher{}, appreference.Config{})
 	e := newEnv(t, func(deps *transport.Deps) {
-		deps.Reference = service
+		deps.Reference.Service = service
 	})
 	origin := "https://admin.example"
 	login := operatorCall(t, e, "POST", sessionPath, `{"email":"op@example.test","password":"password"}`, "", origin)

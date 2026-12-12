@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	transport "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
+	httphealth "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/health"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
@@ -27,7 +28,7 @@ func TestReadinessAllowsAuxiliaryFailuresButHealthReportsThem(t *testing.T) {
 	for _, name := range []string{"redis", "kafka", "search"} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t, func(deps *transport.Deps) {
-				deps.Checks = append(deps.Checks, transport.Check{
+				deps.Health.Checks = append(deps.Health.Checks, httphealth.Check{
 					Name:     name,
 					Optional: true,
 					Probe:    func(context.Context) error { return errors.New("нет ответа") },
@@ -46,7 +47,7 @@ func TestReadinessAllowsAuxiliaryFailuresButHealthReportsThem(t *testing.T) {
 
 func TestSearchOutageKeepsReadinessAndAnswersUnavailable(t *testing.T) {
 	e := newEnv(t, func(deps *transport.Deps) {
-		deps.Checks = append(deps.Checks, transport.Check{
+		deps.Health.Checks = append(deps.Health.Checks, httphealth.Check{
 			Name:     "search",
 			Optional: true,
 			Probe:    func(context.Context) error { return errSearchDown },
