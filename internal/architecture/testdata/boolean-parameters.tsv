@@ -8,7 +8,6 @@ bool internal/application/checkout/Service.OperatorViews/stuck	1
 bool internal/application/checkout/Service.OrderListSnapshot/operator	1
 bool internal/application/checkout/unavailableReason/sellerReady	1
 bool internal/application/fake/buyerFeatures.Subscribe/enabled	1
-bool internal/application/fake/claimWalk.head/ordered	1
 bool internal/application/fake/offers.collectTiles/all	1
 bool internal/application/fake/storeCards.Rollup/public	1
 bool internal/application/fake/storeCards.SetOfferVisibility/available	1

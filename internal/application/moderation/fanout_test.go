@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/fake/transaction"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -96,7 +98,7 @@ func TestStopPhraseQueuesKeysetFanout(t *testing.T) {
 	if err := service.HandleReevaluateAll(ctx, initial); err != nil {
 		t.Fatal(err)
 	}
-	var continuation fake.OutboxRow
+	var continuation transaction.OutboxRow
 	first := 0
 	for _, row := range e.store.OutboxRows() {
 		if row.Kind == ports.TaskReevaluate {

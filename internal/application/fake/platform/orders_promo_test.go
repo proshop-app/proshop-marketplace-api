@@ -1,4 +1,4 @@
-package fake_test
+package platform_test
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
+// TestOrderChecksCurrentDiscounts проверяет сравнение заказанных скидок с текущими.
 func TestOrderChecksCurrentDiscounts(t *testing.T) {
 	for _, scenario := range []string{"empty", "changed", "matched"} {
 		t.Run(scenario, func(t *testing.T) {

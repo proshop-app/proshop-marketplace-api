@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/fake/transaction"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -28,7 +30,7 @@ func (o outbox) Enqueue(_ context.Context, task ports.NewTask) error {
 	}
 
 	o.d.nextTaskID++
-	o.d.outbox = append(o.d.outbox, OutboxRow{
+	o.d.outbox = append(o.d.outbox, transaction.OutboxRow{
 		ID:        o.d.nextTaskID,
 		Kind:      task.Kind,
 		TenantID:  task.TenantID,

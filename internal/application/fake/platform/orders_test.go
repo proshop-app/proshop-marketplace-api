@@ -1,4 +1,4 @@
-package fake_test
+package platform_test
 
 import (
 	"context"
@@ -16,6 +16,7 @@ type observedOrderClock struct {
 	onRead func()
 }
 
+// TestOrderIdempotencyComparesRequestBody сверяет тело повторного запроса.
 func TestOrderIdempotencyComparesRequestBody(t *testing.T) {
 	platform := fake.NewPlatform()
 	request := ports.CreateOrderRequest{
@@ -53,6 +54,7 @@ func TestOrderIdempotencyComparesRequestBody(t *testing.T) {
 	}
 }
 
+// TestPaymentDueValidationAndIdempotentReplay проверяет срок нового заказа и повтор того же запроса.
 func TestPaymentDueValidationAndIdempotentReplay(t *testing.T) {
 	platform := fake.NewPlatform()
 	ctx := context.Background()
@@ -81,6 +83,7 @@ func TestPaymentDueValidationAndIdempotentReplay(t *testing.T) {
 	}
 }
 
+// TestFakeOrderTimesUseMilliseconds проверяет точность сроков заказа и удержания.
 func TestFakeOrderTimesUseMilliseconds(t *testing.T) {
 	platform := fake.NewPlatform()
 	ctx := context.Background()
@@ -102,6 +105,7 @@ func TestFakeOrderTimesUseMilliseconds(t *testing.T) {
 	}
 }
 
+// TestCreateOrderUsesRecordedItems проверяет расчёт по сохранённым позициям.
 func TestCreateOrderUsesRecordedItems(t *testing.T) {
 	platform := fake.NewPlatform()
 	items := []ports.OrderItem{{ProductID: "p1", Quantity: 1, Price: money.FromKopecks(100)}}
@@ -123,6 +127,7 @@ func TestCreateOrderUsesRecordedItems(t *testing.T) {
 	}
 }
 
+// Now исполняет наблюдение при чтении часов.
 func (c observedOrderClock) Now() time.Time {
 	c.onRead()
 	return c.Clock.Now()

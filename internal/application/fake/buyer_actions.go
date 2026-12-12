@@ -3,29 +3,10 @@ package fake
 import (
 	"context"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/fake/platform"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
-
-// CancelPaidOrder моделирует отмену до передачи перевозчику, повтор отвечает тем же.
-func (p *Platform) CancelPaidOrder(
-	ctx context.Context,
-	tenant ids.TenantID,
-	id string,
-) (checkout.SellerOrder, error) {
-	cancelOrder := func(order *checkout.SellerOrder) error {
-		switch {
-		case order.Status == checkout.GroupPaid || order.Status == checkout.GroupAssembled:
-			order.Status, order.Reason = checkout.GroupReturned, checkout.CancelledBeforeShipment
-			order.Revision++
-		case order.Status == checkout.GroupReturned && order.Reason == checkout.CancelledBeforeShipment:
-		default:
-			return checkout.ErrOrderNotCancellable
-		}
-		return nil
-	}
-	return p.actOnOrder(ctx, tenant, id, "cancel_paid_order", cancelOrder)
-}
 
 // ActionCalls — сколько команд покупателя дошло до магазина.
 func (p *Platform) ActionCalls(tenant ids.TenantID) int {
@@ -34,13 +15,13 @@ func (p *Platform) ActionCalls(tenant ids.TenantID) int {
 	return p.actionCalls[tenant]
 }
 
-func (p *Platform) actOnOrder(
+// CancelPaidOrder моделирует отмену до передачи перевозчику, повтор отвечает тем же.
+func (p *Platform) CancelPaidOrder(
 	ctx context.Context,
 	tenant ids.TenantID,
-	id, operation string,
-	act func(*checkout.SellerOrder) error,
+	id string,
 ) (checkout.SellerOrder, error) {
-	if err := p.platformCall(ctx, operation); err != nil {
+	if err := p.platformCall(ctx, "cancel_paid_order"); err != nil {
 		return checkout.SellerOrder{}, err
 	}
 	p.mu.Lock()
@@ -53,7 +34,7 @@ func (p *Platform) actOnOrder(
 		if order.OrderID != id || p.orderTenants[id] != tenant {
 			continue
 		}
-		if err := act(&order); err != nil {
+		if err := platform.CancelPaid(&order); err != nil {
 			return checkout.SellerOrder{}, err
 		}
 		p.orders[key] = order

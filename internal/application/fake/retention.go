@@ -40,12 +40,7 @@ func (s *Store) Purge(_ context.Context, request ports.PurgeRequest) (ports.Purg
 	}
 	s.data.outbox = kept
 
-	for key, event := range s.data.parked {
-		if event.Control.Status == "resolved" && event.Control.UpdatedAt.Before(request.ParkedBefore) {
-			delete(s.data.parked, key)
-			result.Parked++
-		}
-	}
+	result.Parked = s.data.events.PurgeResolved(request.ParkedBefore)
 
 	for id, challenge := range s.data.challenges {
 		if challenge.ExpiresAt.Before(request.ChallengesBefore) {

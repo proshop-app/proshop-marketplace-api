@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/fake/transaction"
+
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -72,7 +74,7 @@ func TestReleaseRequiresSellerEnumAndHidesMissingValue(t *testing.T) {
 	if after.Revision != before.Revision || after.Version <= before.Version || after.Card.Publication.Version != 2 {
 		t.Fatal("перепроверка должна обновить проекцию без события продавца")
 	}
-	if !slices.ContainsFunc(store.OutboxRows(), func(row fake.OutboxRow) bool {
+	if !slices.ContainsFunc(store.OutboxRows(), func(row transaction.OutboxRow) bool {
 		return row.Kind == ports.TaskSyncOffer && row.ID > initialSync[0].ID && row.DoneAt == nil
 	}) {
 		t.Fatal("перепроверка должна поставить новую задачу синхронизации индекса")

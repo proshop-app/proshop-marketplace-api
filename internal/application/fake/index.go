@@ -3,10 +3,9 @@ package fake
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
-	"sync"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/fake/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -19,10 +18,8 @@ type Index struct {
 	BeforeGet       func(context.Context, string) error
 	BeforeGetByURL  func(context.Context, string, string) error
 	Facets          []ports.Facet
-	mu              sync.Mutex
-	generations     map[string]map[string]ports.OfferDocument
-	active          string
-	counter         int
+	// Generations хранит версии и общее активное поколение.
+	catalog.Generations
 	// FailPut, если задан, возвращается из записи документов.
 	FailPut error
 	// PutBatches и RejectPut позволяют проверить групповые отправки и изоляцию отказа.
@@ -32,63 +29,27 @@ type Index struct {
 
 // NewIndex — индекс без рабочего поколения.
 func NewIndex() *Index {
-	return &Index{
-		generations: map[string]map[string]ports.OfferDocument{},
-	}
-}
-
-// Exists — рабочее поколение заведено.
-func (x *Index) Exists(context.Context) (bool, error) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-
-	return x.active != "", nil
+	return &Index{}
 }
 
 // Put пишет в рабочее поколение, заводя его при первом обращении.
 func (x *Index) Put(ctx context.Context, docs []ports.OfferDocument) error {
-	x.mu.Lock()
-	x.PutBatches = append(x.PutBatches, append([]ports.OfferDocument(nil), docs...))
-	if x.RejectPut != nil {
-		if err := x.RejectPut(docs); err != nil {
-			x.mu.Unlock()
-			return err
+	generation, err := catalog.EnsureActive(&x.Generations, func() error {
+		x.PutBatches = append(x.PutBatches, append([]ports.OfferDocument(nil), docs...))
+		if x.RejectPut != nil {
+			return x.RejectPut(docs)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	if x.active == "" {
-		x.counter++
-		x.active = fmt.Sprintf("gen-%d", x.counter)
-		x.generations[x.active] = map[string]ports.OfferDocument{}
-	}
-	active := x.active
-	x.mu.Unlock()
-
-	return x.PutGeneration(ctx, active, docs)
+	return x.PutGeneration(ctx, generation, docs)
 }
 
 // PutGeneration пишет документы; документ с версией ниже записанной пропускается.
 func (x *Index) PutGeneration(_ context.Context, generation string, docs []ports.OfferDocument) error {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-
-	if x.FailPut != nil {
-		return x.FailPut
-	}
-
-	target, ok := x.generations[generation]
-	if !ok {
-		return fmt.Errorf("нет поколения %s", generation)
-	}
-
-	for _, doc := range docs {
-		if stored, ok := target[doc.ID]; ok && stored.Version > doc.Version {
-			continue
-		}
-
-		target[doc.ID] = doc
-	}
-
-	return nil
+	return catalog.Write(&x.Generations, generation, docs, func() error { return x.FailPut })
 }
 
 // Get — документ рабочего поколения.
@@ -99,10 +60,11 @@ func (x *Index) Get(ctx context.Context, id string) (ports.OfferDocument, bool, 
 		}
 	}
 
-	x.mu.Lock()
-	defer x.mu.Unlock()
-
-	doc, found := x.getLocked(id)
+	var doc ports.OfferDocument
+	var found bool
+	catalog.Read(&x.Generations, func(documents map[string]ports.OfferDocument) {
+		doc, found = findDocument(documents, id)
+	})
 	return doc, found, nil
 }
 
@@ -113,12 +75,22 @@ func (x *Index) GetByURL(ctx context.Context, slug, url string) (ports.OfferDocu
 			return ports.OfferDocument{}, false, err
 		}
 	}
-	x.mu.Lock()
-	defer x.mu.Unlock()
+	var match ports.OfferDocument
+	var found bool
+	var err error
+	catalog.Read(&x.Generations, func(documents map[string]ports.OfferDocument) {
+		match, found, err = findDocumentByURL(documents, slug, url)
+	})
+	return match, found, err
+}
 
+func findDocumentByURL(
+	documents map[string]ports.OfferDocument,
+	slug, url string,
+) (ports.OfferDocument, bool, error) {
 	var match ports.OfferDocument
 	found := false
-	for _, doc := range x.generations[x.active] {
+	for _, doc := range documents {
 		if doc.Tile == nil && doc.SellerSlug == slug && doc.URL == url {
 			if found {
 				return ports.OfferDocument{}, false, fmt.Errorf("неоднозначный адрес предложения")
@@ -133,12 +105,12 @@ func (x *Index) GetByURL(ctx context.Context, slug, url string) (ports.OfferDocu
 	return match, found, nil
 }
 
-func (x *Index) getLocked(id string) (ports.OfferDocument, bool) {
-	doc, ok := x.generations[x.active][id]
+func findDocument(documents map[string]ports.OfferDocument, id string) (ports.OfferDocument, bool) {
+	doc, ok := documents[id]
 	if ok && !doc.AddressOnly {
 		return doc, true
 	}
-	for _, tile := range x.generations[x.active] {
+	for _, tile := range documents {
 		if tile.Tile == nil {
 			continue
 		}
@@ -153,74 +125,17 @@ func (x *Index) getLocked(id string) (ports.OfferDocument, bool) {
 
 // Search — выдача рабочего поколения: только предложения в выдаче.
 func (x *Index) Search(_ context.Context, query ports.OfferQuery) (ports.OfferPage, error) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-
-	var hits, candidates []ports.OfferDocument
-
-	for _, doc := range x.generations[x.active] {
-		if doc.AddressOnly {
-			continue
+	var page ports.OfferPage
+	catalog.Read(&x.Generations, func(documents map[string]ports.OfferDocument) {
+		hits, candidates := catalog.SelectOffers(documents, func(doc ports.OfferDocument) bool {
+			return matches(doc, query, "")
+		})
+		facets := fakeFacets(candidates, query)
+		if x.Facets != nil {
+			facets = x.Facets
 		}
-		members := []ports.OfferDocument{doc}
-		if doc.Tile != nil {
-			members = doc.Tile.Members
-		}
-		var matched []ports.OfferDocument
-		for _, member := range members {
-			if member.TileKey != "" {
-				member.Listed = true
-			}
-			if matches(member, query, "") {
-				matched = append(matched, member)
-			}
-		}
-		if len(members) > 0 {
-			candidates = append(candidates, members[0])
-		}
-		if len(matched) > 0 {
-			sort.SliceStable(matched, func(i, j int) bool { return matched[i].Price < matched[j].Price })
-			hits = append(hits, matched[0])
-		}
-	}
-
-	sort.Slice(hits, func(i, j int) bool {
-		switch query.Sort {
-		case ports.SortPriceAsc:
-			if hits[i].Price != hits[j].Price {
-				return hits[i].Price < hits[j].Price
-			}
-		case ports.SortPriceDesc:
-			if hits[i].Price != hits[j].Price {
-				return hits[i].Price > hits[j].Price
-			}
-		case ports.SortRating:
-			a, b := hits[i].Rating, hits[j].Rating
-			if (a == nil) != (b == nil) {
-				return a != nil
-			}
-			if a != nil && b != nil && a.Value != b.Value {
-				return a.Value > b.Value
-			}
-			if a != nil && b != nil && a.Count != b.Count {
-				return a.Count > b.Count
-			}
-		case ports.SortNewest:
-			if !hits[i].UpdatedAt.Equal(hits[j].UpdatedAt) {
-				return hits[i].UpdatedAt.After(hits[j].UpdatedAt)
-			}
-		}
-
-		return hits[i].ID < hits[j].ID
+		page = catalog.OfferPage(hits, query, facets)
 	})
-	page := ports.OfferPage{Facets: fakeFacets(candidates, query), Total: len(hits), TotalRelation: "eq"}
-	if x.Facets != nil {
-		page.Facets = x.Facets
-	}
-	for i := query.Offset; i < len(hits) && len(page.Items) < query.Limit; i++ {
-		page.Items = append(page.Items, hits[i])
-	}
-
 	return page, nil
 }
 
@@ -269,38 +184,6 @@ func contains(items []string, value string) bool {
 	return false
 }
 
-// NewGeneration заводит пустое поколение.
-func (x *Index) NewGeneration(context.Context) (string, error) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-
-	x.counter++
-	name := fmt.Sprintf("gen-%d", x.counter)
-	x.generations[name] = map[string]ports.OfferDocument{}
-
-	return name, nil
-}
-
-// Activate делает поколение рабочим и удаляет прежние.
-func (x *Index) Activate(_ context.Context, generation string) error {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-
-	if _, ok := x.generations[generation]; !ok {
-		return fmt.Errorf("нет поколения %s", generation)
-	}
-
-	for name := range x.generations {
-		if name != generation {
-			delete(x.generations, name)
-		}
-	}
-
-	x.active = generation
-
-	return nil
-}
-
 // Doc — документ рабочего поколения для проверок в тестах.
 func (x *Index) Doc(id string) (ports.OfferDocument, bool) {
 	doc, ok, _ := x.Get(context.Background(), id)
@@ -308,28 +191,15 @@ func (x *Index) Doc(id string) (ports.OfferDocument, bool) {
 	return doc, ok
 }
 
-// Active — имя рабочего поколения.
-func (x *Index) Active() string {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-
-	return x.active
-}
-
-// NeedsRebuild не требует фонового переноса у индекса в памяти.
-func (x *Index) NeedsRebuild(context.Context) (bool, error) {
-	return false, nil
-}
-
 // ItemCounts возвращает известные сводки по переданным номерам.
 func (x *Index) ItemCounts(_ context.Context, ids []string) (map[string]int, error) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
 	counts := make(map[string]int, len(ids))
-	for _, id := range ids {
-		if n, ok := x.SellersCounts[id]; ok {
-			counts[id] = n
+	catalog.Read(&x.Generations, func(_ map[string]ports.OfferDocument) {
+		for _, id := range ids {
+			if n, ok := x.SellersCounts[id]; ok {
+				counts[id] = n
+			}
 		}
-	}
+	})
 	return counts, nil
 }

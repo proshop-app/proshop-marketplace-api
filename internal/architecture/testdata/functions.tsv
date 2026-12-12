@@ -59,17 +59,12 @@ lines internal/application/checkout/Service.updateSelection	46
 lines internal/application/checkout/Snapshot	47
 lines internal/application/delivery/Service.awaitCatalog	68
 lines internal/application/delivery/Service.fetch	41
-lines internal/application/fake/Index.Search	71
-lines internal/application/fake/NewStore	41
-lines internal/application/fake/Platform.CreateOrder	65
-lines internal/application/fake/Platform.StubPayment	45
-lines internal/application/fake/Store.Purge	63
+lines internal/application/fake/Store.Purge	58
 lines internal/application/fake/Store.Resolve	44
 lines internal/application/fake/attributeMatches	43
 lines internal/application/fake/checkouts.List	42
 lines internal/application/fake/checkouts.LockWorkDue	41
 lines internal/application/fake/collectFacet	43
-lines internal/application/fake/data.clone	53
 lines internal/application/fake/references.snapshotPage	48
 lines internal/application/fake/storeCards.Rollup	54
 lines internal/application/messaging/Dispatcher.claimPass	77
@@ -298,7 +293,6 @@ parameters internal/application/delivery/Service.lookupPoint	5
 parameters internal/application/fake/Limiter.AllowN	5
 parameters internal/application/fake/PickupLookup.Point	5
 parameters internal/application/fake/Platform.ProductReviews	5
-parameters internal/application/fake/Platform.actOnOrder	5
 parameters internal/application/fake/Store.BuyerReturn	5
 parameters internal/application/fake/Store.BuyerReturns	5
 parameters internal/application/fake/Store.Retry	5

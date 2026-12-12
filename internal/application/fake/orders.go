@@ -8,13 +8,19 @@ import (
 	"slices"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/fake/platform"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
+
+type stubConfirmation struct {
+	key    string
+	order  checkout.SellerOrder
+	amount money.Money
+}
 
 // CreateOrder сохраняет уникальный заказ до возврата ответа приложению.
 func (p *Platform) CreateOrder(
@@ -41,12 +47,19 @@ func (p *Platform) CreateOrder(
 	if existing, ok := p.orders[key]; ok {
 		return existing, nil
 	}
-	if !p.orderNow().Before(request.PaymentDueAt) ||
-		request.PaymentDueAt.After(p.orderNow().Add(checkout.PaymentWindow+time.Minute)) {
-		return checkout.SellerOrder{}, &ports.OrderRefusal{Code: "MARKETPLACE_PAYMENT_DUE_INVALID"}
+	if err := p.checkOrderCreation(tenant, key, request.PaymentDueAt); err != nil {
+		return checkout.SellerOrder{}, err
+	}
+	return p.saveNewOrder(tenant, key, request)
+}
+
+func (p *Platform) checkOrderCreation(tenant ids.TenantID, key string, due time.Time) error {
+	if !p.orderNow().Before(due) ||
+		due.After(p.orderNow().Add(checkout.PaymentWindow+time.Minute)) {
+		return &ports.OrderRefusal{Code: "MARKETPLACE_PAYMENT_DUE_INVALID"}
 	}
 	if refused, ok := p.orderRefusals[key]; ok {
-		return checkout.SellerOrder{}, refused
+		return refused
 	}
 	if err := p.createErrors[tenant]; err != nil {
 		var refusal *ports.OrderRefusal
@@ -54,13 +67,25 @@ func (p *Platform) CreateOrder(
 			refusal.Code == "DELIVERY_CHANGED" || refusal.Code == "OUT_OF_STOCK") {
 			p.orderRefusals[key] = err
 		}
-		return checkout.SellerOrder{}, err
+		return err
 	}
+	return nil
+}
+
+func (p *Platform) saveNewOrder(
+	tenant ids.TenantID,
+	key string,
+	request ports.CreateOrderRequest,
+) (checkout.SellerOrder, error) {
 	if err := p.validateOrderPromo(tenant, key, request.PromoCode); err != nil {
 		return checkout.SellerOrder{}, err
 	}
-	total, err := p.orderTotal(tenant, key, request)
+	total, err := platform.OrderTotal(request, p.promos[tenant], p.items[tenant])
 	if err != nil {
+		var changed *ports.PriceChanged
+		if errors.As(err, &changed) {
+			p.orderRefusals[key] = err
+		}
 		return checkout.SellerOrder{}, err
 	}
 	if err := p.validateOrderDelivery(tenant, request); err != nil {
@@ -112,45 +137,6 @@ func (p *Platform) validateOrderPromo(tenant ids.TenantID, key, code string) err
 		return refusal
 	}
 	return nil
-}
-
-func (p *Platform) orderTotal(tenant ids.TenantID, key string, request ports.CreateOrderRequest) (money.Money, error) {
-	total := request.DeliveryPrice
-	for _, item := range request.Items {
-		discounts := item.Discounts
-		current := p.promos[tenant]
-		if request.PromoCode == "" && current.PromoCode != nil {
-			current = ports.GroupPricing{}
-		}
-		actual := current.Discounts[item.ProductID]
-		if !sameDiscounts(discounts, actual) {
-			refused := &ports.PriceChanged{
-				Items: []checkout.PriceChange{
-					{ProductID: item.ProductID, Price: item.Price},
-				},
-			}
-			p.orderRefusals[key] = refused
-			return money.Money{}, refused
-		}
-		amount, err := cart.DiscountedAmount(item.Price, item.Quantity, actual)
-		if err != nil {
-			return money.Money{}, err
-		}
-		total, err = total.Add(amount)
-		if err != nil {
-			return money.Money{}, err
-		}
-		if current, ok := p.items[tenant][item.ProductID]; ok && current.Price != item.Price {
-			refused := &ports.PriceChanged{
-				Items: []checkout.PriceChange{
-					{ProductID: item.ProductID, Price: current.Price},
-				},
-			}
-			p.orderRefusals[key] = refused
-			return money.Money{}, refused
-		}
-	}
-	return total, nil
 }
 
 // GetOrder отдаёт заданный тестом статус заказа этого магазина.
@@ -311,19 +297,6 @@ func (p *Platform) SetTracking(id string, tracking *checkout.Tracking) {
 	}
 }
 
-// Сервер сравнивает набор скидок независимо от их порядка в запросе.
-func sameDiscounts(expected, actual []cart.Discount) bool {
-	if len(expected) != len(actual) {
-		return false
-	}
-	for _, discount := range expected {
-		if !slices.Contains(actual, discount) {
-			return false
-		}
-	}
-	return true
-}
-
 // StubPayment моделирует идемпотентное подтверждение серверного заказа.
 func (p *Platform) StubPayment(ctx context.Context, tenant ids.TenantID, id string, amount money.Money) error {
 	if err := p.platformCall(ctx, "stub_payment"); err != nil {
@@ -345,30 +318,36 @@ func (p *Platform) StubPayment(ctx context.Context, tenant ids.TenantID, id stri
 		if order.OrderID != id || p.orderTenants[id] != tenant {
 			continue
 		}
-		if order.Total != amount {
-			return &ports.OrderRefusal{Code: "MARKETPLACE_STUB_PAYMENT_AMOUNT"}
-		}
-		if p.stubPaid[key] && (order.Status == checkout.GroupPaid ||
-			order.Status == checkout.GroupShipped || order.Status == checkout.GroupDelivered) {
-			return nil
-		}
-		if order.Status != checkout.GroupAwaitingPayment {
-			return &ports.OrderRefusal{Code: "MARKETPLACE_STUB_PAYMENT_STATE"}
-		}
-		deadline := order.ExpiresAt
-		if !order.PaymentHeldUntil.IsZero() {
-			deadline = order.PaymentHeldUntil
-		}
-		if !p.orderNow().Before(deadline) {
-			return &ports.OrderRefusal{Code: "ORDER_PAYMENT_EXPIRED"}
-		}
-		p.stubPaid[key] = true
-		order.Status = checkout.GroupPaid
-		p.orders[key] = order
-		after = p.AfterStubPayment
-		return nil
+		var err error
+		after, err = p.confirmStubPayment(stubConfirmation{key: key, order: order, amount: amount})
+		return err
 	}
 	return &ports.OrderRefusal{Code: "ORDER_NOT_FOUND"}
+}
+
+func (p *Platform) confirmStubPayment(confirmation stubConfirmation) (func(), error) {
+	key, order, amount := confirmation.key, confirmation.order, confirmation.amount
+	if order.Total != amount {
+		return nil, &ports.OrderRefusal{Code: "MARKETPLACE_STUB_PAYMENT_AMOUNT"}
+	}
+	if p.stubPaid[key] && (order.Status == checkout.GroupPaid ||
+		order.Status == checkout.GroupShipped || order.Status == checkout.GroupDelivered) {
+		return nil, nil
+	}
+	if order.Status != checkout.GroupAwaitingPayment {
+		return nil, &ports.OrderRefusal{Code: "MARKETPLACE_STUB_PAYMENT_STATE"}
+	}
+	deadline := order.ExpiresAt
+	if !order.PaymentHeldUntil.IsZero() {
+		deadline = order.PaymentHeldUntil
+	}
+	if !p.orderNow().Before(deadline) {
+		return nil, &ports.OrderRefusal{Code: "ORDER_PAYMENT_EXPIRED"}
+	}
+	p.stubPaid[key] = true
+	order.Status = checkout.GroupPaid
+	p.orders[key] = order
+	return p.AfterStubPayment, nil
 }
 
 // StubPaymentCalls возвращает все попытки, включая неуспешные.

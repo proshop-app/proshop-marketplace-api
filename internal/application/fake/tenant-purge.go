@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/fake/transaction"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -90,7 +92,7 @@ func (p tenantPurge) DeletePage(_ context.Context, tenant ids.TenantID, limit in
 			delete(p.data.signals, key)
 		}
 	}
-	p.data.outbox = slices.DeleteFunc(p.data.outbox, func(row OutboxRow) bool {
+	p.data.outbox = slices.DeleteFunc(p.data.outbox, func(row transaction.OutboxRow) bool {
 		return row.TenantID == tenant && row.Kind != ports.TaskPurgeTenant &&
 			row.Kind != "search.purchase" && !strings.HasPrefix(row.Kind, "checkout.")
 	})

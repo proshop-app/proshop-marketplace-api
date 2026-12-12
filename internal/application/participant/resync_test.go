@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/fake/transaction"
+
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
@@ -13,8 +15,8 @@ import (
 )
 
 // settingsTasks — невзятые задачи сверки настроек.
-func settingsTasks(store *fake.Store) []fake.OutboxRow {
-	var tasks []fake.OutboxRow
+func settingsTasks(store *fake.Store) []transaction.OutboxRow {
+	var tasks []transaction.OutboxRow
 
 	for _, row := range store.OutboxRows() {
 		if row.Kind == appparticipant.TaskSyncSettings && row.DoneAt == nil {

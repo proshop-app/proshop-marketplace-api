@@ -9,6 +9,7 @@ import (
 
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
+	fakeclock "github.com/proshop-app/proshop-marketplace/internal/application/fake/clock"
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
@@ -34,7 +35,7 @@ type failingEnqueueOutbox struct {
 // Промежуток между ответом магазина и чтением строки для записи итога.
 type delayedCommitUOW struct {
 	ports.UnitOfWork
-	clock   *fake.Scheduler
+	clock   *fakeclock.Scheduler
 	advance bool
 }
 

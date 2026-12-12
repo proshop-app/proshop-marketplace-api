@@ -1,4 +1,4 @@
-package fake
+package transaction
 
 import (
 	"slices"
@@ -116,8 +116,8 @@ func (w *claimWalk) probeOldest(kind string) {
 	if !found {
 		return
 	}
-	ordered := slices.Contains(w.request.OrderedKinds, kind)
-	head := w.head(kind, oldest.TenantID, ordered)
+	before, ordered := w.headOrder(kind)
+	head := w.head(kind, oldest.TenantID, before)
 	if head.NextAt.After(w.request.Now) || w.slot(oldest.TenantID) <= 0 {
 		return
 	}
@@ -138,7 +138,7 @@ func (w *claimWalk) visit(kind string) {
 	}
 	w.lanes[kind] = lanes
 	w.probeOldest(kind)
-	ordered := slices.Contains(w.request.OrderedKinds, kind)
+	before, ordered := w.headOrder(kind)
 	preferHealthy := w.request.PreferRecent && !ordered && w.probeRecent(kind)
 	if preferHealthy {
 		w.ready = slices.DeleteFunc(w.ready, func(lane claimLane) bool {
@@ -152,7 +152,7 @@ func (w *claimWalk) visit(kind string) {
 		}
 		visited++
 		w.markLast(point, visited)
-		head := w.head(kind, point.tenant, ordered)
+		head := w.head(kind, point.tenant, before)
 		if head.NextAt.After(w.request.Now) || w.slot(point.tenant) <= 0 {
 			continue
 		}
@@ -216,14 +216,18 @@ func (w *claimWalk) markLast(point claimPoint, visited int) {
 	w.last[len(w.last)-1] = point
 }
 
-// head — задача полосы: у упорядоченного вида — старейшая по id, у обычного — с ближайшим сроком.
-func (w *claimWalk) head(kind string, tenant ids.TenantID, ordered bool) OutboxRow {
+func (w *claimWalk) headOrder(kind string) (func(OutboxRow, OutboxRow) bool, bool) {
+	if slices.Contains(w.request.OrderedKinds, kind) {
+		return func(left, right OutboxRow) bool { return left.ID < right.ID }, true
+	}
+	return rowBefore, false
+}
+
+func (w *claimWalk) head(kind string, tenant ids.TenantID, before func(OutboxRow, OutboxRow) bool) OutboxRow {
 	var head OutboxRow
 	found := false
 	for _, row := range w.lanes[kind][tenant] {
-		better := ordered && row.ID < head.ID ||
-			!ordered && (row.NextAt.Before(head.NextAt) || row.NextAt.Equal(head.NextAt) && row.ID < head.ID)
-		if !found || better {
+		if !found || before(row, head) {
 			head, found = row, true
 		}
 	}
@@ -357,9 +361,4 @@ func rowBefore(left, right OutboxRow) bool {
 		return left.NextAt.Before(right.NextAt)
 	}
 	return left.ID < right.ID
-}
-
-// TasksOf — задачи взятия для проверок тестов, где курсор круга не важен.
-func TasksOf(result ports.ClaimResult, err error) ([]ports.Task, error) {
-	return result.Tasks, err
 }

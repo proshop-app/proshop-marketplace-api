@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	fakeclock "github.com/proshop-app/proshop-marketplace/internal/application/fake/clock"
+
 	appcart "github.com/proshop-app/proshop-marketplace/internal/application/cart"
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	appdelivery "github.com/proshop-app/proshop-marketplace/internal/application/delivery"
@@ -34,7 +36,7 @@ type env struct {
 	pickups  *appdelivery.Service
 	store    *fake.Store
 	platform *fake.Platform
-	clock    *fake.Scheduler
+	clock    *fakeclock.Scheduler
 	verifier *fake.CartVerifier
 	carts    *appcart.Service
 	service  *appcheckout.Service
