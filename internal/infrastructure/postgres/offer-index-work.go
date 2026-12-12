@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -83,7 +84,7 @@ func (r offerIndexWork) BeginRebuild(
 ) (ports.IndexRebuildProgress, error) {
 	p := ports.IndexRebuildProgress{Generation: generation}
 	var epoch ports.JournalEpoch
-	err := rawSQL(ctx, r.db, selectOfferRebuild, generation).Row().Scan(
+	err := core.RawSQL(ctx, r.db, selectOfferRebuild, generation).Row().Scan(
 		&p.After.TenantID,
 		&p.After.ProductID,
 		&p.Indexed,
@@ -95,19 +96,19 @@ func (r offerIndexWork) BeginRebuild(
 		// Незаконченная сборка от старой площадки ещё не открывала захват.
 		p = ports.IndexRebuildProgress{Generation: generation}
 		// Дожидаемся транзакций, которые ещё поставили задачу без захвата.
-		if _, err = execSQL(ctx, r.db, lockJournalSources); err != nil {
+		if _, err = core.ExecSQL(ctx, r.db, lockJournalSources); err != nil {
 			return p, err
 		}
-		if _, err = execSQL(ctx, r.db, lockOfferIndexJournal); err != nil {
+		if _, err = core.ExecSQL(ctx, r.db, lockOfferIndexJournal); err != nil {
 			return p, err
 		}
-		_, err = execSQL(ctx, r.db, beginOfferRebuild, generation, ports.JournalMain)
+		_, err = core.ExecSQL(ctx, r.db, beginOfferRebuild, generation, ports.JournalMain)
 	}
 	return p, err
 }
 
 func (r offerIndexWork) SaveRebuild(ctx context.Context, from, to ports.IndexRebuildProgress) error {
-	count, err := execSQL(
+	count, err := core.ExecSQL(
 		ctx,
 		r.db,
 		saveOfferRebuild,
@@ -128,21 +129,21 @@ func (r offerIndexWork) RotateJournal(ctx context.Context, generation string) er
 }
 
 func (r offerIndexWork) SealRebuild(ctx context.Context, generation string) error {
-	if _, err := execSQL(ctx, r.db, lockJournalSources); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, lockJournalSources); err != nil {
 		return err
 	}
 	return r.moveJournal(ctx, sealOfferIndexJournal, generation, ports.JournalSealed)
 }
 
 func (r offerIndexWork) moveJournal(ctx context.Context, query, generation string, epochs ...ports.JournalEpoch) error {
-	if _, err := execSQL(ctx, r.db, lockOfferIndexJournal); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, lockOfferIndexJournal); err != nil {
 		return err
 	}
 	args := []any{generation}
 	for _, epoch := range epochs {
 		args = append(args, epoch)
 	}
-	count, err := execSQL(ctx, r.db, query, args...)
+	count, err := core.ExecSQL(ctx, r.db, query, args...)
 	return indexProgressResult(count, err)
 }
 
@@ -152,7 +153,7 @@ func (r offerIndexWork) Journal(
 	epoch ports.JournalEpoch,
 	limit int,
 ) ([]ports.OfferKey, error) {
-	rows, err := rawSQL(ctx, r.db, selectOfferIndexJournal, generation, epoch, limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectOfferIndexJournal, generation, epoch, limit).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +176,7 @@ func (r offerIndexWork) AcknowledgeJournal(
 	keys []ports.OfferKey,
 ) error {
 	tenants, products := offerIndexKeyArrays(keys)
-	_, err := execSQL(ctx, r.db, deleteOfferIndexJournal, generation, epoch, tenants, products)
+	_, err := core.ExecSQL(ctx, r.db, deleteOfferIndexJournal, generation, epoch, tenants, products)
 	return err
 }
 
@@ -193,7 +194,7 @@ func (r offerIndexWork) TenantProgress(
 ) (ports.TenantIndexProgress, int64, error) {
 	var p ports.TenantIndexProgress
 	var version int64
-	err := rawSQL(ctx, r.db, selectTenantIndexProgress, string(tenant)).Row().Scan(
+	err := core.RawSQL(ctx, r.db, selectTenantIndexProgress, string(tenant)).Row().Scan(
 		&p.Revision,
 		&p.Target,
 		&p.After,
@@ -204,7 +205,7 @@ func (r offerIndexWork) TenantProgress(
 }
 
 func (r offerIndexWork) SaveTenant(ctx context.Context, tenant ids.TenantID, p ports.TenantIndexProgress) error {
-	count, err := execSQL(
+	count, err := core.ExecSQL(
 		ctx,
 		r.db,
 		saveTenantIndexProgress,

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -22,7 +23,7 @@ func (r *Participants) Sellers(
 	if len(tenants) == 0 {
 		return result, nil
 	}
-	rows, err := rawSQL(ctx, r.db, selectParticipantSellers, tenants).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectParticipantSellers, tenants).Rows()
 	if err != nil {
 		return participant.SellerBatch{}, fmt.Errorf("продавцы: %w", err)
 	}

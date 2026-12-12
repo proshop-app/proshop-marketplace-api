@@ -16,6 +16,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/interfaces/jobs"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -49,7 +50,7 @@ func TestOutboxIndependentLaneDrainsIndexBacklogWithoutPoll(t *testing.T) {
 		t.Fatal(err)
 	}
 	queue := &drainQueue{
-		TaskQueue: postgres.NewTaskQueue(postgres.Single(pool)),
+		TaskQueue: postgres.NewTaskQueue(core.Single(pool)),
 		finish: func(confirmed int) {
 			if confirmed >= len(tasks) {
 				cancel()
@@ -73,7 +74,7 @@ func TestOutboxIndependentLaneDrainsIndexBacklogWithoutPoll(t *testing.T) {
 	registry := prometheus.NewRegistry()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	runner := jobs.NewOutboxRunner(logger, registry, clock)
-	deadlines := postgres.NewTaskQueue(postgres.Single(pool))
+	deadlines := postgres.NewTaskQueue(core.Single(pool))
 
 	if err := runner.RunIndependent(ctx, lane, deadlines, nil); err != nil {
 		t.Fatal(err)

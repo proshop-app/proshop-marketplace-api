@@ -12,8 +12,8 @@ import (
 )
 
 // sessionLockFile — единственное место сеансовых advisory lock: прямой сеанс в обход
-// пулера (postgres.DirectSessions).
-const sessionLockFile = "internal/infrastructure/postgres/index-rebuild-lock.go"
+// пулера (core.DirectSessions).
+const sessionLockFile = "internal/infrastructure/postgres/core/index-rebuild-lock.go"
 
 // sessionRule — приём SQL, который держит состояние сеанса. За пулером в режиме транзакций
 // оно остаётся на серверном соединении и достаётся чужой транзакции или теряется.
@@ -73,7 +73,7 @@ func sessionReasons(text string, lockFile bool) []string {
 		}
 	}
 	if !lockFile && sessionLock.MatchString(text) {
-		reasons = append(reasons, "сеансовая advisory lock — только postgres.IndexRebuildLock по прямому сеансу")
+		reasons = append(reasons, "сеансовая advisory lock — только core.SessionLock по прямому сеансу")
 	}
 	return reasons
 }

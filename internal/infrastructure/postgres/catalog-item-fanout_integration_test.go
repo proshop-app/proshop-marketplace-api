@@ -12,6 +12,7 @@ import (
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -40,7 +41,7 @@ func TestCatalogItemSingleDocumentForThousandShops(t *testing.T) {
 		}
 	}
 	testItemExec(t, f.pool, allowManyItems, at(1))
-	store := postgres.NewItemProjection(postgres.Single(f.pool), itemTestImageOrigin)
+	store := postgres.NewItemProjection(core.Single(f.pool), itemTestImageOrigin)
 	docs, err := store.PendingItems(ctx, 200)
 	if err != nil || len(docs) != 1 || docs[0].Item.SellersCount != 1000 {
 		t.Fatalf("состав до добавления: %d, %v", len(docs), err)

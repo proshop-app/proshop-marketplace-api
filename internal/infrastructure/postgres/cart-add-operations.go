@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -42,7 +43,7 @@ const (
 
 // ClaimAdd захватывает новое или оставленное добавление и определяет результат повтора.
 func (r *Carts) ClaimAdd(ctx context.Context, operation cart.AddOperation) (bool, error) {
-	affected, err := execSQL(
+	affected, err := core.ExecSQL(
 		ctx,
 		r.db,
 		claimCartAdd,
@@ -64,7 +65,7 @@ func (r *Carts) ClaimAdd(ctx context.Context, operation cart.AddOperation) (bool
 	var offer string
 	var quantity int
 	var completed bool
-	row := rawSQL(ctx, r.db, selectCartAdd, operation.BuyerID, operation.Key).Row()
+	row := core.RawSQL(ctx, r.db, selectCartAdd, operation.BuyerID, operation.Key).Row()
 	if err := row.Scan(&offer, &quantity, &completed); err != nil {
 		return false, err
 	}
@@ -79,7 +80,7 @@ func (r *Carts) ClaimAdd(ctx context.Context, operation cart.AddOperation) (bool
 
 // CompleteAdd фиксируется в одной транзакции с сохранением корзины.
 func (r *Carts) CompleteAdd(ctx context.Context, operation cart.AddOperation) error {
-	affected, err := execSQL(ctx, r.db, completeCartAdd, operation.BuyerID, operation.Key, operation.Owner)
+	affected, err := core.ExecSQL(ctx, r.db, completeCartAdd, operation.BuyerID, operation.Key, operation.Owner)
 	if err != nil {
 		return err
 	}
@@ -91,6 +92,6 @@ func (r *Carts) CompleteAdd(ctx context.Context, operation cart.AddOperation) er
 
 // ReleaseAdd освобождает аренду, сохраняя привязку ключа к телу запроса.
 func (r *Carts) ReleaseAdd(ctx context.Context, operation cart.AddOperation) error {
-	_, err := execSQL(ctx, r.db, releaseCartAdd, operation.BuyerID, operation.Key, operation.Owner)
+	_, err := core.ExecSQL(ctx, r.db, releaseCartAdd, operation.BuyerID, operation.Key, operation.Owner)
 	return err
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -41,7 +42,7 @@ func (r *Offers) StatusBatch(ctx context.Context, keys []ids.OfferID) ([]ports.O
 		tenants = append(tenants, string(key.Tenant))
 		products = append(products, string(key.Product))
 	}
-	rows, err := rawSQL(ctx, r.db, selectOfferStatuses, tenants, products).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectOfferStatuses, tenants, products).Rows()
 	if err != nil {
 		return nil, err
 	}

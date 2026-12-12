@@ -8,6 +8,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -48,8 +49,8 @@ func (r *ProjectionValidation) CurrentMany(
 	ctx context.Context,
 	keys []ids.OfferID,
 ) (map[ids.OfferID]ports.ValidationSources, error) {
-	tenants, products := offerKeyColumns(keys)
-	rows, err := rawSQL(ctx, r.db, readValidationSources, tenants, products).Rows()
+	tenants, products := core.OfferKeyColumns(keys)
+	rows, err := core.RawSQL(ctx, r.db, readValidationSources, tenants, products).Rows()
 	if err != nil {
 		return nil, err
 	}

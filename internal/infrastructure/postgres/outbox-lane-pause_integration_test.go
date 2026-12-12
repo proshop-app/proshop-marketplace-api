@@ -10,14 +10,15 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 func TestOutboxLanePauseIsSharedAndFenced(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
 	uow := postgres.NewUnitOfWork(pool)
-	first := postgres.NewTaskQueue(postgres.Single(pool))
-	second := postgres.NewTaskQueue(postgres.Single(pool))
+	first := postgres.NewTaskQueue(core.Single(pool))
+	second := postgres.NewTaskQueue(core.Single(pool))
 	at := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
 	err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 		return tx.Outbox().EnqueueBatch(ctx, []ports.NewTask{

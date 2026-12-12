@@ -12,6 +12,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -47,7 +48,7 @@ func TestModerationFanoutContinuesWithoutRulesLock(t *testing.T) {
 	}
 	count(appmoderation.TaskReevaluateAll, 1)
 	count(ports.TaskReevaluate, 0)
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	rules, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)

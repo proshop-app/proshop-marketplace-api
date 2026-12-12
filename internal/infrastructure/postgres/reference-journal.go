@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -72,7 +73,7 @@ func (r *References) Append(ctx context.Context, change reference.Change) (int64
 		reverts = change.Reverts
 	}
 	var revision int64
-	err = rawSQL(
+	err = core.RawSQL(
 		ctx,
 		r.db,
 		insertChange,
@@ -97,7 +98,7 @@ func (r *References) Append(ctx context.Context, change reference.Change) (int64
 // RegistryChangedSince отличает правки реестра от восстановления образов.
 func (r *References) RegistryChangedSince(ctx context.Context, dictionary string, since int64) (bool, error) {
 	var changed bool
-	err := rawSQL(
+	err := core.RawSQL(
 		ctx,
 		r.db,
 		selectRegistryChangedSince,
@@ -110,7 +111,7 @@ func (r *References) RegistryChangedSince(ctx context.Context, dictionary string
 
 // Changes — записи журнала словаря в (from, to].
 func (r *References) Changes(ctx context.Context, dictionary string, from, to int64) ([]reference.Change, error) {
-	rows, err := rawSQL(ctx, r.db, selectChanges, dictionary, from, to).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectChanges, dictionary, from, to).Rows()
 	if err != nil {
 		return nil, fmt.Errorf("журнал %s: %w", dictionary, err)
 	}
@@ -167,6 +168,6 @@ func (r *References) SnapshotSinceExpired(
 	before time.Time,
 ) (bool, error) {
 	var expired bool
-	err := rawSQL(ctx, r.db, selectSnapshotSinceExpired, dictionary, since, revision, before).Row().Scan(&expired)
+	err := core.RawSQL(ctx, r.db, selectSnapshotSinceExpired, dictionary, since, revision, before).Row().Scan(&expired)
 	return expired, err
 }

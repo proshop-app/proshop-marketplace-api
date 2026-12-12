@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -32,7 +33,7 @@ type ModerationDecisions struct {
 
 // Add добавляет решение без изменения прежних записей.
 func (r *ModerationDecisions) Add(ctx context.Context, d moderation.Decision) error {
-	_, err := execSQL(
+	_, err := core.ExecSQL(
 		ctx,
 		r.db,
 		insertModerationDecision,
@@ -56,7 +57,7 @@ func (r *ModerationDecisions) List(
 	tenant ids.TenantID,
 	product ids.ProductID,
 ) ([]moderation.Decision, error) {
-	rows, err := rawSQL(ctx, r.db, listModerationDecisions, tenant, product).Rows()
+	rows, err := core.RawSQL(ctx, r.db, listModerationDecisions, tenant, product).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +97,7 @@ func (r *ModerationDecisions) Latest(
 	if len(products) == 0 {
 		return result, nil
 	}
-	rows, err := rawSQL(ctx, r.db, latestModerationDecisions, tenant, products).Rows()
+	rows, err := core.RawSQL(ctx, r.db, latestModerationDecisions, tenant, products).Rows()
 	if err != nil {
 		return nil, err
 	}

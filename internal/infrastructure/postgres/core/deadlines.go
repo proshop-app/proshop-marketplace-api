@@ -1,4 +1,4 @@
-package postgres
+package core
 
 import (
 	"context"
@@ -23,7 +23,9 @@ const selectRoleBudget = `SELECT current_user,
 
 // Budget — срок SQL и всей операции хранения, включая ожидание соединения.
 type Budget struct {
-	Statement   time.Duration
+	// Statement ограничивает один SQL-запрос на сервере.
+	Statement time.Duration
+	// Transaction включает ожидание соединения и всю операцию.
 	Transaction time.Duration
 }
 

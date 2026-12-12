@@ -11,11 +11,12 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 func TestOutboxBatchResolvesAtomicallyAndReportsReadyLanes(t *testing.T) {
 	pool := testPool(t)
-	uow, queue := postgres.NewUnitOfWork(pool), postgres.NewTaskQueue(postgres.Single(pool))
+	uow, queue := postgres.NewUnitOfWork(pool), postgres.NewTaskQueue(core.Single(pool))
 	ctx := context.Background()
 	for n := range 3 {
 		enqueue(t, uow, "t1", fmt.Sprintf("k%d", n), 0)
@@ -77,7 +78,7 @@ func TestOutboxBatchResolvesAtomicallyAndReportsReadyLanes(t *testing.T) {
 
 func TestOutboxBatchInterleavesBeforeLimit(t *testing.T) {
 	pool := testPool(t)
-	uow, queue := postgres.NewUnitOfWork(pool), postgres.NewTaskQueue(postgres.Single(pool))
+	uow, queue := postgres.NewUnitOfWork(pool), postgres.NewTaskQueue(core.Single(pool))
 	for n := range 10 {
 		enqueue(t, uow, "t1", fmt.Sprintf("n%d", n), 0)
 	}

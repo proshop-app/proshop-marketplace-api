@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -51,7 +52,7 @@ const (
 
 // SnapshotHeads читает вид и ревизию всех выбранных словарей одним запросом.
 func (r *References) SnapshotHeads(ctx context.Context, codes []string) (map[string]reference.SnapshotHead, error) {
-	rows, err := rawSQL(ctx, r.db, selectSnapshotHeads, codes).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectSnapshotHeads, codes).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +83,7 @@ func (r *References) BatchSnapshotEntries(
 		codes = append(codes, code)
 		targets = append(targets, revision)
 	}
-	rows, err := rawSQL(ctx, r.db, selectBatchSnapshotEntries, codes, targets, after, limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectBatchSnapshotEntries, codes, targets, after, limit).Rows()
 	if err != nil {
 		return err
 	}
@@ -122,7 +123,7 @@ func (r *References) SnapshotChanges(
 }
 
 func (r *References) snapshotRows(ctx context.Context, query string, args ...any) ([]reference.SnapshotRow, error) {
-	rows, err := rawSQL(ctx, r.db, query, args...).Rows()
+	rows, err := core.RawSQL(ctx, r.db, query, args...).Rows()
 	if err != nil {
 		return nil, err
 	}

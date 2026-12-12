@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const selectFailedTasks = `SELECT id, kind, tenant_id, attempts, failure_reason, failed_at, created_at
@@ -14,8 +15,8 @@ const selectFailedTasks = `SELECT id, kind, tenant_id, attempts, failure_reason,
 // Failures читает только безопасные поля; исходные payload и last_error доступны в служебном хранилище.
 func (q *TaskQueue) Failures(ctx context.Context, after int64, limit int) ([]ports.TaskFailure, error) {
 	items := []ports.TaskFailure{}
-	err := q.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		rows, err := rawSQL(ctx, db, selectFailedTasks, after, limit).Rows()
+	err := q.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+		rows, err := core.RawSQL(ctx, db, selectFailedTasks, after, limit).Rows()
 		if err != nil {
 			return err
 		}

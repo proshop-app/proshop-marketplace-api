@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -110,7 +111,7 @@ func (r *Checkouts) List(ctx context.Context, f checkout.Filter) ([]checkout.Lis
 		return nil, ids.ErrInvalid
 	}
 	query, args := checkoutListSQL(f, buyerID, afterID)
-	rows, err := rawSQL(ctx, r.db, query, args...).Rows()
+	rows, err := core.RawSQL(ctx, r.db, query, args...).Rows()
 	if err != nil {
 		return nil, fmt.Errorf("список покупок: %w", err)
 	}

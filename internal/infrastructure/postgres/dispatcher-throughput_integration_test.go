@@ -15,6 +15,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
 )
 
@@ -41,7 +42,7 @@ func TestDispatcherPostgresThroughput(t *testing.T) {
 	if _, err := pool.Exec(ctx, throughputSeed); err != nil {
 		t.Fatal(err)
 	}
-	q := &countingClaimQueue{TaskQueue: postgres.NewTaskQueue(postgres.Single(pool))}
+	q := &countingClaimQueue{TaskQueue: postgres.NewTaskQueue(core.Single(pool))}
 	var handled atomic.Int64
 	d := messaging.NewDispatcher(
 		q,
@@ -101,7 +102,7 @@ func TestDispatcherPostgresFairness(t *testing.T) {
 	var waiting time.Time
 	var quietDelay time.Duration
 	d := messaging.NewDispatcher(
-		postgres.NewTaskQueue(postgres.Single(pool)),
+		postgres.NewTaskQueue(core.Single(pool)),
 		clock.System{},
 		messaging.DispatcherConfig{Batch: 200, PerTenant: 200},
 		map[string]messaging.Handler{

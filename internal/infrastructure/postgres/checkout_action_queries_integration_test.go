@@ -22,6 +22,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -454,7 +455,7 @@ func (f buyerActionFixture) runCancellationExecutor(ctx context.Context, t *test
 	t.Helper()
 	f.platform.Fail("t2", nil)
 	f.clock.Advance(time.Minute)
-	queue := postgres.NewTaskQueue(postgres.Single(f.pool))
+	queue := postgres.NewTaskQueue(core.Single(f.pool))
 	executor := appcheckout.NewExecutor(queue, f.clock, f.service, nil, 3)
 	f.resetCounters()
 	claimed, _, err := executor.Refill(ctx, appcheckout.TaskCancelOrder)

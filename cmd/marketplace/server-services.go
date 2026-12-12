@@ -30,6 +30,7 @@ import (
 	infrakafka "github.com/proshop-app/proshop-marketplace/internal/infrastructure/kafka"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/password"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/random"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/redis"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/referencecatalog"
@@ -151,7 +152,7 @@ func (s *server) buildCatalogServices(deps serviceDependencies, app *services) e
 		s.store.index,
 		now,
 		indexBatch,
-		postgres.NewIndexRebuildLock(s.store.sessions),
+		core.NewIndexRebuildLock(s.store.sessions),
 		variants,
 		cfg.Settings.StoreCardRefreshDelay,
 	)

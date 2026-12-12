@@ -17,6 +17,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/config"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/random"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/redis"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/referencecatalog"
@@ -61,14 +62,14 @@ func reindex(ctx context.Context, cfg config.Config, logger *slog.Logger) error 
 	references := appreference.NewService(uow, clock.System{}, random.IDs{}, nil, appreference.Config{})
 	resolver := referencecatalog.New(references)
 	variants := appcatalog.NewVariantKeys(resolver, resolver)
-	items := appcatalog.NewItemProjection(postgres.NewItemProjection(postgres.Single(pool), cfg.Images), index)
+	items := appcatalog.NewItemProjection(postgres.NewItemProjection(core.Single(pool), cfg.Images), index)
 	indexer := appcatalog.NewIndexer(
 		items,
 		uow,
 		index,
 		clock.System{},
 		indexBatch,
-		postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool)),
+		core.NewIndexRebuildLock(core.DirectSessionsOf(pool)),
 		variants,
 		cfg.Settings.StoreCardRefreshDelay,
 	)
@@ -185,7 +186,7 @@ func moderationReevaluate(ctx context.Context, cfg config.Config, _ *slog.Logger
 			RequireImage:    cfg.Moderation.RequireImage,
 		},
 	)
-	return postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool)).WithLock(ctx, service.EnqueueAll)
+	return core.NewIndexRebuildLock(core.DirectSessionsOf(pool)).WithLock(ctx, service.EnqueueAll)
 }
 
 func referenceDirectory(args []string) (string, error) {

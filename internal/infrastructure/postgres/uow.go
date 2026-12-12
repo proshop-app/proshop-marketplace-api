@@ -22,11 +22,12 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 // UnitOfWork — транзакция PostgreSQL на каждый вызов Do.
 type UnitOfWork struct {
-	source    *connectionSource
+	source    *core.ConnectionSource
 	snapshots snapshots
 	wake      ports.WorkSignal
 }
@@ -44,13 +45,13 @@ type scope struct {
 // NewUnitOfWork — UnitOfWork поверх одного пула с общими снимками всех его транзакций:
 // CLI и тесты, где классы нагрузки не разделяются.
 func NewUnitOfWork(pool *pgxpool.Pool) *UnitOfWork {
-	return &UnitOfWork{source: newConnectionSource(Single(pool))}
+	return &UnitOfWork{source: core.NewConnectionSource(core.Single(pool))}
 }
 
 // NewUnitOfWorkByClass — UnitOfWork процесса: транзакция берёт соединение и сроки
 // пула класса нагрузки из контекста.
-func NewUnitOfWorkByClass(pools *Pools) *UnitOfWork {
-	return &UnitOfWork{source: &connectionSource{pools: pools}}
+func NewUnitOfWorkByClass(pools *core.Pools) *UnitOfWork {
+	return &UnitOfWork{source: core.NewRoutedConnectionSource(pools)}
 }
 
 // WithWorkSignal подключает подсказки очередям процесса после фиксации.
@@ -68,16 +69,14 @@ func newScope(db *gorm.DB, snapshots *snapshots) *scope {
 
 // Do открывает транзакцию, выполняет fn и фиксирует; ошибка или паника fn откатывают.
 func (u *UnitOfWork) Do(ctx context.Context, fn func(ctx context.Context, tx ports.Tx) error) (err error) {
-	pool := u.source.pools.route(ctx)
-	ctx, cancel := context.WithTimeout(ctx, pool.budget.Transaction)
-	defer cancel()
-	shared, err := u.source.begin(ctx, pool)
+	shared, ctx, cancel, err := u.source.Begin(ctx)
 	if err != nil {
-		return ErrUnavailable.Wrap(err)
+		return core.ErrUnavailable.Wrap(err)
 	}
-	defer shared.close()
+	defer cancel()
+	defer shared.Close(ctx)
 
-	tx := shared.orm
+	tx := shared.ORM()
 
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -93,10 +92,10 @@ func (u *UnitOfWork) Do(ctx context.Context, fn func(ctx context.Context, tx por
 		}
 	}()
 
-	scope := newScope(shared.orm, &u.snapshots)
+	scope := newScope(tx, &u.snapshots)
 	scope.wake = u.wake != nil
 	if err = fn(ctx, scope); err != nil {
-		return shared.failure(err)
+		return shared.Failure(ctx, err)
 	}
 
 	if err = ctx.Err(); err != nil {
@@ -115,11 +114,11 @@ func (u *UnitOfWork) Do(ctx context.Context, fn func(ctx context.Context, tx por
 			// database/sql мог откатить отменённую транзакцию между проверкой и Commit.
 			return ctx.Err()
 		default:
-			return ErrUnavailable.Wrap(commitErr)
+			return core.ErrUnavailable.Wrap(commitErr)
 		}
 	}
 	// Наблюдатели могут открыть следующую транзакцию даже при пуле из одного соединения.
-	shared.close()
+	shared.Close(ctx)
 
 	if u.wake != nil && len(scope.work) > 0 {
 		u.wake.Notify(scope.work)

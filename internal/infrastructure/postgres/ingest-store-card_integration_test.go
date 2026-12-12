@@ -14,6 +14,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 func TestPostgresStoreCardTriggerFollowsSnapshotNotStock(t *testing.T) {
@@ -35,7 +36,7 @@ func TestPostgresStoreCardTriggerFollowsSnapshotNotStock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	clock := fake.NewClock(at(1))
 	projector := appcatalog.NewProjector(uow, clock, nil, "https://bucket.example")
 	event := appcatalog.StockEvent{

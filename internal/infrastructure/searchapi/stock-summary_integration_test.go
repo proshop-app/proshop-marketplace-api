@@ -24,6 +24,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
 	"github.com/proshop-app/proshop-marketplace/internal/interfaces/kafka"
 )
@@ -57,7 +58,7 @@ func TestStockSnapshotUpdatesIndexWithoutStoreSummaryTask(t *testing.T) {
 	indexer := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, uow, index, clock, 100, nil, nil, time.Second)
 	statuses := moderationstatus.NewService(uow, clock, &fake.Publisher{}, "offer", "participant")
 	dispatcher := messaging.NewDispatcher(
-		postgres.NewTaskQueue(postgres.Single(pool)),
+		postgres.NewTaskQueue(core.Single(pool)),
 		clock,
 		messaging.DispatcherConfig{Batch: 10, PerTenant: 10, Lease: time.Minute},
 		map[string]messaging.Handler{

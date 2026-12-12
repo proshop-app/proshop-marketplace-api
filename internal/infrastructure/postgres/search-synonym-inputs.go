@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -33,10 +34,10 @@ const (
 // в том же порядке, в котором публикуется её снимок со значениями реестра.
 func (r *searchSynonyms) Inputs(ctx context.Context) ([]ports.SynonymInput, error) {
 	var locked []string
-	if err := rawSQL(ctx, r.db, lockSynonymDictionaries).Scan(&locked).Error; err != nil {
+	if err := core.RawSQL(ctx, r.db, lockSynonymDictionaries).Scan(&locked).Error; err != nil {
 		return nil, err
 	}
-	rows, err := rawSQL(ctx, r.db, readSynonymInputs).Rows()
+	rows, err := core.RawSQL(ctx, r.db, readSynonymInputs).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -58,6 +59,6 @@ func (r *searchSynonyms) Brands(ctx context.Context, keys []string) ([]string, e
 		return nil, nil
 	}
 	var matches []string
-	err := rawSQL(ctx, r.db, readSynonymBrands, keys).Scan(&matches).Error
+	err := core.RawSQL(ctx, r.db, readSynonymBrands, keys).Scan(&matches).Error
 	return matches, err
 }

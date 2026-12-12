@@ -6,7 +6,7 @@ import (
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/config"
-	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/interfaces/kafka"
 )
 
@@ -17,7 +17,7 @@ const (
 )
 
 // databasePools — пул на класс нагрузки; сумма пулов ограничена потолком процесса.
-func databasePools(cfg config.Config) (map[ports.DatabaseClass]postgres.PoolConfig, error) {
+func databasePools(cfg config.Config) (map[ports.DatabaseClass]core.PoolConfig, error) {
 	db := cfg.Database
 	var err error
 	// Воркер приёма держит соединение всю транзакцию проекции: меньший пул превратил бы
@@ -50,13 +50,13 @@ func databasePools(cfg config.Config) (map[ports.DatabaseClass]postgres.PoolConf
 		ports.DatabaseBackground: db.Background,
 		ports.DatabaseOrders:     db.Orders,
 	}
-	pools := make(map[ports.DatabaseClass]postgres.PoolConfig, len(classes))
+	pools := make(map[ports.DatabaseClass]core.PoolConfig, len(classes))
 	var total int32
 	for class, pool := range classes {
 		total += pool.MaxConns
-		pools[class] = postgres.PoolConfig{
+		pools[class] = core.PoolConfig{
 			MaxConns: pool.MaxConns,
-			Budget:   postgres.Budget(pool.Budget),
+			Budget:   core.Budget(pool.Budget),
 			User:     pool.User,
 			Password: pool.Password,
 		}

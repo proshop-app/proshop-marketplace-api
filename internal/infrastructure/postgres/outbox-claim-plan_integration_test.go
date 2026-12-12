@@ -14,6 +14,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 type claimPlanTrace struct {
@@ -49,7 +50,7 @@ func TestOutboxClaimLocksSelectedIDsByPrimaryKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer traced.Close()
-	tasks, err := fake.TasksOf(postgres.NewTaskQueue(postgres.Single(traced)).Claim(ctx, ports.ClaimRequest{
+	tasks, err := fake.TasksOf(postgres.NewTaskQueue(core.Single(traced)).Claim(ctx, ports.ClaimRequest{
 		Now:        time.Now(),
 		Limit:      8,
 		PerTenant:  8,

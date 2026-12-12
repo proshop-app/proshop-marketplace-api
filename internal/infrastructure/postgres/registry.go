@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -50,8 +51,8 @@ type Registry struct {
 
 // Get — запись реестра.
 func (r *Registry) Get(ctx context.Context, tenantID ids.TenantID) (*participant.Tenant, error) {
-	tenant, err := scanTenant(rawSQL(ctx, r.db, selectTenant, string(tenantID)).Row())
-	if notFound(err) {
+	tenant, err := scanTenant(core.RawSQL(ctx, r.db, selectTenant, string(tenantID)).Row())
+	if core.NotFound(err) {
 		return nil, participant.ErrTenantNotFound
 	}
 	if err != nil {
@@ -92,8 +93,8 @@ func (r *Registry) Save(ctx context.Context, tenant *participant.Tenant) error {
 		s.Slug,
 		string(s.Status),
 		s.Cell,
-		jsonArg(s.Plan),
-		jsonArg(s.Hosts),
+		core.JSONArg(s.Plan),
+		core.JSONArg(s.Hosts),
 		s.EventAt,
 		s.Version,
 		s.UpdatedAt,
@@ -101,8 +102,8 @@ func (r *Registry) Save(ctx context.Context, tenant *participant.Tenant) error {
 	}
 
 	if tenant.OriginVersion() == 0 {
-		_, err := execSQL(ctx, r.db, insertTenant, args...)
-		if isUnique(err, "tenants_pkey") {
+		_, err := core.ExecSQL(ctx, r.db, insertTenant, args...)
+		if core.IsUnique(err, "tenants_pkey") {
 			return participant.ErrTenantConflict
 		}
 		if err != nil {
@@ -114,7 +115,7 @@ func (r *Registry) Save(ctx context.Context, tenant *participant.Tenant) error {
 		return nil
 	}
 
-	affected, err := execSQL(ctx, r.db, updateTenant, append(args, tenant.OriginVersion())...)
+	affected, err := core.ExecSQL(ctx, r.db, updateTenant, append(args, tenant.OriginVersion())...)
 	if err != nil {
 		return fmt.Errorf("запись реестра %s: %w", s.TenantID, err)
 	}
@@ -138,7 +139,7 @@ func (r *Registry) list(
 	after ids.TenantID,
 	limit int,
 ) ([]*participant.Tenant, error) {
-	rows, err := rawSQL(ctx, r.db, query, after, limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, query, after, limit).Rows()
 	if err != nil {
 		return nil, err
 	}

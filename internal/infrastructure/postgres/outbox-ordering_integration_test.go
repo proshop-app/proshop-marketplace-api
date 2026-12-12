@@ -10,6 +10,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const orderedSeed = `INSERT INTO outbox (kind, tenant_id, payload, next_at, created_at)
@@ -21,7 +22,7 @@ func TestOrderedTaskCannotOvertakeLeaseOrRetry(t *testing.T) {
 	if _, err := pool.Exec(ctx, orderedSeed); err != nil {
 		t.Fatal(err)
 	}
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	request := ports.ClaimRequest{
 		Now:          time.Now(),
 		Limit:        8,
@@ -34,7 +35,7 @@ func TestOrderedTaskCannotOvertakeLeaseOrRetry(t *testing.T) {
 		t.Fatal(first, err)
 	}
 	// Второй процесс не может обогнать арендованное намерение того же вида и магазина.
-	next, err := fake.TasksOf(postgres.NewTaskQueue(postgres.Single(pool)).Claim(ctx, request))
+	next, err := fake.TasksOf(postgres.NewTaskQueue(core.Single(pool)).Claim(ctx, request))
 	if err != nil || len(next) != 0 {
 		t.Fatal("обгон аренды", next, err)
 	}

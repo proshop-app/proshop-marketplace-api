@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -151,7 +152,7 @@ func (o *Outbox) EnqueueBatch(ctx context.Context, tasks []ports.NewTask) error 
 	if err != nil {
 		return fmt.Errorf("пачка задач: %w", err)
 	}
-	affected, err := execSQL(ctx, o.db, insertTasks, string(encoded))
+	affected, err := core.ExecSQL(ctx, o.db, insertTasks, string(encoded))
 	if err != nil {
 		return fmt.Errorf("постановка пачки задач: %w", err)
 	}
@@ -177,10 +178,10 @@ func (q *TaskQueue) Resolve(ctx context.Context, results []ports.TaskResolution)
 		return fmt.Errorf("результаты задач: %w", err)
 	}
 	var kinds []byte
-	err = q.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+	err = q.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
 		apply := func(tx *gorm.DB) error {
 			var count int64
-			if err := rawSQL(ctx, tx, resolveTasks, string(body)).Row().Scan(&count, &kinds); err != nil {
+			if err := core.RawSQL(ctx, tx, resolveTasks, string(body)).Row().Scan(&count, &kinds); err != nil {
 				return fmt.Errorf("отметка задач: %w", err)
 			}
 			if count != int64(len(results)) {
@@ -206,8 +207,8 @@ func (q *TaskQueue) Resolve(ctx context.Context, results []ports.TaskResolution)
 // и отложенные повторы не созрели.
 func (q *TaskQueue) ReadyLanes(ctx context.Context, now time.Time) ([]ports.ReadyLane, error) {
 	lanes := []ports.ReadyLane{}
-	err := q.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		rows, err := rawSQL(ctx, db, selectReadyLanes, now).Rows()
+	err := q.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+		rows, err := core.RawSQL(ctx, db, selectReadyLanes, now).Rows()
 		if err != nil {
 			return err
 		}

@@ -10,6 +10,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -101,11 +102,11 @@ func (r *BulkModeration) Page(
 	suffix := fmt.Sprintf(bulkCursorPage, len(args)+1, len(args)+2)
 	query := bulkSelectPage + where + suffix
 	args = append(args, after, limit)
-	rows, err := rawSQL(ctx, r.db, query, args...).Rows()
+	rows, err := core.RawSQL(ctx, r.db, query, args...).Rows()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { keepRowsCloseError(&err, rows.Close()) }()
+	defer func() { core.KeepRowsCloseError(&err, rows.Close()) }()
 	result := []moderation.BulkCase{}
 	for rows.Next() {
 		var value moderation.BulkCase
@@ -122,7 +123,7 @@ func (r *BulkModeration) Count(ctx context.Context, selector moderation.BulkSele
 	where, args := bulkSelection(selector)
 	var count moderation.BulkCounts
 	query := fmt.Sprintf(bulkCount, where+bulkProbationPredicate) + where
-	err := rawSQL(ctx, r.db, query, args...).Row().Scan(&count.Total, &count.Tenants, &count.OtherReasons)
+	err := core.RawSQL(ctx, r.db, query, args...).Row().Scan(&count.Total, &count.Tenants, &count.OtherReasons)
 	return count, err
 }
 
@@ -133,15 +134,15 @@ func (r *BulkModeration) Read(
 ) (_ map[ids.UUID]ports.BulkModerationInput, err error) {
 	keys := uuidStrings(cases)
 	for _, query := range []string{bulkLockProducts, bulkLockVerdicts} {
-		if _, err := execSQL(ctx, r.db, query, keys); err != nil {
+		if _, err := core.ExecSQL(ctx, r.db, query, keys); err != nil {
 			return nil, err
 		}
 	}
-	rows, err := rawSQL(ctx, r.db, bulkRead, keys).Rows()
+	rows, err := core.RawSQL(ctx, r.db, bulkRead, keys).Rows()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { keepRowsCloseError(&err, rows.Close()) }()
+	defer func() { core.KeepRowsCloseError(&err, rows.Close()) }()
 	result := map[ids.UUID]ports.BulkModerationInput{}
 	for rows.Next() {
 		var rawCase, rawVerdict []byte
@@ -175,11 +176,11 @@ func (r *BulkModeration) Members(
 	for _, tenant := range tenants {
 		keys = append(keys, string(tenant))
 	}
-	rows, err := rawSQL(ctx, r.db, bulkMembers, keys).Rows()
+	rows, err := core.RawSQL(ctx, r.db, bulkMembers, keys).Rows()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { keepRowsCloseError(&err, rows.Close()) }()
+	defer func() { core.KeepRowsCloseError(&err, rows.Close()) }()
 	result := map[ids.TenantID]*participant.Participant{}
 	for rows.Next() {
 		value, err := scanParticipant(rows)
@@ -224,7 +225,7 @@ func (r *BulkModeration) Save(
 		if err != nil {
 			return err
 		}
-		count, err := execSQL(ctx, r.db, batch.query, string(raw))
+		count, err := core.ExecSQL(ctx, r.db, batch.query, string(raw))
 		if err != nil {
 			return err
 		}
@@ -251,7 +252,7 @@ func (r *BulkModeration) Save(
 	if err != nil {
 		return err
 	}
-	_, err = execSQL(ctx, r.db, insertRevalidationTasks, string(raw))
+	_, err = core.ExecSQL(ctx, r.db, insertRevalidationTasks, string(raw))
 	return err
 }
 

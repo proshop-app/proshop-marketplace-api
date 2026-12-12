@@ -14,6 +14,7 @@ import (
 	appreturns "github.com/proshop-app/proshop-marketplace/internal/application/returns"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -53,7 +54,7 @@ func TestReturnUploadReadsOwnerWithoutTransaction(t *testing.T) {
 	pool := testPool(t)
 	uow := postgres.NewUnitOfWork(pool)
 	purchase := seedCheckoutList(t, uow)[3].ID()
-	service := appreturns.NewService(nil, postgres.NewReturnQueries(postgres.Single(pool)), &returnShopStub{}, nil, nil)
+	service := appreturns.NewService(nil, postgres.NewReturnQueries(core.Single(pool)), &returnShopStub{}, nil, nil)
 	body := "image-prefix"
 	file := ports.ReturnUpload{
 		Body:        strings.NewReader(body),
@@ -77,7 +78,7 @@ func TestReturnsProjectionAndPagination(t *testing.T) {
 	shop := &returnShopStub{first: make(chan struct{}, 1)}
 	service := appreturns.NewService(
 		uow,
-		postgres.NewReturnQueries(postgres.Single(pool)),
+		postgres.NewReturnQueries(core.Single(pool)),
 		shop,
 		nil,
 		fake.NewClock(at(0)),
@@ -119,10 +120,10 @@ func TestOperatorUpdatesReturnDisputes(t *testing.T) {
 	pool := testPool(t)
 	uow := postgres.NewUnitOfWork(pool)
 	purchase := seedCheckoutList(t, uow)[3].ID()
-	queries := postgres.NewReturnQueries(postgres.Single(pool))
+	queries := postgres.NewReturnQueries(core.Single(pool))
 	clock := fake.NewClock(at(0))
 	service := appreturns.NewService(uow, queries, nil, nil, clock)
-	handler := operatorUpdatesHandler(postgres.NewOperatorUpdates(postgres.Single(pool)), clock)
+	handler := operatorUpdatesHandler(postgres.NewOperatorUpdates(core.Single(pool)), clock)
 
 	address, err := queries.BuyerGroup(context.Background(), buyerA, purchase, "t1")
 	if err != nil {
@@ -319,7 +320,7 @@ func TestReturnProjectionBeforeSubmission(t *testing.T) {
 	pool := testPool(t)
 	uow := postgres.NewUnitOfWork(pool)
 	purchase := seedCheckoutList(t, uow)[3].ID()
-	reader := postgres.NewReturnQueries(postgres.Single(pool))
+	reader := postgres.NewReturnQueries(core.Single(pool))
 	calls := &returnEventCalls{UnitOfWork: uow}
 	service := appreturns.NewService(calls, reader, nil, nil, fake.NewClock(at(0)))
 	first := seedFulfilledReturn(t, reader, purchase, "t1")

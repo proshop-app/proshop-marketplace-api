@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -70,7 +71,7 @@ type ModerationCases struct {
 
 // Get читает исходное состояние для условного сохранения.
 func (r *ModerationCases) Get(ctx context.Context, id ids.UUID) (*moderation.Case, error) {
-	return scanModerationCase(rawSQL(ctx, r.db, selectModerationCase, id).Row())
+	return scanModerationCase(core.RawSQL(ctx, r.db, selectModerationCase, id).Row())
 }
 
 // Reasons читает причины одной пачкой без снимков карточек и восстановления агрегатов.
@@ -79,7 +80,7 @@ func (r *ModerationCases) Reasons(ctx context.Context, cases []ids.UUID) (map[id
 	if len(cases) == 0 {
 		return result, nil
 	}
-	rows, err := rawSQL(ctx, r.db, moderationCaseReasons, uuidStrings(cases)).Rows()
+	rows, err := core.RawSQL(ctx, r.db, moderationCaseReasons, uuidStrings(cases)).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +119,7 @@ func scanModerationCase(row rowScanner) (*moderation.Case, error) {
 		&s.Version,
 		&card,
 	)
-	if notFound(err) {
+	if core.NotFound(err) {
 		return nil, moderation.ErrNotFound
 	}
 	if err != nil {
@@ -168,8 +169,8 @@ func (r *ModerationCases) Save(ctx context.Context, value *moderation.Case) erro
 		query = updateModerationCase
 		args = append(args, value.Origin().Version, value.Origin().Status)
 	}
-	affected, err := execSQL(ctx, r.db, query, args...)
-	if isUnique(err, "moderation_case_open") {
+	affected, err := core.ExecSQL(ctx, r.db, query, args...)
+	if core.IsUnique(err, "moderation_case_open") {
 		return moderation.ErrCaseConflict
 	}
 	if err != nil {
@@ -195,11 +196,11 @@ func (r *ModerationCases) Save(ctx context.Context, value *moderation.Case) erro
 // List ограничивает объём чтения для операторского сценария.
 func (r *ModerationCases) List(ctx context.Context, f moderation.Filter) ([]moderation.CaseState, int, error) {
 	var total int
-	row := rawSQL(ctx, r.db, countModerationCases, f.Status, f.TenantID, f.Source, f.Reason).Row()
+	row := core.RawSQL(ctx, r.db, countModerationCases, f.Status, f.TenantID, f.Source, f.Reason).Row()
 	if err := row.Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := rawSQL(
+	rows, err := core.RawSQL(
 		ctx,
 		r.db,
 		listModerationCases,
@@ -234,12 +235,12 @@ func (r *ModerationCases) Open(
 	tenant ids.TenantID,
 	product ids.ProductID,
 ) (*moderation.Case, error) {
-	return scanModerationCase(rawSQL(ctx, r.db, openModerationCase, tenant, product).Row())
+	return scanModerationCase(core.RawSQL(ctx, r.db, openModerationCase, tenant, product).Row())
 }
 
 // OpenStats не загружает сами дела для подсчёта очереди.
 func (r *ModerationCases) OpenStats(ctx context.Context) ([]moderation.OpenStat, error) {
-	rows, err := rawSQL(ctx, r.db, moderationOpenStats).Rows()
+	rows, err := core.RawSQL(ctx, r.db, moderationOpenStats).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -259,8 +260,8 @@ func (r *ModerationCases) OpenStats(ctx context.Context) ([]moderation.OpenStat,
 
 // OpenMany читает открытые дела списка одним запросом по индексу единственного открытого дела.
 func (r *ModerationCases) OpenMany(ctx context.Context, keys []ids.OfferID) (map[ids.OfferID]*moderation.Case, error) {
-	tenants, products := offerKeyColumns(keys)
-	rows, err := rawSQL(ctx, r.db, selectOpenCaseBatch, tenants, products).Rows()
+	tenants, products := core.OfferKeyColumns(keys)
+	rows, err := core.RawSQL(ctx, r.db, selectOpenCaseBatch, tenants, products).Rows()
 	if err != nil {
 		return nil, fmt.Errorf("пачка дел: %w", err)
 	}

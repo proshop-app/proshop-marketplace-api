@@ -13,6 +13,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -131,7 +132,7 @@ func (r *Offers) ParticipantOffers(ctx context.Context, after ports.OfferKey, li
 }
 
 func (r *Offers) query(ctx context.Context, sql string, args ...any) ([]ports.OfferState, error) {
-	rows, err := rawSQL(ctx, r.db, sql, args...).Rows()
+	rows, err := core.RawSQL(ctx, r.db, sql, args...).Rows()
 	if err != nil {
 		return nil, fmt.Errorf("предложения: %w", err)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -73,7 +74,7 @@ func (s *scope) BuyerFeatures() ports.BuyerFeatures { return &BuyerFeatures{db: 
 
 // Lock сериализует сохранение ПВЗ в профиле при оформлении заказа.
 func (r *BuyerFeatures) Lock(ctx context.Context, id ids.UUID) error {
-	_, err := execSQL(ctx, r.db, lockBuyerProfile, string(id))
+	_, err := core.ExecSQL(ctx, r.db, lockBuyerProfile, string(id))
 	return err
 }
 
@@ -89,7 +90,7 @@ func (r *BuyerFeatures) TryLockLists(ctx context.Context, id ids.UUID) error {
 
 func (r *BuyerFeatures) tryLock(ctx context.Context, id ids.UUID, query string) error {
 	var acquired bool
-	if err := rawSQL(ctx, r.db, query, string(id)).Row().Scan(&acquired); err != nil {
+	if err := core.RawSQL(ctx, r.db, query, string(id)).Row().Scan(&acquired); err != nil {
 		return err
 	}
 	if !acquired {
@@ -102,8 +103,8 @@ func (r *BuyerFeatures) tryLock(ctx context.Context, id ids.UUID, query string) 
 func (r *BuyerFeatures) Profile(ctx context.Context, id ids.UUID) (*buyer.Profile, error) {
 	var raw []byte
 	var state buyer.ProfileState
-	err := rawSQL(ctx, r.db, getBuyerProfile, string(id)).Row().Scan(&raw, &state.Version)
-	if notFound(err) {
+	err := core.RawSQL(ctx, r.db, getBuyerProfile, string(id)).Row().Scan(&raw, &state.Version)
+	if core.NotFound(err) {
 		return buyer.RestoreProfile(state), nil
 	}
 	if err != nil {
@@ -128,7 +129,7 @@ func (r *BuyerFeatures) SaveProfile(ctx context.Context, id ids.UUID, profile *b
 		query = insertBuyerProfile
 		args = args[:3]
 	}
-	affected, err := execSQL(ctx, r.db, query, args...)
+	affected, err := core.ExecSQL(ctx, r.db, query, args...)
 	if err != nil {
 		return err
 	}
@@ -141,7 +142,7 @@ func (r *BuyerFeatures) SaveProfile(ctx context.Context, id ids.UUID, profile *b
 
 // Saved — читает наблюдения покупателя.
 func (r *BuyerFeatures) Saved(ctx context.Context, id ids.UUID) ([]ports.SavedOffer, error) {
-	rows, err := rawSQL(ctx, r.db, getBuyerSaved, string(id)).Rows()
+	rows, err := core.RawSQL(ctx, r.db, getBuyerSaved, string(id)).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +187,7 @@ func (r *BuyerFeatures) PutSaved(
 		return err
 	}
 	if kind == ports.Favorites {
-		_, err := execSQL(ctx, r.db, putBuyerFavorite, string(id), string(key.Tenant), string(key.Product), raw)
+		_, err := core.ExecSQL(ctx, r.db, putBuyerFavorite, string(id), string(key.Tenant), string(key.Product), raw)
 		return err
 	}
 	var target *int64
@@ -194,7 +195,7 @@ func (r *BuyerFeatures) PutSaved(
 		value := item.TargetPrice.Kopecks()
 		target = &value
 	}
-	_, err = execSQL(
+	_, err = core.ExecSQL(
 		ctx,
 		r.db,
 		putBuyerSaved,
@@ -218,13 +219,13 @@ func (r *BuyerFeatures) DeleteSaved(ctx context.Context, id ids.UUID, kind ports
 	if kind == ports.Favorites {
 		query = deleteBuyerFavorite
 	}
-	_, err = execSQL(ctx, r.db, query, string(id), string(key.Tenant), string(key.Product))
+	_, err = core.ExecSQL(ctx, r.db, query, string(id), string(key.Tenant), string(key.Product))
 	return err
 }
 
 // Subscriptions — возвращает подписки покупателя.
 func (r *BuyerFeatures) Subscriptions(ctx context.Context, id ids.UUID) ([]ids.TenantID, error) {
-	rows, err := rawSQL(ctx, r.db, getBuyerSubscriptions, string(id)).Rows()
+	rows, err := core.RawSQL(ctx, r.db, getBuyerSubscriptions, string(id)).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +254,7 @@ func (r *BuyerFeatures) Subscribe(
 	if !enabled {
 		query = deleteBuyerSubscription
 	}
-	_, err := execSQL(ctx, r.db, query, string(id), string(tenant))
+	_, err := core.ExecSQL(ctx, r.db, query, string(id), string(tenant))
 	return err
 }
 
@@ -261,9 +262,9 @@ func (r *BuyerFeatures) Subscribe(
 func (r *BuyerFeatures) Subscribers(ctx context.Context, tenant ids.TenantID, id ids.UUID) (int, bool, error) {
 	var count int
 	var subscribed bool
-	err := rawSQL(ctx, r.db, getShopSubscribers, string(tenant)).Row().Scan(&count)
+	err := core.RawSQL(ctx, r.db, getShopSubscribers, string(tenant)).Row().Scan(&count)
 	if err == nil && id != "" {
-		err = rawSQL(ctx, r.db, isShopSubscriber, string(tenant), string(id)).Row().Scan(&subscribed)
+		err = core.RawSQL(ctx, r.db, isShopSubscriber, string(tenant), string(id)).Row().Scan(&subscribed)
 	}
 	return count, subscribed, err
 }
@@ -275,10 +276,10 @@ func (r *BuyerFeatures) FavoritesPage(
 	limit, offset int,
 ) ([]ports.SavedOffer, int, error) {
 	var total int
-	if err := rawSQL(ctx, r.db, countBuyerFavorites, string(id)).Row().Scan(&total); err != nil {
+	if err := core.RawSQL(ctx, r.db, countBuyerFavorites, string(id)).Row().Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := rawSQL(ctx, r.db, getBuyerFavoritesPage, string(id), limit, offset).Rows()
+	rows, err := core.RawSQL(ctx, r.db, getBuyerFavoritesPage, string(id), limit, offset).Rows()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -303,7 +304,7 @@ func (r *BuyerFeatures) FavoritesPage(
 // PriceDrops считает действующие цены без чтения сохранённых карточек.
 func (r *BuyerFeatures) PriceDrops(ctx context.Context, id ids.UUID) (int, error) {
 	var count int
-	err := rawSQL(ctx, r.db, countBuyerPriceDrops, string(id)).Row().Scan(&count)
+	err := core.RawSQL(ctx, r.db, countBuyerPriceDrops, string(id)).Row().Scan(&count)
 	return count, err
 }
 
@@ -320,7 +321,8 @@ func (r *BuyerFeatures) SavedStats(
 	}
 	var count int
 	var exists bool
-	err := rawSQL(ctx, r.db, query, string(id), string(offer.Tenant), string(offer.Product)).Row().Scan(&count, &exists)
+	row := core.RawSQL(ctx, r.db, query, string(id), string(offer.Tenant), string(offer.Product)).Row()
+	err := row.Scan(&count, &exists)
 	return count, exists, err
 }
 
@@ -340,6 +342,6 @@ func (r *BuyerFeatures) UpdateTarget(
 		value := target.Kopecks()
 		price = &value
 	}
-	_, err := execSQL(ctx, r.db, updateWatchTarget, string(id), string(offer.Tenant), string(offer.Product), price)
+	_, err := core.ExecSQL(ctx, r.db, updateWatchTarget, string(id), string(offer.Tenant), string(offer.Product), price)
 	return err
 }

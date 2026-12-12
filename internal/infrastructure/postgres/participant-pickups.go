@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -30,7 +31,7 @@ func (r *Participants) PickupSources(
 	}) {
 		return nil, delivery.ErrInvalidCarrier
 	}
-	rows, err := rawSQL(ctx, r.db, query, string(after), limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, query, string(after), limit).Rows()
 	if err != nil {
 		return nil, err
 	}

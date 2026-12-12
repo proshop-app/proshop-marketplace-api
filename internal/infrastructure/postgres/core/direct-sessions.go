@@ -1,7 +1,8 @@
-package postgres
+package core
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -50,5 +51,7 @@ func (s *DirectSessions) open(ctx context.Context) (*pgx.Conn, error) {
 func closeSession(ctx context.Context, conn *pgx.Conn) {
 	closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeSessionTimeout)
 	defer cancel()
-	_ = conn.Close(closing)
+	if err := conn.Close(closing); err != nil {
+		slog.ErrorContext(ctx, "Не удалось закрыть прямой сеанс PostgreSQL", "err", err)
+	}
 }

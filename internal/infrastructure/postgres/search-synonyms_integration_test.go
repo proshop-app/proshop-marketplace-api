@@ -30,6 +30,7 @@ import (
 	app "github.com/proshop-app/proshop-marketplace/internal/application/synonyms"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/synonyms"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/searchapi"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/taxonomydata"
@@ -63,8 +64,8 @@ func TestSearchSynonymsFromSeedToSnapshotAndDisable(t *testing.T) {
 	publisher := &fake.Publisher{}
 	service := app.New(uow, now, search.SynonymValidator(synonymReadToken), publisher, app.EventTopic)
 	handler := synonymHTTP(service)
-	sessions := postgres.DirectSessionsOf(pool)
-	schedule := postgres.NewScheduledWork(postgres.Single(pool), sessions, "test-reference-synonyms", time.Minute)
+	sessions := core.DirectSessionsOf(pool)
+	schedule := postgres.NewScheduledWork(core.Single(pool), sessions, "test-reference-synonyms", time.Minute)
 
 	get := synonymRequest{method: http.MethodGet, path: snapshotURL, token: synonymReadToken}
 	empty := requestSynonyms(t, handler, get, http.StatusOK)
@@ -178,7 +179,7 @@ func assertSynonymEvents(
 ) {
 	t.Helper()
 	dispatcher := messaging.NewDispatcher(
-		postgres.NewTaskQueue(postgres.Single(pool)),
+		postgres.NewTaskQueue(core.Single(pool)),
 		now,
 		messaging.DispatcherConfig{
 			Batch:        10,

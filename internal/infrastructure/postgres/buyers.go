@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -50,7 +51,7 @@ func (r *Buyers) Add(ctx context.Context, b buyer.Buyer) error {
 	err := r.db.WithContext(ctx).Create(&record).Error
 
 	switch {
-	case isUnique(err, "buyers_phone_key"):
+	case core.IsUnique(err, "buyers_phone_key"):
 		return buyer.ErrExists
 	case err != nil:
 		return fmt.Errorf("новый покупатель: %w", err)

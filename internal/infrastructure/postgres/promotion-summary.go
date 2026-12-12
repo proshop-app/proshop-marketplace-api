@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -30,7 +31,7 @@ func (r *Promotions) Delete(ctx context.Context, c *promotion.Campaign) error {
 	if c.State().Status != promotion.Draft {
 		return promotion.ErrConflict
 	}
-	tag, err := execSQL(ctx, r.db, promotionDelete, c.State().ID, c.Origin().Version)
+	tag, err := core.ExecSQL(ctx, r.db, promotionDelete, c.State().ID, c.Origin().Version)
 	if err != nil {
 		return err
 	}
@@ -43,7 +44,7 @@ func (r *Promotions) Delete(ctx context.Context, c *promotion.Campaign) error {
 // Counts считает все совпадения фильтра без пагинации.
 func (r *Promotions) Counts(ctx context.Context, f promotion.Filter) (map[promotion.Status]int, error) {
 	args := []any{f.Status, f.Kind, f.TenantID, f.PlacementCode, f.From, f.To, f.ProductID}
-	rows, err := rawSQL(ctx, r.db, promotionCounts, args...).Rows()
+	rows, err := core.RawSQL(ctx, r.db, promotionCounts, args...).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +65,7 @@ func (r *Promotions) Counts(ctx context.Context, f promotion.Filter) (map[promot
 
 // Summaries агрегирует счётчики страницы одним запросом вместе с именами магазинов.
 func (r *Promotions) Summaries(ctx context.Context, campaignIDs []ids.UUID) (map[ids.UUID]promotion.Summary, error) {
-	rows, err := rawSQL(ctx, r.db, promotionSummaries, campaignIDs).Rows()
+	rows, err := core.RawSQL(ctx, r.db, promotionSummaries, campaignIDs).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +86,7 @@ func (r *Promotions) Summaries(ctx context.Context, campaignIDs []ids.UUID) (map
 
 // Traffic агрегирует трафик всех кампаний по дням.
 func (r *Promotions) Traffic(ctx context.Context, from, to string) ([]promotion.Counter, error) {
-	rows, err := rawSQL(ctx, r.db, promotionTraffic, from, to).Rows()
+	rows, err := core.RawSQL(ctx, r.db, promotionTraffic, from, to).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +106,7 @@ func (r *Promotions) Traffic(ctx context.Context, from, to string) ([]promotion.
 
 // ReportGroups сводит размещения без загрузки jsonb и отдельных кампаний.
 func (r *Promotions) ReportGroups(ctx context.Context, from, to string) ([]promotion.ReportGroup, error) {
-	rows, err := rawSQL(ctx, r.db, promotionReportGroups, from, to).Rows()
+	rows, err := core.RawSQL(ctx, r.db, promotionReportGroups, from, to).Rows()
 	if err != nil {
 		return nil, err
 	}

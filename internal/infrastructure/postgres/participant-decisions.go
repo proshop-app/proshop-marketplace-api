@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -30,7 +31,7 @@ func (r *ParticipantDecisions) Add(ctx context.Context, d participant.DecisionRe
 	if d.Actor == "" {
 		d.Actor = "operator"
 	}
-	_, err := execSQL(
+	_, err := core.ExecSQL(
 		ctx,
 		r.db,
 		insertParticipantDecision,
@@ -57,10 +58,10 @@ func (r *ParticipantDecisions) List(
 	page participant.Page,
 ) ([]participant.DecisionRecord, int, error) {
 	var total int
-	if err := rawSQL(ctx, r.db, countParticipantDecisions, tenant).Row().Scan(&total); err != nil {
+	if err := core.RawSQL(ctx, r.db, countParticipantDecisions, tenant).Row().Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := rawSQL(ctx, r.db, listParticipantDecisions, tenant, page.Limit, page.Offset).Rows()
+	rows, err := core.RawSQL(ctx, r.db, listParticipantDecisions, tenant, page.Limit, page.Offset).Rows()
 	if err != nil {
 		return nil, 0, err
 	}

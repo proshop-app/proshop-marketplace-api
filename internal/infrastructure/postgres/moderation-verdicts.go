@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -38,7 +39,7 @@ func (r *ModerationVerdicts) Get(
 	tenant ids.TenantID,
 	product ids.ProductID,
 ) (*moderation.Verdict, error) {
-	return scanModerationVerdict(rawSQL(ctx, r.db, selectModerationVerdict, tenant, product).Row())
+	return scanModerationVerdict(core.RawSQL(ctx, r.db, selectModerationVerdict, tenant, product).Row())
 }
 
 func scanModerationVerdict(row rowScanner) (*moderation.Verdict, error) {
@@ -60,7 +61,7 @@ func scanModerationVerdict(row rowScanner) (*moderation.Verdict, error) {
 		&s.Operator.Name,
 		&decision,
 	)
-	if notFound(err) {
+	if core.NotFound(err) {
 		return nil, moderation.ErrNotFound
 	}
 	if err != nil {
@@ -80,11 +81,12 @@ func scanModerationVerdict(row rowScanner) (*moderation.Verdict, error) {
 // List ограничивает объём чтения для операторского сценария.
 func (r *ModerationVerdicts) List(ctx context.Context, f moderation.Filter) ([]moderation.VerdictState, int, error) {
 	var total int
-	row := rawSQL(ctx, r.db, countModerationVerdicts, f.Status, f.TenantID, f.DecidedBy).Row()
+	row := core.RawSQL(ctx, r.db, countModerationVerdicts, f.Status, f.TenantID, f.DecidedBy).Row()
 	if err := row.Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := rawSQL(ctx, r.db, listModerationVerdicts, f.Status, f.TenantID, f.DecidedBy, f.Limit, f.Offset).Rows()
+	query := core.RawSQL(ctx, r.db, listModerationVerdicts, f.Status, f.TenantID, f.DecidedBy, f.Limit, f.Offset)
+	rows, err := query.Rows()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -108,7 +110,7 @@ func (r *ModerationVerdicts) History(
 	tenant ids.TenantID,
 	product ids.ProductID,
 ) ([]moderation.VerdictState, error) {
-	rows, err := rawSQL(ctx, r.db, historyModerationVerdicts, tenant, product).Rows()
+	rows, err := core.RawSQL(ctx, r.db, historyModerationVerdicts, tenant, product).Rows()
 	if err != nil {
 		return nil, err
 	}

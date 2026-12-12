@@ -16,6 +16,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/searchapi"
 )
 
@@ -46,7 +47,7 @@ func checkSearchContractRollout(t *testing.T, search *searchContractFixture) {
 	t.Cleanup(server.Close)
 	first := newSearchOutageReplica(ctx, t, pool.Config(), clock, server.URL)
 	second := newSearchOutageReplica(ctx, t, pool.Config(), clock, server.URL)
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	add := func(tasks ...ports.NewTask) {
 		t.Helper()
 		if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {

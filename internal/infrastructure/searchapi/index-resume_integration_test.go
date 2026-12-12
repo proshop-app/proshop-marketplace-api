@@ -22,6 +22,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -110,7 +111,7 @@ func TestIndexActivationLeavesCatalogWritesAvailable(t *testing.T) {
 		release:  make(chan struct{}),
 		replyErr: lostReply,
 	}
-	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
+	lock := core.NewIndexRebuildLock(core.DirectSessionsOf(pool))
 	indexer := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, uow, index, clock, 100, lock, nil, time.Minute)
 	finished := make(chan struct{})
 	var rebuildErr error
@@ -221,7 +222,7 @@ func TestIndexRecoveryWithSearch(t *testing.T) {
 	identity := &fake.IDs{}
 	seedIndexRecoveryCatalog(t, uow, past, identity)
 	clock := fake.NewClock(past.Now().Add(time.Hour))
-	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
+	lock := core.NewIndexRebuildLock(core.DirectSessionsOf(pool))
 	skips := indexSkipCounts{}
 	unavailable := errors.New("поиск временно недоступен")
 	var attempts []string
@@ -283,7 +284,7 @@ func checkOrdinaryTenantContinuation(
 		t.Fatal(err)
 	}
 	dispatcher := messaging.NewDispatcher(
-		postgres.NewTaskQueue(postgres.Single(pool)),
+		postgres.NewTaskQueue(core.Single(pool)),
 		clock,
 		messaging.DispatcherConfig{
 			Kinds:        []string{ports.TaskSyncTenant},
@@ -330,7 +331,7 @@ func checkVisibilityContinuations(
 			t.Fatal(err)
 		}
 	}
-	visibility := visibilityDispatcher(postgres.NewTaskQueue(postgres.Single(pool)), clock, replica)
+	visibility := visibilityDispatcher(postgres.NewTaskQueue(core.Single(pool)), clock, replica)
 	if err := runVisibilityPage(ctx, visibility, ports.TaskShopVisibility); err != nil {
 		t.Fatal(err)
 	}

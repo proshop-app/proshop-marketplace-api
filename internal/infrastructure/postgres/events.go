@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -38,7 +39,7 @@ type Parked struct {
 
 // MarkProcessed отмечает событие; false — уже было.
 func (i *Inbox) MarkProcessed(ctx context.Context, eventID string, at time.Time) (bool, error) {
-	affected, err := execSQL(ctx, i.db, insertProcessedEvent, eventID, at)
+	affected, err := core.ExecSQL(ctx, i.db, insertProcessedEvent, eventID, at)
 	if err != nil {
 		return false, fmt.Errorf("отметка события %s: %w", eventID, err)
 	}
@@ -58,7 +59,7 @@ func (p *Parked) Park(ctx context.Context, event ports.ParkedEvent) error {
 		tenant = event.TenantID
 	}
 
-	_, err = execSQL(
+	_, err = core.ExecSQL(
 		ctx,
 		p.db,
 		insertParkedEvent,

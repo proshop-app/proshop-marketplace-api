@@ -14,6 +14,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moneyrefund"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/random"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -226,7 +227,7 @@ func TestMoneyRefundRestartsAfterCashAnswerBeforeCommit(t *testing.T) {
 		t.Fatalf("ответ попал в операцию до перезапуска: %+v, %v", detail, err)
 	}
 	b.clock.Advance(time.Minute + time.Second)
-	b.cash = postgres.NewTestRefundCash(postgres.Single(b.pool), b.clock)
+	b.cash = postgres.NewTestRefundCash(core.Single(b.pool), b.clock)
 	b.refunds = apprefund.NewService(b.uow, b.clock, random.IDs{}, b.cash, b.seller, b.queries, b.observer)
 	b.execute(t, apprefund.TaskExecute)
 	detail, err = b.refunds.Detail(ctx, id, "", "")

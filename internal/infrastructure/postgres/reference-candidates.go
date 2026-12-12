@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -40,7 +41,7 @@ func (r *References) Candidates(
 	dictionary, key string,
 	limit int,
 ) ([]reference.Candidate, error) {
-	rows, err := rawSQL(ctx, r.db, selectCandidates, dictionary, key, likePrefix(key), limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectCandidates, dictionary, key, likePrefix(key), limit).Rows()
 	if err != nil {
 		return nil, fmt.Errorf("кандидаты %s: %w", dictionary, err)
 	}
@@ -72,7 +73,7 @@ func (r *References) CandidateCounts(ctx context.Context, codes []string) (map[s
 	if len(codes) == 0 {
 		return result, nil
 	}
-	rows, err := rawSQL(ctx, r.db, candidateCounts, codes).Rows()
+	rows, err := core.RawSQL(ctx, r.db, candidateCounts, codes).Rows()
 	if err != nil {
 		return nil, err
 	}

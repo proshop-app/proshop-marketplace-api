@@ -21,6 +21,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/random"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/searchapi"
 	"github.com/proshop-app/proshop-marketplace/internal/interfaces/kafka"
@@ -150,7 +151,7 @@ func TestTenantPurgeKeepsActiveOutboxLease(t *testing.T) {
 	ctx := context.Background()
 	pool, _, uow := intakeDatabase(t, measurePool)
 	now := fake.NewClock(time.Now().UTC().Truncate(time.Microsecond))
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	const kind = "test.tenant.lease"
 	const eventID = "purge-lease"
 	enqueue := func(ctx context.Context, tx ports.Tx) error {
@@ -221,7 +222,7 @@ func runPurgeOutbox(
 	ctx context.Context, t *testing.T, pool *pgxpool.Pool, now ports.Clock, purger *appparticipant.TenantPurger,
 ) {
 	t.Helper()
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	dispatcher := messaging.NewDispatcher(
 		queue,
 		now,

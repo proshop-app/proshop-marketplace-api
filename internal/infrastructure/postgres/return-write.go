@@ -9,6 +9,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -61,11 +62,11 @@ type returnWrites struct {
 func (r returnWrites) Groups(
 	ctx context.Context, buyer, purchase ids.UUID, tenants []ids.TenantID,
 ) (_ []returns.Address, err error) {
-	rows, err := rawSQL(ctx, r.db, selectReturnGroups, purchase, buyer, tenants).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectReturnGroups, purchase, buyer, tenants).Rows()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { keepRowsCloseError(&err, rows.Close()) }()
+	defer func() { core.KeepRowsCloseError(&err, rows.Close()) }()
 	groups := make([]returns.Address, 0, len(tenants))
 	for rows.Next() {
 		var address returns.Address
@@ -79,7 +80,8 @@ func (r returnWrites) Groups(
 }
 
 func (r returnWrites) Reserve(ctx context.Context, submission ports.ReturnSubmission) error {
-	count, err := execSQL(ctx, r.db, insertReturnSubmission, submission.PurchaseID, submission.Key, submission.Digest)
+	purchase, key, digest := submission.PurchaseID, submission.Key, submission.Digest
+	count, err := core.ExecSQL(ctx, r.db, insertReturnSubmission, purchase, key, digest)
 	if err != nil {
 		return err
 	}
@@ -90,7 +92,7 @@ func (r returnWrites) Reserve(ctx context.Context, submission ports.ReturnSubmis
 	if err != nil {
 		return err
 	}
-	count, err = execSQL(ctx, r.db, insertReturnIntents, submission.PurchaseID, raw)
+	count, err = core.ExecSQL(ctx, r.db, insertReturnIntents, submission.PurchaseID, raw)
 	if err == nil && count != int64(len(submission.Groups)) {
 		return returns.ErrKeyConflict
 	}
@@ -99,7 +101,7 @@ func (r returnWrites) Reserve(ctx context.Context, submission ports.ReturnSubmis
 
 func (r returnWrites) checkDigest(ctx context.Context, submission ports.ReturnSubmission) error {
 	var digest []byte
-	row := rawSQL(ctx, r.db, selectReturnDigest, submission.PurchaseID, submission.Key).Row()
+	row := core.RawSQL(ctx, r.db, selectReturnDigest, submission.PurchaseID, submission.Key).Row()
 	if err := row.Scan(&digest); err != nil {
 		return err
 	}
@@ -115,7 +117,7 @@ func (r returnWrites) Apply(ctx context.Context, purchase ids.UUID, snapshot ret
 		return err
 	}
 	open := snapshot.Dispute != nil && snapshot.Dispute.Status == "open"
-	_, err = execSQL(
+	_, err = core.ExecSQL(
 		ctx,
 		r.db,
 		applyReturnSnapshot,

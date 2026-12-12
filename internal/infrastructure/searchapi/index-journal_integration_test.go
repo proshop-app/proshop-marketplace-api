@@ -16,6 +16,7 @@ import (
 	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -78,7 +79,7 @@ func TestRebuildJournalTracksCommittedChangeWithOldTimestamp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
+	lock := core.NewIndexRebuildLock(core.DirectSessionsOf(pool))
 	result, err := appcatalog.NewIndexer(
 		fake.EmptyItemCatalog{},
 		uow,
@@ -128,7 +129,7 @@ func TestRebuildJournalKeepsChangeArrivingDuringReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
+	lock := core.NewIndexRebuildLock(core.DirectSessionsOf(pool))
 	result, err := appcatalog.NewIndexer(
 		fake.EmptyItemCatalog{},
 		uow,

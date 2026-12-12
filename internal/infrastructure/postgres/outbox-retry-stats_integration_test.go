@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 func TestRetryStatsExcludeFirstLeasesAndQuarantine(t *testing.T) {
@@ -34,7 +35,7 @@ func TestRetryStatsExcludeFirstLeasesAndQuarantine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stats, err := postgres.NewTaskQueue(postgres.Single(pool)).RetryStats(ctx)
+	stats, err := postgres.NewTaskQueue(core.Single(pool)).RetryStats(ctx)
 	if err != nil || len(stats) != 2 {
 		t.Fatal(stats, err)
 	}

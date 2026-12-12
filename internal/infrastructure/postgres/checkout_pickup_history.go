@@ -7,6 +7,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -49,7 +50,7 @@ func (r *Checkouts) PickupHistory(
 		return checkout.PickupHistoryPage{}, err
 	}
 
-	rows, err := rawSQL(ctx, r.db, pickupHistorySQL, buyer, limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, pickupHistorySQL, buyer, limit).Rows()
 	if err != nil {
 		return checkout.PickupHistoryPage{}, fmt.Errorf("история пунктов выдачи: %w", err)
 	}

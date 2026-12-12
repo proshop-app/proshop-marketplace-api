@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -106,10 +107,10 @@ func (r *Checkouts) DeferWork(ctx context.Context, checkoutIDs []ids.UUID, until
 	for _, id := range checkoutIDs {
 		list = append(list, string(id))
 	}
-	if _, err := execSQL(ctx, r.db, lockDeferredCheckouts, list); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, lockDeferredCheckouts, list); err != nil {
 		return fmt.Errorf("заблокировать покупки для отсрочки: %w", err)
 	}
-	if _, err := execSQL(ctx, r.db, deferCheckoutWork, list, until, now, checkout.ImmediateStuckAt()); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, deferCheckoutWork, list, until, now, checkout.ImmediateStuckAt()); err != nil {
 		return fmt.Errorf("отложить работу покупок: %w", err)
 	}
 	return nil
@@ -126,7 +127,7 @@ func (r *Checkouts) workCandidates(
 	if cursorID == "" {
 		cursorID = firstCheckoutID
 	}
-	rows, err := rawSQL(ctx, r.db, selectWorkCandidates, now, after.At, cursorID, limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectWorkCandidates, now, after.At, cursorID, limit).Rows()
 	if err != nil {
 		return nil, checkout.WorkPage{}, fmt.Errorf("созревшая работа покупок: %w", err)
 	}
@@ -158,7 +159,7 @@ func (r *Checkouts) lockWorkCheckouts(
 	ctx context.Context,
 	candidates []string,
 ) ([]checkout.State, []checkout.BrokenCheckout, error) {
-	rows, err := rawSQL(ctx, r.db, lockWorkCheckouts, candidates).Rows()
+	rows, err := core.RawSQL(ctx, r.db, lockWorkCheckouts, candidates).Rows()
 	if err != nil {
 		return nil, nil, fmt.Errorf("покупки с созревшей работой: %w", err)
 	}

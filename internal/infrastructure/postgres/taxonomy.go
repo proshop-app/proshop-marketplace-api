@@ -10,6 +10,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -52,8 +53,8 @@ func newTaxonomy(
 // TaxonomyDisplay читает зафиксированную голову одним оператором без блокировки.
 func (u *UnitOfWork) TaxonomyDisplay(ctx context.Context, known int64) (taxonomy.Definition, error) {
 	var raw []byte
-	err := u.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		return rawSQL(ctx, db, readTaxonomyDisplay, known).Row().Scan(&raw)
+	err := u.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+		return core.RawSQL(ctx, db, readTaxonomyDisplay, known).Row().Scan(&raw)
 	})
 	if err != nil || len(raw) == 0 {
 		return taxonomy.Definition{}, err
@@ -68,7 +69,7 @@ func (u *UnitOfWork) TaxonomyDisplay(ctx context.Context, known int64) (taxonomy
 // Current читает голову с разделяемой блокировкой до фиксации транзакции.
 func (r *Taxonomy) Current(ctx context.Context) (taxonomy.Definition, error) {
 	var version int64
-	if err := rawSQL(ctx, r.db, readTaxonomyVersion).Row().Scan(&version); err != nil {
+	if err := core.RawSQL(ctx, r.db, readTaxonomyVersion).Row().Scan(&version); err != nil {
 		return taxonomy.Definition{}, err
 	}
 
@@ -77,7 +78,7 @@ func (r *Taxonomy) Current(ctx context.Context) (taxonomy.Definition, error) {
 
 func (r *Taxonomy) load(ctx context.Context) (taxonomy.Definition, error) {
 	var raw []byte
-	if err := rawSQL(ctx, r.db, selectTaxonomy).Row().Scan(&raw); err != nil {
+	if err := core.RawSQL(ctx, r.db, selectTaxonomy).Row().Scan(&raw); err != nil {
 		return taxonomy.Definition{}, err
 	}
 	return decodeTaxonomySnapshot(raw)
@@ -86,8 +87,8 @@ func (r *Taxonomy) load(ctx context.Context) (taxonomy.Definition, error) {
 // Version читает неизменяемое доказательство прежней привязки, не восстанавливая снимок целиком.
 func (r *Taxonomy) Version(ctx context.Context, version int64) (taxonomy.Definition, error) {
 	var raw []byte
-	err := rawSQL(ctx, r.db, selectTaxonomyVersion, version).Row().Scan(&raw)
-	if notFound(err) {
+	err := core.RawSQL(ctx, r.db, selectTaxonomyVersion, version).Row().Scan(&raw)
+	if core.NotFound(err) {
 		return taxonomy.Definition{}, taxonomy.ErrInvalid.WithMessage("неизвестная версия таксономии")
 	}
 	if err != nil {
@@ -130,7 +131,7 @@ func decodeTaxonomySnapshot(raw []byte) (taxonomy.Definition, error) {
 // Lock блокирует загрузчиков и приём карточек на время замены схемы.
 func (r *Taxonomy) Lock(ctx context.Context) error {
 	var version int64
-	return rawSQL(ctx, r.db, lockTaxonomy).Row().Scan(&version)
+	return core.RawSQL(ctx, r.db, lockTaxonomy).Row().Scan(&version)
 }
 
 // Save условно заменяет голову и сохраняет неизменяемую версию.
@@ -139,14 +140,14 @@ func (r *Taxonomy) Save(ctx context.Context, d taxonomy.Definition, expected int
 	if err != nil {
 		return err
 	}
-	tag, err := execSQL(ctx, r.db, updateTaxonomy, d.Version, string(raw), expected)
+	tag, err := core.ExecSQL(ctx, r.db, updateTaxonomy, d.Version, string(raw), expected)
 	if err != nil {
 		return err
 	}
 	if tag != 1 {
 		return taxonomy.ErrConflict
 	}
-	_, err = execSQL(ctx, r.db, insertTaxonomy, d.Version, string(raw))
+	_, err = core.ExecSQL(ctx, r.db, insertTaxonomy, d.Version, string(raw))
 	if err == nil && r.wake != nil {
 		r.wake(ports.TaxonomyDisplayWork, time.Time{})
 	}
@@ -160,7 +161,7 @@ func (r *Products) Page(
 	product ids.ProductID,
 	limit int,
 ) ([]*catalog.Product, error) {
-	rows, err := rawSQL(ctx, r.db, pageProducts, tenant, product, limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, pageProducts, tenant, product, limit).Rows()
 	if err != nil {
 		return nil, err
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -59,7 +60,7 @@ const (
 
 // ReturnQueries читает проекцию из пула класса READ.
 type ReturnQueries struct {
-	pool *ClassPool
+	pool *core.ClassPool
 }
 
 type returnScanner interface {
@@ -67,7 +68,7 @@ type returnScanner interface {
 }
 
 // NewReturnQueries хранит пул, выделенный для чтения.
-func NewReturnQueries(pool *ClassPool) *ReturnQueries {
+func NewReturnQueries(pool *core.ClassPool) *ReturnQueries {
 	return &ReturnQueries{pool: pool}
 }
 
@@ -76,7 +77,7 @@ func (r *ReturnQueries) BuyerGroup(
 	ctx context.Context, buyer, purchase ids.UUID, tenant ids.TenantID,
 ) (returns.Address, error) {
 	var address returns.Address
-	row := r.pool.pool.QueryRow(ctx, selectBuyerReturnGroup, purchase, buyer, tenant)
+	row := r.pool.Native().QueryRow(ctx, selectBuyerReturnGroup, purchase, buyer, tenant)
 	if err := row.Scan(&address.TenantID, &address.ExternalCheckoutID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return returns.Address{}, returns.ErrNotFound
@@ -106,7 +107,7 @@ func (r *ReturnQueries) BuyerReturns(
 func (r *ReturnQueries) BuyerReturn(
 	ctx context.Context, buyer, purchase ids.UUID, tenant ids.TenantID, id ids.UUID,
 ) (returns.Record, error) {
-	return readReturn(r.pool.pool.QueryRow(ctx, selectBuyerReturn, tenant, id, purchase, buyer))
+	return readReturn(r.pool.Native().QueryRow(ctx, selectBuyerReturn, tenant, id, purchase, buyer))
 }
 
 // Disputes выбирает страницу по индексу открытых споров.
@@ -120,11 +121,11 @@ func (r *ReturnQueries) Disputes(ctx context.Context, cursor returns.Cursor, lim
 
 // Dispute читает заявку, у которой есть спор.
 func (r *ReturnQueries) Dispute(ctx context.Context, tenant ids.TenantID, id ids.UUID) (returns.Record, error) {
-	return readReturn(r.pool.pool.QueryRow(ctx, selectReturnDispute, tenant, id))
+	return readReturn(r.pool.Native().QueryRow(ctx, selectReturnDispute, tenant, id))
 }
 
 func (r *ReturnQueries) page(ctx context.Context, query string, args []any) ([]returns.Record, error) {
-	rows, err := r.pool.pool.Query(ctx, query, args...)
+	rows, err := r.pool.Native().Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

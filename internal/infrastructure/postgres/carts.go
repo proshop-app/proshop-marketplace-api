@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -101,7 +102,7 @@ func (r *Carts) ByBuyer(ctx context.Context, buyerID ids.UUID) (*cart.Cart, erro
 	)
 
 	// Версия и строки из одного снимка PostgreSQL, в том числе при повторе добавления.
-	err := rawSQL(ctx, r.db, selectCart, string(buyerID)).Row().Scan(
+	err := core.RawSQL(ctx, r.db, selectCart, string(buyerID)).Row().Scan(
 		&id,
 		&buyerFK,
 		&state.Version,
@@ -111,7 +112,7 @@ func (r *Carts) ByBuyer(ctx context.Context, buyerID ids.UUID) (*cart.Cart, erro
 		&promos,
 		&lines,
 	)
-	if notFound(err) {
+	if core.NotFound(err) {
 		return nil, cart.ErrNotFound
 	}
 	if err != nil {
@@ -193,7 +194,7 @@ func (r *Carts) saveLines(ctx context.Context, c *cart.Cart) error {
 	if err != nil {
 		return err
 	}
-	if _, err := execSQL(ctx, r.db, saveCartLineChanges, c.ID(), payload); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, saveCartLineChanges, c.ID(), payload); err != nil {
 		return fmt.Errorf("строки корзины %s: %w", c.ID(), err)
 	}
 	return nil
@@ -201,7 +202,7 @@ func (r *Carts) saveLines(ctx context.Context, c *cart.Cart) error {
 
 // DeleteExpired удаляет просроченные корзины пачкой.
 func (r *Carts) DeleteExpired(ctx context.Context, before time.Time, limit int) (int64, error) {
-	affected, err := execSQL(ctx, r.db, deleteExpiredCarts, before, limit)
+	affected, err := core.ExecSQL(ctx, r.db, deleteExpiredCarts, before, limit)
 	if err != nil {
 		return 0, fmt.Errorf("чистка корзин: %w", err)
 	}
@@ -210,11 +211,11 @@ func (r *Carts) DeleteExpired(ctx context.Context, before time.Time, limit int) 
 }
 
 func (r *Carts) insert(ctx context.Context, s cart.State) error {
-	promos, err := jsonValue(s.Promos, "{}")
+	promos, err := core.JSONValue(s.Promos, "{}")
 	if err != nil {
 		return err
 	}
-	_, err = execSQL(
+	_, err = core.ExecSQL(
 		ctx,
 		r.db,
 		insertCart,
@@ -228,7 +229,7 @@ func (r *Carts) insert(ctx context.Context, s cart.State) error {
 	)
 
 	switch {
-	case isUnique(err, ""):
+	case core.IsUnique(err, ""):
 		return cart.ErrConflict
 	case err != nil:
 		return fmt.Errorf("новая корзина: %w", err)
@@ -239,11 +240,11 @@ func (r *Carts) insert(ctx context.Context, s cart.State) error {
 
 // update обновляет корзину условно по версии.
 func (r *Carts) update(ctx context.Context, s cart.State, origin int64) error {
-	promos, err := jsonValue(s.Promos, "{}")
+	promos, err := core.JSONValue(s.Promos, "{}")
 	if err != nil {
 		return err
 	}
-	affected, err := execSQL(
+	affected, err := core.ExecSQL(
 		ctx,
 		r.db,
 		updateCart,

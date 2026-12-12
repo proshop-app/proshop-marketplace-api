@@ -9,6 +9,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/config"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/colorpalette"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/taxonomydata"
 )
 
@@ -19,7 +20,7 @@ func qualityCommand(output, diagnostics io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
-	pool, err := postgres.OpenCommand(ctx, database.Direct(), postgres.Budget(database.Maintenance))
+	pool, err := core.OpenCommand(ctx, database.Direct(), core.Budget(database.Maintenance))
 	if err != nil {
 		return failure(diagnostics, "не удалось подключиться к PostgreSQL", 1)
 	}

@@ -61,7 +61,7 @@ func expressionKey(source goSource, label string, expr ast.Expr) (string, error)
 }
 
 func repositorySQL(source goSource, call *ast.CallExpr) (string, error) {
-	pos := sqlArgument(call.Fun)
+	pos := sqlArgument(source, call.Fun)
 	if packageWithin(source.pkg, postgresPath+"pgtest") || pos < 0 || pos >= len(call.Args) {
 		return "", nil
 	}
@@ -69,10 +69,18 @@ func repositorySQL(source goSource, call *ast.CallExpr) (string, error) {
 	if !inlineSQL(query) {
 		return "", nil
 	}
-	return expressionKey(source, expressionName(call.Fun), query)
+	label := expressionName(call.Fun)
+	// Сохраняем историю долга после переноса оболочки SQL в core.
+	switch label {
+	case "RawSQL":
+		label = "rawSQL"
+	case "ExecSQL":
+		label = "execSQL"
+	}
+	return expressionKey(source, label, query)
 }
 
-func sqlArgument(fn ast.Expr) int {
+func sqlArgument(source goSource, fn ast.Expr) int {
 	switch fn := fn.(type) {
 	case *ast.Ident:
 		switch fn.Name {
@@ -80,6 +88,9 @@ func sqlArgument(fn ast.Expr) int {
 			return 2
 		}
 	case *ast.SelectorExpr:
+		if (fn.Sel.Name == "RawSQL" || fn.Sel.Name == "ExecSQL") && importsPostgresCore(source, fn.X) {
+			return 2
+		}
 		switch fn.Sel.Name {
 		case "Exec", "Query", "QueryRow":
 			return 1
@@ -90,6 +101,21 @@ func sqlArgument(fn ast.Expr) int {
 		}
 	}
 	return -1
+}
+
+func importsPostgresCore(source goSource, receiver ast.Expr) bool {
+	for _, spec := range source.file.Imports {
+		if spec.Path.Value != strconv.Quote(module+"/"+postgresCorePath) {
+			continue
+		}
+		name := "core"
+		if spec.Name != nil {
+			name = spec.Name.Name
+		}
+		identifier, ok := receiver.(*ast.Ident)
+		return ok && identifier.Name == name
+	}
+	return false
 }
 
 func inlineSQL(query ast.Expr) bool {
@@ -182,11 +208,13 @@ func TestHTTPErrorContract(t *testing.T) {
 func TestContractCallGuards(t *testing.T) {
 	const text = `package sample
 import net "net/http"
+import storage "` + module + "/" + postgresCorePath + `"
 const query = "SELECT 1"
 func sample(w net.ResponseWriter) {
 	conn.Query(ctx, query)
 	conn.Query(ctx, "SELECT 2")
-	rawSQL(ctx, db, query + suffix)
+	storage.RawSQL(ctx, db, query + suffix)
+	storage.ExecSQL(ctx, db, query)
 	batch.Queue(fmt.Sprintf("SELECT %s", column))
 	w.WriteHeader(net.StatusOK)
 	w.WriteHeader(204)

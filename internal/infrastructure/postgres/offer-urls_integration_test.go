@@ -32,6 +32,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	apphttp "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
 	"github.com/proshop-app/proshop-marketplace/internal/interfaces/kafka"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -85,7 +86,7 @@ func TestOfferURLHistoryReadsEveryMiss(t *testing.T) {
 	seedMigrationParticipant(t, pool, uow, "t1")
 	saveOfferURL(ctx, t, uow, "p1", "old", 1)
 
-	history := postgres.NewOfferURLs(postgres.Single(readPool))
+	history := postgres.NewOfferURLs(core.Single(readPool))
 	for want := 1; want <= 2; want++ {
 		if _, err := history.ByURL(ctx, "t1", "old"); !errors.Is(err, catalog.ErrOfferNotFound) {
 			t.Fatal(err)
@@ -259,7 +260,7 @@ func TestOfferByURL(t *testing.T) {
 	seedMigrationParticipant(t, pool, uow, "t1")
 
 	index := fake.NewIndex()
-	urls := postgres.NewOfferURLs(postgres.Single(pool))
+	urls := postgres.NewOfferURLs(core.Single(pool))
 	queries := appcatalog.NewQueries(uow, index, nil, nil, nil, nil, urls)
 	handler := apphttp.NewHandler(apphttp.Deps{
 		Buyer: httpbuyer.Dependencies{

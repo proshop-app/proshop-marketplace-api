@@ -13,6 +13,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -298,7 +299,7 @@ func TestSwallowedQueryErrorIsNotUnavailable(t *testing.T) {
 
 		return nil
 	})
-	if err == nil || errors.Is(err, postgres.ErrUnavailable) {
+	if err == nil || errors.Is(err, core.ErrUnavailable) {
 		t.Fatalf("прерванная базой транзакция — не недоступность хранилища: %v", err)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 	"github.com/proshop-app/proshop-marketplace/pkg/safego"
@@ -206,7 +207,7 @@ func TestCatalogItemOperatorsAndMembership(t *testing.T) {
 	for _, key := range []ids.OfferID{{Tenant: "shop-a", Product: "p1"}, {Tenant: "shop-b", Product: "p2"}} {
 		testItemExec(t, f.pool, seedItemVerdict, key.Tenant, key.Product, at(1))
 	}
-	r := postgres.NewOperatorItems(postgres.Single(f.pool))
+	r := postgres.NewOperatorItems(core.Single(f.pool))
 	operator := catalogitem.NewOperator(r, r, slog.Default())
 	from, err := operator.Item(ctx, other.item)
 	if err != nil {
@@ -291,7 +292,7 @@ func TestCatalogItemOperatorPages(t *testing.T) {
 	event.Snapshot.Card.Name = "Дрель   ACME"
 	f.apply(t, event)
 	number := f.link(t, "shop-a", "p1").item
-	reader := postgres.NewOperatorItems(postgres.Single(f.pool))
+	reader := postgres.NewOperatorItems(core.Single(f.pool))
 	page := catalogitem.Page{State: "active", NamePrefix: "дрель ac", Limit: 10}
 	items, err := reader.Items(ctx, page)
 	if err != nil || len(items) != 1 || items[0].ID != number {

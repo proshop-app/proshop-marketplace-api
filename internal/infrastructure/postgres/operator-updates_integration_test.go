@@ -25,6 +25,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	transport "github.com/proshop-app/proshop-marketplace/internal/interfaces/http"
 )
 
@@ -80,7 +81,7 @@ func TestOperatorUpdatesRoute(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	now := fake.NewClock(at(0))
-	reader := &countingOperatorUpdates{OperatorUpdatesReader: postgres.NewOperatorUpdates(postgres.Single(pool))}
+	reader := &countingOperatorUpdates{OperatorUpdatesReader: postgres.NewOperatorUpdates(core.Single(pool))}
 	handler := operatorUpdatesHandler(reader, now)
 	for _, token := range []string{"", "wrong"} {
 		for _, path := range []string{operatorUpdatesPath, operatorUpdatesPath + "/arrivals"} {

@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 // DefaultURL — база compose; переопределяется TEST_DATABASE_URL. Учётные данные
@@ -51,7 +52,7 @@ func Pool(t *testing.T) *pgxpool.Pool {
 	parsed.Path = "/" + name
 
 	// Сроки фонового класса процесса: тестам репозиториев не нужны сроки покупателя.
-	pool, err := postgres.Open(ctx, parsed.String(), 8, postgres.Budget{
+	pool, err := core.Open(ctx, parsed.String(), 8, core.Budget{
 		Statement:   10 * time.Second,
 		Transaction: 30 * time.Second,
 	})

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -49,7 +50,7 @@ func (r *Products) SaveIdentities(ctx context.Context, products []*catalog.Produ
 	if err != nil {
 		return nil, err
 	}
-	rows, err := rawSQL(ctx, r.db, saveProductIdentities, string(payload)).Rows()
+	rows, err := core.RawSQL(ctx, r.db, saveProductIdentities, string(payload)).Rows()
 	if err != nil {
 		return nil, err
 	}

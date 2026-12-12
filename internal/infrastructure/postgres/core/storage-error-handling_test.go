@@ -1,4 +1,4 @@
-package postgres
+package core_test
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
@@ -27,21 +29,27 @@ type failingRollback struct {
 	calls int
 }
 
+// Connect выдаёт подставное соединение для проверки отката.
 func (c rollbackConnector) Connect(context.Context) (driver.Conn, error) {
 	return rollbackConnection{tx: c.tx}, nil
 }
 
+// Close закрывает подставное соединение.
 func (rollbackConnection) Close() error { return nil }
 
+// Begin возвращает транзакцию с заданным результатом отката.
 func (c rollbackConnection) Begin() (driver.Tx, error) { return c.tx, nil }
 
+// Commit завершает подставную транзакцию.
 func (*failingRollback) Commit() error { return nil }
 
+// Rollback возвращает ошибку отката и считает вызовы.
 func (tx *failingRollback) Rollback() error {
 	tx.calls++
 	return tx.cause
 }
 
+// TestStorageErrorHandling проверяет сохранение конфликта и причины отказа отката.
 func TestStorageErrorHandling(t *testing.T) {
 	cause := errors.New("потеря соединения при откате")
 	rollback := &failingRollback{cause: cause}
@@ -51,7 +59,7 @@ func TestStorageErrorHandling(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	uow := &UnitOfWork{source: newConnectionSource(&ClassPool{db: db, budget: defaultBudget(Budget{})})}
+	uow := postgres.NewUnitOfWorkByClass(core.NewTestPools(db))
 	primary := checkout.ErrConflict
 	err := uow.Do(context.Background(), func(context.Context, ports.Tx) error {
 		return primary

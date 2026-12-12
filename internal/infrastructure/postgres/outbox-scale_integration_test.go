@@ -17,6 +17,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -164,7 +165,7 @@ func TestOutboxClaimAtScale(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	shapes := outboxScaleShapes
 	if os.Getenv("OUTBOX_SCALE_SHAPES") == "tenants" {
 		shapes = tenantScaleShapes

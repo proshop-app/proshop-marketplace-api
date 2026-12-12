@@ -10,6 +10,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -59,7 +60,7 @@ func (r *References) CreateDictionary(ctx context.Context, state reference.Dicti
 	for _, kind := range state.AliasKinds {
 		kinds = append(kinds, string(kind))
 	}
-	result, err := execSQL(
+	result, err := core.ExecSQL(
 		ctx,
 		r.db,
 		insertReferenceDictionary,
@@ -87,7 +88,7 @@ func (r *References) Dictionary(ctx context.Context, code string) (*reference.Di
 
 // Dictionaries — все словари по коду.
 func (r *References) Dictionaries(ctx context.Context) ([]*reference.Dictionary, error) {
-	rows, err := rawSQL(ctx, r.db, selectDictionaries).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectDictionaries).Rows()
 	if err != nil {
 		return nil, fmt.Errorf("словари реестра: %w", err)
 	}
@@ -107,7 +108,7 @@ func (r *References) Dictionaries(ctx context.Context) ([]*reference.Dictionary,
 
 // DictionaryRevisions читает головы выбранных словарей одним запросом.
 func (r *References) DictionaryRevisions(ctx context.Context, codes []string) (map[string]int64, error) {
-	rows, err := rawSQL(ctx, r.db, selectDictionaryRevisions, codes).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectDictionaryRevisions, codes).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +128,7 @@ func (r *References) DictionaryRevisions(ctx context.Context, codes []string) (m
 // SaveDictionary переносит голову журнала и счётчик записей; строка уже заблокирована.
 func (r *References) SaveDictionary(ctx context.Context, dict *reference.Dictionary) error {
 	state := dict.State()
-	if _, err := execSQL(ctx, r.db, updateDictionary, state.Code, state.Revision, state.Entries); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, updateDictionary, state.Code, state.Revision, state.Entries); err != nil {
 		return fmt.Errorf("словарь %s: %w", state.Code, err)
 	}
 	if r.wake != nil {
@@ -137,8 +138,8 @@ func (r *References) SaveDictionary(ctx context.Context, dict *reference.Diction
 }
 
 func (r *References) dictionary(ctx context.Context, query, code string) (*reference.Dictionary, error) {
-	dict, err := scanDictionary(rawSQL(ctx, r.db, query, code).Row())
-	if notFound(err) {
+	dict, err := scanDictionary(core.RawSQL(ctx, r.db, query, code).Row())
+	if core.NotFound(err) {
 		return nil, reference.ErrDictionaryNotFound
 	}
 	return dict, err

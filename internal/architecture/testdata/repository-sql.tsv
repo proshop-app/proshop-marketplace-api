@@ -1,2 +1,1 @@
 internal/infrastructure/postgres/Promotions.Select rawSQL query + order	1
-internal/infrastructure/postgres/rawSQL Raw "?"	1

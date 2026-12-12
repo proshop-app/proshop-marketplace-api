@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
@@ -29,8 +30,8 @@ const (
 // LockPlacement сериализует проверку ёмкости и запись заявки.
 func (r *Promotions) LockPlacement(ctx context.Context, code string) error {
 	var found string
-	err := rawSQL(ctx, r.db, promotionLock, code).Row().Scan(&found)
-	if notFound(err) {
+	err := core.RawSQL(ctx, r.db, promotionLock, code).Row().Scan(&found)
+	if core.NotFound(err) {
 		return promotion.ErrNotFound
 	}
 	return err
@@ -52,7 +53,7 @@ func scanPromotionPlacement(row rowScanner) (*promotion.Placement, error) {
 		&s.Scope,
 		&s.Version,
 	)
-	if notFound(err) {
+	if core.NotFound(err) {
 		return nil, promotion.ErrNotFound
 	}
 	if err != nil {
@@ -72,12 +73,12 @@ func scanPromotionPlacement(row rowScanner) (*promotion.Placement, error) {
 
 // Placement читает исходный снимок прайса.
 func (r *Promotions) Placement(ctx context.Context, code string) (*promotion.Placement, error) {
-	return scanPromotionPlacement(rawSQL(ctx, r.db, promotionPlacement, code).Row())
+	return scanPromotionPlacement(core.RawSQL(ctx, r.db, promotionPlacement, code).Row())
 }
 
 // Placements возвращает прайс с фильтром доступных мест.
 func (r *Promotions) Placements(ctx context.Context) ([]promotion.PlacementState, error) {
-	rows, err := rawSQL(ctx, r.db, promotionPlacements).Rows()
+	rows, err := core.RawSQL(ctx, r.db, promotionPlacements).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +107,7 @@ func (r *Promotions) SavePlacement(ctx context.Context, p *promotion.Placement) 
 	if err != nil {
 		return err
 	}
-	tag, err := execSQL(
+	tag, err := core.ExecSQL(
 		ctx,
 		r.db,
 		promotionPlacementUpdate,

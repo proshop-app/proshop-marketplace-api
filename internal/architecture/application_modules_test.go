@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	fakePath     = applicationPath + "fake"
-	httpPath     = "internal/interfaces/http/"
-	postgresPath = "internal/infrastructure/postgres/"
+	fakePath         = applicationPath + "fake"
+	httpPath         = "internal/interfaces/http/"
+	postgresPath     = "internal/infrastructure/postgres/"
+	postgresCorePath = postgresPath + "core"
 )
 
 // TestApplicationModuleBoundaries проверяет прямые зависимости рабочих пакетов.
@@ -54,6 +55,9 @@ func allowedDependency(file, target string) bool {
 		if target == strings.TrimSuffix(postgresPath, "/") {
 			return from == "pgtest"
 		}
+	}
+	if packageWithin(source, postgresCorePath) {
+		return target == applicationPath+"ports" || packageWithin(target, "pkg")
 	}
 	return true
 }
@@ -120,6 +124,10 @@ func TestDependencyGuard(t *testing.T) {
 		{postgresPath + "checkout/get.go", strings.TrimSuffix(postgresPath, "/"), false},
 		{postgresPath + "checkout/get.go", postgresPath + "cart", false},
 		{postgresPath + "checkout/get.go", postgresPath + "core", true},
+		{postgresCorePath + "/values.go", "internal/domain/catalog", false},
+		{postgresCorePath + "/values.go", applicationPath + "catalog", false},
+		{postgresCorePath + "/pools.go", applicationPath + "ports", true},
+		{postgresCorePath + "/pools.go", "pkg/errs", true},
 		{postgresPath + "transaction/scope.go", postgresPath + "checkout", true},
 	}
 	for _, tc := range cases {

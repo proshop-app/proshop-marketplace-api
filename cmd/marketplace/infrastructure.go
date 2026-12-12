@@ -10,7 +10,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/config"
-	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/searchapi"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/smsru"
 )
@@ -30,8 +30,8 @@ const (
 
 // storage — пулы базы по классам нагрузки, прямые сеансы под блокировки и API поиска.
 type storage struct {
-	pools    *postgres.Pools
-	sessions *postgres.DirectSessions
+	pools    *core.Pools
+	sessions *core.DirectSessions
 	index    *searchapi.Index
 }
 
@@ -43,12 +43,15 @@ func openStorage(ctx context.Context, cfg config.Config) (*storage, error) {
 		return nil, err
 	}
 	// Сеанс блокировки исполняет только взятие и проверку владельца: сроки фонового класса.
-	sessions, err := postgres.NewDirectSessions(cfg.Database.Direct(), postgres.Budget(cfg.Database.Background.Budget))
+	sessions, err := core.NewDirectSessions(cfg.Database.Direct(), core.Budget(cfg.Database.Background.Budget))
 	if err != nil {
 		return nil, err
 	}
-	target := postgres.Target{URL: cfg.Database.URL, Pooled: cfg.Database.Pooled()}
-	pools, err := postgres.OpenPools(ctx, target, classes)
+	openPools := core.OpenPools
+	if cfg.Database.Pooled() {
+		openPools = core.OpenPooledPools
+	}
+	pools, err := openPools(ctx, cfg.Database.URL, classes)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +87,7 @@ func checkOutboxLease(outbox config.Outbox) error {
 // openCommandPool — небольшой пул служебной команды со сроками обслуживания, по прямому
 // адресу: команды держат сеансовые блокировки.
 func openCommandPool(ctx context.Context, database config.Database) (*pgxpool.Pool, error) {
-	return postgres.OpenCommand(ctx, database.Direct(), postgres.Budget(database.Maintenance))
+	return core.OpenCommand(ctx, database.Direct(), core.Budget(database.Maintenance))
 }
 
 func openSearch(cfg config.Config) (*searchapi.Index, error) {

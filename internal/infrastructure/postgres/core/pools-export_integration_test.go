@@ -1,6 +1,6 @@
 //go:build integration
 
-package postgres
+package core
 
 import (
 	"github.com/jackc/pgx/v5/pgxpool"

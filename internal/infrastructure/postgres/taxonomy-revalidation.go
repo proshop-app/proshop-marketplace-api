@@ -7,6 +7,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -40,7 +41,7 @@ const (
 
 // QueueRevalidation не читает товары: одна запись пачки категорий в транзакции публикации.
 func (r *Taxonomy) QueueRevalidation(ctx context.Context, version int64, categories []string) error {
-	affected, err := execSQL(ctx, r.db, queueRevalidation, version, categories)
+	affected, err := core.ExecSQL(ctx, r.db, queueRevalidation, version, categories)
 	if err == nil && affected > 0 && r.wake != nil {
 		r.wake(ports.TaxonomyWork, time.Time{})
 	}
@@ -59,7 +60,7 @@ func (r *Taxonomy) LockRevalidation(ctx context.Context, job taxonomy.Revalidati
 
 func (r *Taxonomy) revalidation(ctx context.Context, query string, args ...any) (*taxonomy.Revalidation, error) {
 	var job taxonomy.Revalidation
-	err := rawSQL(ctx, r.db, query, args...).Row().Scan(
+	err := core.RawSQL(ctx, r.db, query, args...).Row().Scan(
 		&job.Version,
 		&job.Category,
 		&job.TenantCursor,
@@ -69,7 +70,7 @@ func (r *Taxonomy) revalidation(ctx context.Context, query string, args ...any) 
 		&job.Lease,
 		&job.AvailableAt,
 	)
-	if notFound(err) {
+	if core.NotFound(err) {
 		return nil, nil
 	}
 	return &job, err
@@ -77,7 +78,7 @@ func (r *Taxonomy) revalidation(ctx context.Context, query string, args ...any) 
 
 // AdvanceRevalidation вызывается под блокировкой LockRevalidation.
 func (r *Taxonomy) AdvanceRevalidation(ctx context.Context, job taxonomy.Revalidation) error {
-	_, err := execSQL(
+	_, err := core.ExecSQL(
 		ctx,
 		r.db,
 		advanceRevalidation,

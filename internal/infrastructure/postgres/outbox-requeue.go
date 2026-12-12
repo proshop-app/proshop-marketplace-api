@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const requeueFailedTasks = `WITH selected AS (
@@ -30,8 +31,8 @@ SELECT id, kind FROM updated ORDER BY id`
 func (q *TaskQueue) Requeue(ctx context.Context, request ports.TaskRequeue) ([]int64, error) {
 	items := []int64{}
 	hints := make(ports.WorkHints)
-	err := q.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		rows, err := rawSQL(
+	err := q.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+		rows, err := core.RawSQL(
 			ctx,
 			db,
 			requeueFailedTasks,

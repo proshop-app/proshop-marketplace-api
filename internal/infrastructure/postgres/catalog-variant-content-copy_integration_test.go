@@ -10,6 +10,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/catalogitem"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/variantref"
 )
 
@@ -31,7 +32,7 @@ func TestCatalogVariantContentBatchChecksSourceAndCurrentPermission(t *testing.T
 	testItemExec(t, f.pool, setItemCopyPermission, "shop-b", true)
 
 	number := strconv.FormatInt(f.link(t, "shop-a", "p1").item, 10)
-	source := postgres.NewItemContentSource(postgres.Single(f.pool), itemTestImageOrigin)
+	source := postgres.NewItemContentSource(core.Single(f.pool), itemTestImageOrigin)
 	service := catalogitem.NewContentCopy(source)
 	service.SetVariantSources(source, secret)
 	encode := base64.RawURLEncoding.EncodeToString

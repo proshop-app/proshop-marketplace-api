@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -91,8 +92,8 @@ type rowScanner interface {
 
 // Get — участник.
 func (r *Participants) Get(ctx context.Context, tenantID ids.TenantID) (*participant.Participant, error) {
-	p, err := scanParticipant(rawSQL(ctx, r.db, selectParticipant, string(tenantID)).Row())
-	if notFound(err) {
+	p, err := scanParticipant(core.RawSQL(ctx, r.db, selectParticipant, string(tenantID)).Row())
+	if core.NotFound(err) {
 		return nil, participant.ErrNotFound
 	}
 	if err != nil {
@@ -104,7 +105,7 @@ func (r *Participants) Get(ctx context.Context, tenantID ids.TenantID) (*partici
 
 // TenantIDsAfter читает только ключи следующей страницы через первичный индекс.
 func (r *Participants) TenantIDsAfter(ctx context.Context, after ids.TenantID, limit int) ([]ids.TenantID, error) {
-	rows, err := rawSQL(ctx, r.db, listParticipantTenantIDs, string(after), limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, listParticipantTenantIDs, string(after), limit).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -126,11 +127,11 @@ func (r *Participants) TenantIDsAfter(ctx context.Context, after ids.TenantID, l
 func (r *Participants) List(ctx context.Context, page participant.Page) ([]*participant.Participant, int, error) {
 	var total int
 	args := []any{page.Trust, page.Stage, page.Queue}
-	if err := rawSQL(ctx, r.db, countParticipants, args...).Row().Scan(&total); err != nil {
+	if err := core.RawSQL(ctx, r.db, countParticipants, args...).Row().Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("число участников: %w", err)
 	}
 
-	rows, err := rawSQL(
+	rows, err := core.RawSQL(
 		ctx,
 		r.db,
 		listParticipants,
@@ -174,7 +175,7 @@ func (r *Participants) Add(ctx context.Context, p *participant.Participant) erro
 		return fmt.Errorf("карточка участника %s: %w", s.TenantID, err)
 	}
 
-	affected, err := execSQL(
+	affected, err := core.ExecSQL(
 		ctx,
 		r.db,
 		insertParticipant,
@@ -184,7 +185,7 @@ func (r *Participants) Add(ctx context.Context, p *participant.Participant) erro
 		string(s.Stage),
 		s.Enabled,
 		s.AwaitingReview,
-		nullTime(s.SettingsSyncedAt),
+		core.NullTime(s.SettingsSyncedAt),
 		s.Version,
 		s.CreatedAt,
 		s.UpdatedAt,
@@ -201,7 +202,7 @@ func (r *Participants) Add(ctx context.Context, p *participant.Participant) erro
 	switch {
 	case err == nil && affected == 0:
 		return r.insertConflict(ctx, s)
-	case isForeignKey(err):
+	case core.IsForeignKey(err):
 		return participant.ErrTenantUnknown
 	case err != nil:
 		return fmt.Errorf("новый участник %s: %w", s.TenantID, err)
@@ -223,7 +224,7 @@ func (r *Participants) Update(ctx context.Context, p *participant.Participant) e
 		return fmt.Errorf("карточка участника %s: %w", s.TenantID, err)
 	}
 
-	affected, err := execSQL(
+	affected, err := core.ExecSQL(
 		ctx,
 		r.db,
 		updateParticipant,
@@ -235,7 +236,7 @@ func (r *Participants) Update(ctx context.Context, p *participant.Participant) e
 		string(s.Stage),
 		s.Enabled,
 		s.AwaitingReview,
-		nullTime(s.SettingsSyncedAt),
+		core.NullTime(s.SettingsSyncedAt),
 		s.Version,
 		s.UpdatedAt,
 		encodeDelivery(s.Delivery),
@@ -249,7 +250,7 @@ func (r *Participants) Update(ctx context.Context, p *participant.Participant) e
 	)
 
 	switch {
-	case isUnique(err, "participants_slug_key"):
+	case core.IsUnique(err, "participants_slug_key"):
 		return participant.ErrSlugTaken
 	case err != nil:
 		return fmt.Errorf("участник %s: %w", s.TenantID, err)
@@ -333,7 +334,7 @@ func encodeLastDecision(d *participant.LastDecision) any {
 func (r *Participants) Count(ctx context.Context, page participant.Page) (int, error) {
 	var total int
 	args := []any{page.Trust, page.Stage, page.Queue}
-	err := rawSQL(ctx, r.db, countParticipants, args...).Row().Scan(&total)
+	err := core.RawSQL(ctx, r.db, countParticipants, args...).Row().Scan(&total)
 	return total, err
 }
 
@@ -345,10 +346,10 @@ func (r *Participants) Count(ctx context.Context, page participant.Page) (int, e
 func (r *Participants) insertConflict(ctx context.Context, s participant.State) error {
 	var sameTenant bool
 
-	err := rawSQL(ctx, r.db, selectInsertConflict, string(s.TenantID), s.Slug).Row().Scan(&sameTenant)
+	err := core.RawSQL(ctx, r.db, selectInsertConflict, string(s.TenantID), s.Slug).Row().Scan(&sameTenant)
 
 	switch {
-	case notFound(err):
+	case core.NotFound(err):
 		return fmt.Errorf("новый участник %s: вставка не выполнена, конфликтующей строки нет", s.TenantID)
 	case err != nil:
 		return fmt.Errorf("новый участник %s: %w", s.TenantID, err)

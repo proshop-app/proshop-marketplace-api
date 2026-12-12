@@ -22,6 +22,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/httpclient"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
 )
 
@@ -75,7 +76,7 @@ func TestHiddenShopDisappearsAfterVisibilityPublication(t *testing.T) {
 	uow := postgres.NewUnitOfWork(pool)
 	clock := fake.NewClock(time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC))
 	identity := &fake.IDs{}
-	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
+	lock := core.NewIndexRebuildLock(core.DirectSessionsOf(pool))
 	count := 10
 	if value := os.Getenv("TEST_VISIBILITY_CATALOG_SIZE"); value != "" {
 		var err error
@@ -106,7 +107,7 @@ func TestHiddenShopDisappearsAfterVisibilityPublication(t *testing.T) {
 	trace.statements = 0
 	publisher := delayedShopVisibility{OfferIndex: index, rejectPuts: true}
 	indexer := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, observed, publisher, clock, 7, lock, nil, time.Minute)
-	dispatcher := visibilityDispatcher(postgres.NewTaskQueue(postgres.Single(observedPool)), clock, indexer)
+	dispatcher := visibilityDispatcher(postgres.NewTaskQueue(core.Single(observedPool)), clock, indexer)
 	started = time.Now()
 	if err := runVisibilityPage(ctx, dispatcher, ports.TaskShopVisibility); err != nil {
 		t.Fatal(err)
@@ -124,7 +125,7 @@ func TestHiddenShopDisappearsAfterVisibilityPublication(t *testing.T) {
 		checkHealthyVisibilityCache(ctx, t, replica, reader, healthy, addresses)
 	}
 	indexer = appcatalog.NewIndexer(fake.EmptyItemCatalog{}, observed, index, clock, 7, lock, nil, time.Minute)
-	dispatcher = visibilityDispatcher(postgres.NewTaskQueue(postgres.Single(observedPool)), clock, indexer)
+	dispatcher = visibilityDispatcher(postgres.NewTaskQueue(core.Single(observedPool)), clock, indexer)
 	if err := runVisibilityPage(ctx, dispatcher, ports.TaskShopVisibilitySweep); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +210,7 @@ func checkReplicaVisibility(
 
 func seedShopVisibility(
 	ctx context.Context, t *testing.T, uow ports.UnitOfWork, clock ports.Clock, identity *fake.IDs,
-	index ports.OfferIndex, lock *postgres.IndexRebuildLock, count int,
+	index ports.OfferIndex, lock *core.SessionLock, count int,
 ) ports.OfferDocument {
 	t.Helper()
 	seedIndexRecoveryCatalogSize(t, uow, clock, identity, count)
@@ -290,7 +291,7 @@ func TestLateShopVisibilityPublicationDoesNotHideReenabledShop(t *testing.T) {
 	clock := fake.NewClock(time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC))
 	identity := &fake.IDs{}
 	seedIndexRecoveryCatalog(t, uow, clock, identity)
-	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
+	lock := core.NewIndexRebuildLock(core.DirectSessionsOf(pool))
 	worker := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, uow, index, clock, 30, lock, nil, time.Minute)
 	if _, err := worker.Rebuild(ctx); err != nil {
 		t.Fatal(err)
@@ -302,7 +303,7 @@ func TestLateShopVisibilityPublicationDoesNotHideReenabledShop(t *testing.T) {
 	}
 	finished := make(chan error, 1)
 	dispatcher := func(indexer *appcatalog.Indexer) *messaging.Dispatcher {
-		return visibilityDispatcher(postgres.NewTaskQueue(postgres.Single(pool)), clock, indexer)
+		return visibilityDispatcher(postgres.NewTaskQueue(core.Single(pool)), clock, indexer)
 	}
 	service := appparticipant.NewService(uow, clock, identity)
 	decision := participant.Decision{Note: "Проверка"}
@@ -392,7 +393,7 @@ func TestRebuildReplaysShopVisibilityBeforeActivation(t *testing.T) {
 			}
 		},
 	}
-	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
+	lock := core.NewIndexRebuildLock(core.DirectSessionsOf(pool))
 	indexer := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, uow, probe, clock, 30, lock, nil, time.Minute)
 	if _, err := indexer.Rebuild(ctx); err != nil {
 		t.Fatal(err)

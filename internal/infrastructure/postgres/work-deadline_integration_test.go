@@ -10,6 +10,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -28,7 +29,7 @@ func (s *workSignals) Notify(hints ports.WorkHints) {
 
 func TestWorkDeadlineFollowsOrderedHeadAndPause(t *testing.T) {
 	pool := testPool(t)
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	uow := postgres.NewUnitOfWork(pool)
 	ctx := context.Background()
 	now := at(0)
@@ -83,7 +84,7 @@ func TestWorkDeadlineFollowsOrderedHeadAndPause(t *testing.T) {
 func TestWorkDeadlineUsesBoundedClaimCircle(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	uow := postgres.NewUnitOfWork(pool)
 	kind := "catalog.tenant.sync"
 	now := at(0)
@@ -136,7 +137,7 @@ func TestEnqueueSignalsOnlyCommittedChanges(t *testing.T) {
 	ctx := context.Background()
 	signal := &workSignals{}
 	uow := postgres.NewUnitOfWork(pool).WithWorkSignal(signal)
-	queue := postgres.NewTaskQueue(postgres.Single(pool)).WithWorkSignal(signal)
+	queue := postgres.NewTaskQueue(core.Single(pool)).WithWorkSignal(signal)
 	now := at(0)
 	task := ports.NewTask{
 		Kind:        "test.signal",

@@ -1,6 +1,6 @@
 //go:build integration
 
-package postgres_test
+package core_test
 
 import (
 	"context"
@@ -13,10 +13,14 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
+	"github.com/proshop-app/proshop-marketplace/pkg/safego"
 )
 
+// TestDatabaseOperationsHaveFiniteBudgets проверяет серверные сроки и срок транзакции.
 func TestDatabaseOperationsHaveFiniteBudgets(t *testing.T) {
-	pool := testPool(t)
+	pool := pgtest.Pool(t)
 	var statement, idle string
 	err := pool.QueryRow(context.Background(), `SELECT current_setting('statement_timeout'),
         current_setting('idle_in_transaction_session_timeout')`).Scan(&statement, &idle)
@@ -34,13 +38,13 @@ func TestDatabaseOperationsHaveFiniteBudgets(t *testing.T) {
 	}
 }
 
+// TestPoolsApplyClassBudgetsAndQuotas проверяет раздельные квоты и сроки прямых пулов.
 func TestPoolsApplyClassBudgetsAndQuotas(t *testing.T) {
-	database := testPool(t)
+	database := pgtest.Pool(t)
 	ctx := context.Background()
-	fast := postgres.Budget{Statement: 75 * time.Millisecond, Transaction: 300 * time.Millisecond}
-	slow := postgres.Budget{Statement: 10 * time.Second, Transaction: 30 * time.Second}
-	target := postgres.Target{URL: database.Config().ConnString()}
-	pools, err := postgres.OpenPools(ctx, target, map[ports.DatabaseClass]postgres.PoolConfig{
+	fast := core.Budget{Statement: 75 * time.Millisecond, Transaction: 300 * time.Millisecond}
+	slow := core.Budget{Statement: 10 * time.Second, Transaction: 30 * time.Second}
+	pools, err := core.OpenPools(ctx, database.Config().ConnString(), map[ports.DatabaseClass]core.PoolConfig{
 		ports.DatabaseRead:       {MaxConns: 1, Budget: fast},
 		ports.DatabaseCheckout:   {MaxConns: 1, Budget: slow},
 		ports.DatabaseWrite:      {MaxConns: 1, Budget: slow},
@@ -129,8 +133,9 @@ func TestPoolsApplyClassBudgetsAndQuotas(t *testing.T) {
 	}
 }
 
+// TestClientCancellationInterruptsSQLAndReleasesConnection проверяет снятие серверного ожидания.
 func TestClientCancellationInterruptsSQLAndReleasesConnection(t *testing.T) {
-	pool := testPool(t)
+	pool := pgtest.Pool(t)
 	ctx := context.Background()
 	blocker, err := pool.Acquire(ctx)
 	if err != nil {
@@ -151,12 +156,12 @@ func TestClientCancellationInterruptsSQLAndReleasesConnection(t *testing.T) {
 		}
 		started := make(chan struct{})
 		done := make(chan error, 1)
-		go func() {
+		safego.Go("test.postgres", func() {
 			done <- postgres.NewUnitOfWork(pool).Do(operation, func(ctx context.Context, tx ports.Tx) error {
 				close(started)
 				return tx.StoreCards().Lock(ctx, "blocked")
 			})
-		}()
+		})
 		<-started
 		if !deadline {
 			cancel()

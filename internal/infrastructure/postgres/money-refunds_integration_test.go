@@ -19,6 +19,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moneyrefund"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/returns"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/random"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
@@ -50,7 +51,7 @@ type refundBench struct {
 func newRefundBench(t *testing.T) *refundBench {
 	t.Helper()
 	bench := newOrderEventBench(t)
-	class := postgres.Single(bench.pool)
+	class := core.Single(bench.pool)
 	b := &refundBench{
 		orderEventBench: bench,
 		queries:         postgres.NewRefundQueries(class, class),
@@ -290,7 +291,7 @@ func TestMoneyRefundStubDeduplicatesAcrossRestart(t *testing.T) {
 	if err != nil || first.State != moneyrefund.Succeeded {
 		t.Fatalf("первая отправка: %+v, %v", first, err)
 	}
-	restarted := postgres.NewTestRefundCash(postgres.Single(b.pool), b.clock)
+	restarted := postgres.NewTestRefundCash(core.Single(b.pool), b.clock)
 	second, err := restarted.CreateShareRefund(ctx, request)
 	if err != nil || first != second {
 		t.Fatalf("повтор после потери ответа: %+v, %v", second, err)

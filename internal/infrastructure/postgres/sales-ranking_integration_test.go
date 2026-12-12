@@ -16,6 +16,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -47,7 +48,7 @@ func TestRankingPublicationAndStockSalesUseOneTileWrite(t *testing.T) {
 	}
 
 	projector := appcatalog.NewProjector(uow, clock, nil, "https://bucket.example")
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	for _, step := range []struct {
 		revision int64
 		sales    int64

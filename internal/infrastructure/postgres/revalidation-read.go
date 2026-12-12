@@ -11,6 +11,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -66,7 +67,8 @@ func (r *Revalidations) Page(
 	job taxonomy.Revalidation,
 	limit int,
 ) ([]ports.RevalidationItem, error) {
-	rows, err := rawSQL(ctx, r.db, categoryProducts, job.Category, job.TenantCursor, job.ProductCursor, limit).Rows()
+	query := core.RawSQL(ctx, r.db, categoryProducts, job.Category, job.TenantCursor, job.ProductCursor, limit)
+	rows, err := query.Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +111,7 @@ func (r *Revalidations) Moderation(
 		tenants = append(tenants, string(key.Tenant))
 		products = append(products, string(key.Product))
 	}
-	rows, err := rawSQL(ctx, r.db, readRevalidationModeration, tenants, products).Rows()
+	rows, err := core.RawSQL(ctx, r.db, readRevalidationModeration, tenants, products).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +166,7 @@ func (r *Revalidations) RecordFailures(ctx context.Context, failures []ports.Rev
 	if err != nil {
 		return err
 	}
-	_, err = execSQL(ctx, r.db, recordRevalidationFailures, string(raw), ports.RevalidationDiagnosticLimit)
+	_, err = core.ExecSQL(ctx, r.db, recordRevalidationFailures, string(raw), ports.RevalidationDiagnosticLimit)
 	return err
 }
 
@@ -174,7 +176,7 @@ func (r *Revalidations) Failures(
 	after ports.OfferKey,
 	limit int,
 ) ([]ports.RevalidationFailure, error) {
-	rows, err := rawSQL(
+	rows, err := core.RawSQL(
 		ctx,
 		r.db,
 		listRevalidationFailures,
