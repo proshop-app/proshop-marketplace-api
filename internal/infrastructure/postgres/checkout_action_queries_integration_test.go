@@ -4,12 +4,16 @@ package postgres_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	appcheckout "github.com/proshop-app/proshop-marketplace/internal/application/checkout"
@@ -21,6 +25,8 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
+
+const hideCheckoutGroups = `ALTER TABLE checkout_groups RENAME TO unavailable_checkout_groups`
 
 type buyerActionFixture struct {
 	pool     *pgxpool.Pool
@@ -38,6 +44,18 @@ type shopCallCounter struct {
 	counts map[string]int
 }
 
+type paidCancellationReadTrace struct {
+	checkoutQueryCounter
+	beforeGroups func()
+}
+
+type paidCancellationReadCase struct {
+	name       string
+	beforeRead func(*testing.T, buyerActionFixture)
+	wantError  error
+	wantSQL    map[string]int
+}
+
 // TestCheckoutBuyerActionSQL измеряет команды pgx, включая BEGIN/COMMIT, и вызовы магазинов.
 // В покупке два магазина, тариф свежий, покупатель уже выбрал ПВЗ.
 func TestCheckoutBuyerActionSQL(t *testing.T) {
@@ -48,6 +66,151 @@ func TestCheckoutBuyerActionSQL(t *testing.T) {
 	f.readAndPay(ctx, t)
 	f.cancelPaidUnconfirmed(ctx, t)
 	f.runCancellationExecutor(ctx, t)
+}
+
+// TestPaidCancellationRetriesChangedCheckoutVersion фиксирует V+1 перед чтением групп версии V.
+func TestPaidCancellationRetriesChangedCheckoutVersion(t *testing.T) {
+	for _, tc := range []paidCancellationReadCase{
+		{
+			name:    "обычный путь",
+			wantSQL: map[string]int{"BEGIN": 2, "COMMIT": 2, "SELECT": 4, "UPDATE": 2},
+		},
+		{
+			name:       "другой магазин сохранил новую версию",
+			beforeRead: advanceUnpaidCancellation,
+			wantSQL:    map[string]int{"BEGIN": 3, "COMMIT": 2, "ROLLBACK": 1, "SELECT": 6, "UPDATE": 2},
+		},
+		{
+			name:       "у той же версии нет групп",
+			beforeRead: removePaidCancellationGroups,
+			wantError:  checkout.ErrUnreadable,
+			wantSQL:    map[string]int{"BEGIN": 1, "ROLLBACK": 1, "SELECT": 2},
+		},
+		{
+			name:       "PostgreSQL вернул ошибку",
+			beforeRead: hidePaidCancellationGroups,
+			wantError:  &pgconn.PgError{Code: "42P01"},
+			wantSQL:    map[string]int{"BEGIN": 1, "ROLLBACK": 1, "SELECT": 2},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkPaidCancellationRead(t, tc)
+		})
+	}
+}
+
+func checkPaidCancellationRead(t *testing.T, tc paidCancellationReadCase) {
+	t.Helper()
+	ctx := context.Background()
+	f := newBuyerActionFixture(t)
+	f.confirm(ctx, t)
+	f.prepareOrders(ctx, t)
+	f.readAndPay(ctx, t)
+	task := f.paidCancellationTask(t)
+	trace := &paidCancellationReadTrace{}
+	if tc.beforeRead != nil {
+		trace.beforeGroups = func() { tc.beforeRead(t, f) }
+	}
+	trace.reset()
+	f.calls.reset()
+	uow := checkoutListUnitOfWork(t, f.pool, trace)
+	service := appcheckout.NewService(uow, f.platform, nil, nil, nil, f.clock, appcheckout.Config{})
+	err := service.HandleOrderTask(ctx, task)
+	trace.assert(t, "paid-cancellation-read", tc.wantSQL)
+	assertPaidCancellationReadError(t, err, tc.wantError)
+	if tc.wantError == nil && err == nil {
+		f.calls.assert(t, "paid-cancellation-read", map[string]int{"cancel_paid_order": 1})
+		state, err := f.service.Get(ctx, buyerA, f.id)
+		if err != nil || state.Groups[1].EffectiveStatus() != checkout.GroupReturned {
+			t.Fatalf("результат отмены: %v, %v", state, err)
+		}
+	} else {
+		f.calls.assert(t, "paid-cancellation-read", nil)
+	}
+}
+
+func assertPaidCancellationReadError(t *testing.T, got, want error) {
+	t.Helper()
+	var expected *pgconn.PgError
+	if errors.As(want, &expected) {
+		var actual *pgconn.PgError
+		if !errors.As(got, &actual) || actual.Code != expected.Code {
+			t.Errorf("ожидалась ошибка PostgreSQL %s, получено %v", expected.Code, got)
+		}
+		return
+	}
+	if !errors.Is(got, want) {
+		t.Errorf("ошибка отмены: получено %v, ожидалось %v", got, want)
+	}
+}
+
+func (f buyerActionFixture) paidCancellationTask(t *testing.T) ports.Task {
+	t.Helper()
+	state, err := f.service.Get(context.Background(), buyerA, f.id)
+	if err != nil || state.Groups[1].EffectiveStatus() != checkout.GroupPaid {
+		t.Fatalf("заказ магазина должен быть оплачен: %v, %v", state, err)
+	}
+	payload, err := json.Marshal(map[string]string{
+		"BuyerID":     string(buyerA),
+		"CheckoutID":  string(f.id),
+		"PaidOrderID": state.Groups[1].OrderID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ports.Task{
+		Kind:     appcheckout.TaskCancelOrder,
+		TenantID: "t2",
+		Payload:  payload,
+	}
+}
+
+func advanceUnpaidCancellation(t *testing.T, f buyerActionFixture) {
+	t.Helper()
+	ctx := context.Background()
+	err := f.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		purchase, err := tx.Checkouts().GetForUpdate(ctx, f.id)
+		if err != nil {
+			return err
+		}
+		changed, err := purchase.BeginCancellationAttempt("t1", f.clock.Now())
+		if err != nil {
+			return err
+		}
+		if !changed {
+			return errors.New("отмена неоплаченного заказа должна сменить версию")
+		}
+		return tx.Checkouts().Update(ctx, purchase)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func removePaidCancellationGroups(t *testing.T, f buyerActionFixture) {
+	t.Helper()
+	if _, err := f.pool.Exec(context.Background(), deleteCheckoutGroups, string(f.id)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func hidePaidCancellationGroups(t *testing.T, f buyerActionFixture) {
+	t.Helper()
+	if _, err := f.pool.Exec(context.Background(), hideCheckoutGroups); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TraceQueryStart меняет состояние базы перед первым чтением групп через отдельное соединение.
+func (trace *paidCancellationReadTrace) TraceQueryStart(
+	ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryStartData,
+) context.Context {
+	if trace.beforeGroups != nil && strings.Contains(data.SQL, "FROM unnest($1::uuid[], $2::bigint[])") {
+		hook := trace.beforeGroups
+		trace.beforeGroups = nil
+		hook()
+	}
+	return trace.checkoutQueryCounter.TraceQueryStart(ctx, conn, data)
 }
 
 func newBuyerActionFixture(t *testing.T) buyerActionFixture {
