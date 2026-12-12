@@ -6,10 +6,10 @@ lines cmd/marketplace/runReferenceDelivery	54
 lines cmd/marketplace/serve	47
 lines cmd/marketplace/server.buildBuyerServices	69
 lines cmd/marketplace/server.buildCatalogServices	55
-lines cmd/marketplace/server.buildModerationServices	55
-lines cmd/marketplace/server.buildOutbox	62
-lines cmd/marketplace/server.httpServer	68
-lines cmd/marketplace/server.workJobs	53
+lines cmd/marketplace/server.buildModerationServices	57
+lines cmd/marketplace/server.buildOutbox	63
+lines cmd/marketplace/server.httpServer	69
+lines cmd/marketplace/server.workJobs	59
 lines cmd/migrate/run	41
 lines cmd/taxonomy/applyCommand	54
 lines internal/application/buyer/Auth.issue	55
@@ -86,6 +86,7 @@ lines internal/application/moderation/Service.decide/err/Do/func#1	43
 lines internal/application/moderation/Service.readEvaluation	48
 lines internal/application/moderation/Service.reviewedProjectionProof	67
 lines internal/application/moderationstatus/Service.HandleTask	46
+lines internal/application/moneyrefund/Service.Detail	42
 lines internal/application/offerview/Document	71
 lines internal/application/operator/Auth.Login	50
 lines internal/application/participant/Registry.Apply	63
@@ -126,6 +127,7 @@ lines internal/application/reference/Service.snapshotPage	53
 lines internal/application/reference/candidateQueries	46
 lines internal/application/reference/session.recordChange	67
 lines internal/application/reference/streamBatchSnapshot	41
+lines internal/application/returns/receiptFact	46
 lines internal/application/synonyms/session.activate	52
 lines internal/application/taxonomy/Service.LoadPartWithOptions	79
 lines internal/application/taxonomy/Service.LoadPartWithOptions/err/Do/func#1	66
@@ -152,6 +154,7 @@ lines internal/domain/checkout/Checkout.Reprice	59
 lines internal/domain/checkout/Checkout.recount	46
 lines internal/domain/checkout/New	47
 lines internal/domain/delivery/PickupIndex.Area	46
+lines internal/domain/moneyrefund/Share.calculate	43
 lines internal/domain/promotion/Campaign.Decide	78
 lines internal/domain/reference/Change.Effects	49
 lines internal/domain/reference/Entry.AddAlias	41
@@ -191,6 +194,7 @@ lines internal/infrastructure/postgres/Participants.Update	47
 lines internal/infrastructure/postgres/Products.SaveIdentities	45
 lines internal/infrastructure/postgres/Promotions.Select	47
 lines internal/infrastructure/postgres/References.Changes	49
+lines internal/infrastructure/postgres/RefundQueries.Projection	43
 lines internal/infrastructure/postgres/Registry.Save	41
 lines internal/infrastructure/postgres/StoreCards.Rollup	44
 lines internal/infrastructure/postgres/StoreCards.Save	52
@@ -204,6 +208,7 @@ lines internal/infrastructure/postgres/pgtest/Pool	48
 lines internal/infrastructure/postgres/queueAliases	41
 lines internal/infrastructure/postgres/queueEntry	44
 lines internal/infrastructure/postgres/readItemDocument	48
+lines internal/infrastructure/postgres/refundWrites.SaveOperation	47
 lines internal/infrastructure/postgres/repairMigrationIndexes	52
 lines internal/infrastructure/postgres/scanParticipant	53
 lines internal/infrastructure/postgres/sendBatch	45
@@ -226,7 +231,7 @@ lines internal/interfaces/http/buyerRoutes	67
 lines internal/interfaces/http/campaignMoneyResponse	41
 lines internal/interfaces/http/catalogHandlers.list	63
 lines internal/interfaces/http/catalogHandlers.recommendations	47
-lines internal/interfaces/http/checkoutGroupResponse	63
+lines internal/interfaces/http/checkoutGroupResponse	65
 lines internal/interfaces/http/decodePromotion	46
 lines internal/interfaces/http/facetResponses	41
 lines internal/interfaces/http/itemPageParams	48
@@ -241,7 +246,7 @@ lines internal/interfaces/http/publicMoneyRoute	63
 lines internal/interfaces/http/referenceHandlers.create	44
 lines internal/interfaces/http/referenceHandlers.resolve	42
 lines internal/interfaces/http/referenceRoutes	63
-lines internal/interfaces/http/routes	41
+lines internal/interfaces/http/routes	42
 lines internal/interfaces/http/taxonomyHandlers.readPart	41
 lines internal/interfaces/http/tenantCampaignRoutes	58
 lines internal/interfaces/http/writeErrorWithState	41
@@ -343,8 +348,12 @@ parameters internal/application/moderationstatus/NewService	5
 parameters internal/application/moderationstatus/Service.publishStatuses	5
 parameters internal/application/moderationstatus/offerEvents	5
 parameters internal/application/moderationstatus/offerStatusViews	5
+parameters internal/application/moneyrefund/NewService	7
+parameters internal/application/moneyrefund/Service.Admit	5
+parameters internal/application/moneyrefund/Service.List	5
+parameters internal/application/moneyrefund/saveTransition	6
 parameters internal/application/operator/Auth.Login	5
-parameters internal/application/operator/NewAuth	6
+parameters internal/application/operator/NewAuth	7
 parameters internal/application/participant/ScheduleShopVisibility	6
 parameters internal/application/participant/Service.ApplyDecision	5
 parameters internal/application/participant/Service.ModerateCard	5
@@ -416,6 +425,7 @@ parameters internal/domain/delivery/NewPickupPoint	7
 parameters internal/domain/moderation/Case.Decide	5
 parameters internal/domain/moderation/NewCase	6
 parameters internal/domain/moderation/Verdict.Evaluate	5
+parameters internal/domain/moneyrefund/NewOperation	5
 parameters internal/domain/promotion/Campaign.Decide	5
 parameters internal/domain/taxonomy/checkCategory	5
 parameters internal/infrastructure/identityhub/Client.request	6

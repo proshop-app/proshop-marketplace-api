@@ -71,7 +71,7 @@ func TestRealOperatorHubIsolation(t *testing.T) {
 		PasswordHash: "fake:password",
 		SessionTTL:   time.Hour,
 	}
-	auth := appoperator.NewAuth(tokens, fake.NewLimiter(), fake.Passwords{}, random.IDs{}, clock.System{}, cfg)
+	auth := appoperator.NewAuth(tokens, nil, fake.NewLimiter(), fake.Passwords{}, random.IDs{}, clock.System{}, cfg)
 	principal, access, err := auth.Login(ctx, cfg.Principal.Email, "password", "", "")
 	if err != nil || principal != cfg.Principal {
 		t.Fatalf("вход оператора через hub: %v", err)
@@ -104,7 +104,7 @@ func TestRealOperatorHubIsolation(t *testing.T) {
 		t.Fatalf("silent profile оператора: %v", err)
 	}
 	cfg.PasswordHash = "fake:changed"
-	changed := appoperator.NewAuth(tokens, fake.NewLimiter(), fake.Passwords{}, random.IDs{}, clock.System{}, cfg)
+	changed := appoperator.NewAuth(tokens, nil, fake.NewLimiter(), fake.Passwords{}, random.IDs{}, clock.System{}, cfg)
 	if _, err := changed.Current(ctx, renewed.Token); !errors.Is(err, operator.ErrUnauthorized) {
 		t.Fatal("старый operator subject принят после смены пароля", err)
 	}

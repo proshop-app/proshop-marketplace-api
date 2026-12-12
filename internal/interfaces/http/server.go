@@ -22,6 +22,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	appmoderation "github.com/proshop-app/proshop-marketplace/internal/application/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/application/moderationstatus"
+	apprefund "github.com/proshop-app/proshop-marketplace/internal/application/moneyrefund"
 	appoperator "github.com/proshop-app/proshop-marketplace/internal/application/operator"
 	appparticipant "github.com/proshop-app/proshop-marketplace/internal/application/participant"
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
@@ -42,6 +43,7 @@ type Check struct {
 
 // Deps — сценарии и служебное, из которых собираются маршруты.
 type Deps struct {
+	MoneyRefunds           *apprefund.Service
 	Items                  *catalogitem.Operator
 	ItemContentCopy        *catalogitem.ContentCopy
 	Cities                 *appbuyer.Cities
@@ -129,6 +131,7 @@ func routes(deps Deps) []route {
 	result = append(result, cartRoutes(deps, signedIn)...)
 	result = append(result, checkoutRoutes(deps, checkouts, signedIn, operator)...)
 	result = append(result, returnRoutes(deps, operator)...)
+	result = append(result, moneyRefundRoutes(deps, operator, gateway.live)...)
 	result = append(result, paymentRoutes(checkouts, signedIn)...)
 	result = append(result, referenceRoutes(deps, operator, reader, machine)...)
 	return result

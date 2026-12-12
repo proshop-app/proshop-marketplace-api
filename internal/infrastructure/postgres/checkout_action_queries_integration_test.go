@@ -263,7 +263,12 @@ func (f buyerActionFixture) readAndPay(ctx context.Context, t *testing.T) {
 	if err := f.service.ConfirmPayment(ctx, buyerA, f.id); err != nil {
 		t.Fatal(err)
 	}
-	f.sql.assert(t, "pay-confirm-one-shop", map[string]int{"BEGIN": 4, "COMMIT": 4, "SELECT": 7, "UPDATE": 4})
+	// Возвраты 3б сохраняют платёж и долю двумя INSERT, затем подтверждают долю через WITH.
+	f.sql.assert(
+		t,
+		"pay-confirm-one-shop",
+		map[string]int{"BEGIN": 4, "COMMIT": 4, "INSERT": 2, "SELECT": 7, "UPDATE": 4, "WITH": 1},
+	)
 	f.calls.assert(t, "pay-confirm-one-shop", map[string]int{"stub_payment": 1})
 }
 

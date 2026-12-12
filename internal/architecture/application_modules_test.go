@@ -64,6 +64,9 @@ func allowedApplicationImport(source, target, file string) bool {
 		return true
 	}
 	switch target {
+	// Исполнитель outbox зависит от контекстов только через переданные обработчики.
+	case "taskexecutor":
+		return source == "checkout" || source == "moneyrefund"
 	case "offerview":
 		return source == "buyer" || source == "cart" || source == "catalog" || source == "promotion"
 	case "pricing":

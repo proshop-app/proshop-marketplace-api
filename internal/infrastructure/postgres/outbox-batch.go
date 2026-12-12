@@ -26,19 +26,14 @@ const (
 		WHERE a.tenant IS NOT NULL OR NOT marketplace_store_task(t.kind)
 		` + mergePendingTasks
 
-	// resolveTasks удаляет выполненные задачи и сохраняет повторы и карантин одним оператором.
-	resolveTasks = `
-		WITH results AS (
-			SELECT * FROM jsonb_to_recordset($1::jsonb)
-			AS r(id bigint, attempts integer, at timestamptz, next_at timestamptz, error text, failure_reason text,
-				unknown_failures integer, pause_key text, pause_until timestamptz)
-		), done AS (
+	// Общие команды отметки аренды для пакета задач и адресной доставки возврата.
+	deleteResolvedTasks = `
 			DELETE FROM outbox o
 			USING results r
 			WHERE o.id = r.id AND o.attempts = r.attempts AND o.attempts > 0 AND o.failed_at IS NULL
 				AND r.next_at IS NULL AND r.failure_reason = ''
-			RETURNING o.id, o.kind
-		), kept AS (
+		`
+	keepResolvedTasks = `
 			UPDATE outbox o
 			SET unknown_failures = NULLIF(r.unknown_failures, 0),
 				next_at = COALESCE(r.next_at, o.next_at),
@@ -48,6 +43,19 @@ const (
 			FROM results r
 			WHERE o.id = r.id AND o.attempts = r.attempts AND o.attempts > 0 AND o.failed_at IS NULL
 				AND (r.next_at IS NOT NULL OR r.failure_reason <> '')
+		`
+
+	// resolveTasks удаляет выполненные задачи и сохраняет повторы и карантин одним оператором.
+	resolveTasks = `
+		WITH results AS (
+			SELECT * FROM jsonb_to_recordset($1::jsonb)
+			AS r(id bigint, attempts integer, at timestamptz, next_at timestamptz, error text, failure_reason text,
+				unknown_failures integer, pause_key text, pause_until timestamptz)
+		), done AS (
+			` + deleteResolvedTasks + `
+			RETURNING o.id, o.kind
+		), kept AS (
+			` + keepResolvedTasks + `
 			RETURNING o.id, o.kind, o.failed_at, o.next_at
 		), paused AS (
 			INSERT INTO outbox_lane_pauses(lane, resume_at)

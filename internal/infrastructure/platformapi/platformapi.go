@@ -233,6 +233,9 @@ func (c *Client) callWithRefusal(
 	}
 	defer func() { _ = reply.Body.Close() }()
 
+	if reply.StatusCode == http.StatusNoContent && out == nil {
+		return nil
+	}
 	if reply.StatusCode != http.StatusOK {
 		return responseRefusal(method, path, tenantID, reply, parseRefusal)
 	}

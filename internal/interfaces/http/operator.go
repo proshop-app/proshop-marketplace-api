@@ -98,7 +98,7 @@ func (h *operatorHandlers) only(machine string, next http.HandlerFunc) http.Hand
 			}
 			principal = operator.Principal{ID: "machine", Name: "Служебный доступ", Role: operator.Role}
 		} else {
-			if operatorToken(r) == "" {
+			if h.auth == nil || operatorToken(r) == "" {
 				writeError(w, r, ErrUnauthorized)
 				return
 			}
@@ -121,9 +121,24 @@ func (h *operatorHandlers) only(machine string, next http.HandlerFunc) http.Hand
 	}
 }
 
+func (h *operatorHandlers) live(next http.HandlerFunc) http.HandlerFunc {
+	return h.only("", func(w http.ResponseWriter, r *http.Request) {
+		if err := h.auth.RequireLive(r.Context(), operatorKey(r)); err != nil {
+			writeError(w, r, err)
+			return
+		}
+		next(w, r)
+	})
+}
+
 func (h *operatorHandlers) session(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.profileAllowed(w, r) {
+		return
+	}
+
+	if h.auth == nil {
+		writeError(w, r, operator.ErrUnauthorized)
 		return
 	}
 
@@ -150,6 +165,11 @@ func (h *operatorHandlers) session(w http.ResponseWriter, r *http.Request) {
 func (h *operatorHandlers) refresh(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.csrf(w, r) {
+		return
+	}
+
+	if h.auth == nil {
+		writeError(w, r, operator.ErrUnauthorized)
 		return
 	}
 
@@ -207,11 +227,11 @@ func (h *operatorHandlers) logout(w http.ResponseWriter, r *http.Request) {
 	if !h.csrf(w, r) {
 		return
 	}
-	err := h.auth.Logout(r.Context(), operatorKey(r))
-	if err != nil {
-		writeError(w, r, err)
-
-		return
+	if h.auth != nil {
+		if err := h.auth.Logout(r.Context(), operatorKey(r)); err != nil {
+			writeError(w, r, err)
+			return
+		}
 	}
 
 	clearOperatorCookies(w)

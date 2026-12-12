@@ -20,6 +20,10 @@ type Returns interface {
 
 type returnEvent struct {
 	Version int `json:"version"`
+	Receipt *struct {
+		returns.Receipt
+		MoneyRefundBasisVersion *int `json:"moneyRefundBasisVersion"`
+	} `json:"receipt,omitempty"`
 	returns.Snapshot
 }
 
@@ -49,10 +53,21 @@ func returnChanged(ctx context.Context, target Returns, envelope Envelope) error
 	if err != nil {
 		return err
 	}
+	var marker int
+	if event.Receipt != nil {
+		event.Snapshot.Receipt = &event.Receipt.Receipt
+		if version := event.Receipt.MoneyRefundBasisVersion; version != nil {
+			if *version != returnEventVersion {
+				return ErrInvalidPayload.WithMessage("неизвестный маркер денежной приёмки")
+			}
+			marker = *version
+		}
+	}
 	return target.ApplyEvent(ctx, appreturns.Event{
-		EventID:    envelope.EventID,
-		PurchaseID: purchase,
-		Snapshot:   event.Snapshot,
+		MoneyRefundBasisVersion: marker,
+		EventID:                 envelope.EventID,
+		PurchaseID:              purchase,
+		Snapshot:                event.Snapshot,
 	})
 }
 
