@@ -10,6 +10,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -17,7 +18,7 @@ func TestOutboxSingleKindClaimKeepsCursorWhenNothingIsDue(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	uow := postgres.NewUnitOfWork(pool)
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	enqueue(t, uow, "t1", "k1", 0)
 	enqueue(t, uow, "t2", "k2", 0)
 	enqueue(t, uow, "t3", "k3", 2)
@@ -55,8 +56,8 @@ func TestOutboxLeaseExcludesAnotherWorkerPastTenSeconds(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	uow := postgres.NewUnitOfWork(pool)
-	first := postgres.NewTaskQueue(postgres.Single(pool))
-	second := postgres.NewTaskQueue(postgres.Single(pool))
+	first := postgres.NewTaskQueue(core.Single(pool))
+	second := postgres.NewTaskQueue(core.Single(pool))
 	now := at(0)
 	enqueue(t, uow, "t1", "k1", 0)
 	request := ports.ClaimRequest{
@@ -88,7 +89,7 @@ func TestOutboxProbePrefersRecentShopWithSlots(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	uow := postgres.NewUnitOfWork(pool)
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	for i := range ports.ClaimLaneVisits {
 		enqueue(t, uow, "t1", fmt.Sprint(i), 0)
 	}
@@ -114,7 +115,7 @@ func TestOutboxOldestClaimYieldsToRecentWhenDeprioritized(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	uow := postgres.NewUnitOfWork(pool)
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	enqueue(t, uow, "t1", "k1", 0)
 	enqueue(t, uow, "t2", "k2", 1)
 	request := ports.ClaimRequest{

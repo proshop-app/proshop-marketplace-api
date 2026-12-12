@@ -1,9 +1,10 @@
-package postgres
+package core
 
 import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"sync"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -33,15 +34,16 @@ type ClassPool struct {
 	budget Budget
 }
 
-// connectionSource разделяет кэши ORM, но не удерживает соединения вне операции.
-type connectionSource struct {
+// ConnectionSource разделяет кэши ORM, но не удерживает соединения вне операции.
+type ConnectionSource struct {
 	pools       poolRouter
 	ormOnce     sync.Once
 	ormTemplate *gorm.DB
 	ormError    error
 }
 
-type gormConnection struct {
+// Connection держит сеанс GORM на одном соединении pgx.
+type Connection struct {
 	orm        *gorm.DB
 	connection *sql.Conn
 }
@@ -52,8 +54,14 @@ func Single(pool *pgxpool.Pool) *ClassPool {
 	return newClassPool(pool, poolBudget(pool))
 }
 
-func newConnectionSource(pool *ClassPool) *connectionSource {
-	return &connectionSource{pools: pool}
+// NewConnectionSource создаёт источник соединений одного класса.
+func NewConnectionSource(pool *ClassPool) *ConnectionSource {
+	return &ConnectionSource{pools: pool}
+}
+
+// NewRoutedConnectionSource выбирает пул по классу нагрузки из контекста.
+func NewRoutedConnectionSource(pools *Pools) *ConnectionSource {
+	return &ConnectionSource{pools: pools}
 }
 
 func newClassPool(pool *pgxpool.Pool, budget Budget) *ClassPool {
@@ -62,16 +70,16 @@ func newClassPool(pool *pgxpool.Pool, budget Budget) *ClassPool {
 
 func (p *ClassPool) route(context.Context) *ClassPool { return p }
 
-func (s *connectionSource) open(ctx context.Context, pool *ClassPool) (*gormConnection, error) {
+func (s *ConnectionSource) open(ctx context.Context, pool *ClassPool) (*Connection, error) {
 	connection, err := pool.db.Conn(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	result := &gormConnection{connection: connection}
+	result := &Connection{connection: connection}
 	orm, err := s.session(ctx, connection)
 	if err != nil {
-		result.close()
+		result.Close(ctx)
 
 		return nil, err
 	}
@@ -80,25 +88,38 @@ func (s *connectionSource) open(ctx context.Context, pool *ClassPool) (*gormConn
 	return result, nil
 }
 
-func (s *connectionSource) begin(ctx context.Context, pool *ClassPool) (*gormConnection, error) {
+// Begin берёт соединение нужного класса и начинает транзакцию в пределах его срока.
+func (s *ConnectionSource) Begin(ctx context.Context) (*Connection, context.Context, context.CancelFunc, error) {
+	pool := s.pools.route(ctx)
+	ctx, cancel := context.WithTimeout(ctx, pool.budget.Transaction)
+	connection, err := s.begin(ctx, pool)
+	if err != nil {
+		cancel()
+		return nil, nil, nil, err
+	}
+
+	return connection, ctx, cancel, nil
+}
+
+func (s *ConnectionSource) begin(ctx context.Context, pool *ClassPool) (*Connection, error) {
 	connection, err := s.open(ctx, pool)
 	if err != nil {
 		return nil, err
 	}
 
 	connection.orm = connection.orm.Begin()
-	if connection.orm.Error != nil {
-		connection.close()
-
-		return nil, connection.orm.Error
+	if err := connection.orm.Error; err != nil {
+		connection.Close(ctx)
+		return nil, err
 	}
+
 	// Batch использует sql.Conn той же транзакции под блокировкой database/sql.
 	connection.orm = connection.orm.Set(batchConnectionKey, connection.connection)
-
 	return connection, nil
 }
 
-func (s *connectionSource) withConnection(ctx context.Context, run func(context.Context, *gorm.DB) error) error {
+// WithConnection выполняет операцию на соединении пула с общим сроком класса.
+func (s *ConnectionSource) WithConnection(ctx context.Context, run func(context.Context, *gorm.DB) error) error {
 	pool := s.pools.route(ctx)
 	ctx, cancel := context.WithTimeout(ctx, pool.budget.Transaction)
 	defer cancel()
@@ -106,12 +127,12 @@ func (s *connectionSource) withConnection(ctx context.Context, run func(context.
 	if err != nil {
 		return err
 	}
-	defer connection.close()
+	defer connection.Close(ctx)
 
-	return connection.failure(run(ctx, connection.orm))
+	return connection.Failure(ctx, run(ctx, connection.orm))
 }
 
-func (s *connectionSource) session(ctx context.Context, connection *sql.Conn) (*gorm.DB, error) {
+func (s *ConnectionSource) session(ctx context.Context, connection *sql.Conn) (*gorm.DB, error) {
 	s.ormOnce.Do(func() {
 		dialector := &gormpostgres.Dialector{Config: &gormpostgres.Config{Conn: connection}}
 		s.ormTemplate, s.ormError = gorm.Open(dialector, &gorm.Config{
@@ -143,15 +164,20 @@ func (s *connectionSource) session(ctx context.Context, connection *sql.Conn) (*
 	return orm, nil
 }
 
-// failure — ошибка операции на соединении. Обрыв соединения (перезапуск пулера или
+// ORM возвращает сеанс GORM этого соединения.
+func (connection *Connection) ORM() *gorm.DB {
+	return connection.orm
+}
+
+// Failure классифицирует ошибку операции на соединении. Обрыв соединения (перезапуск пулера или
 // базы, сеть) без своего класса — ErrUnavailable: вызывающие повторяют временный сбой
 // (errs.RetryKindOf), а не считают его внутренней ошибкой. Ошибка со своим классом
 // остаётся как есть, как и истёкший срок операции: pgx закрывает соединение и при отмене.
-func (connection *gormConnection) failure(err error) error {
+func (connection *Connection) Failure(ctx context.Context, err error) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-	if _, classified := errs.As(err); classified || !connection.lost() {
+	if _, classified := errs.As(err); classified || !connection.lost(ctx) {
 		return err
 	}
 	return ErrUnavailable.Wrap(err)
@@ -159,17 +185,22 @@ func (connection *gormConnection) failure(err error) error {
 
 // lost — соединение закрыто драйвером: pgx закрывает его при потере связи и FATAL
 // сервера. database/sql, не отдающий соединение, тоже значит, что оно потеряно.
-func (connection *gormConnection) lost() bool {
+func (connection *Connection) lost(ctx context.Context) bool {
 	lost := true
-	_ = connection.connection.Raw(func(driverConn any) error {
+	err := connection.connection.Raw(func(driverConn any) error {
 		conn, ok := driverConn.(*stdlib.Conn)
 		lost = !ok || conn.Conn().IsClosed()
 		return nil
 	})
+	if err != nil && !errors.Is(err, sql.ErrConnDone) {
+		slog.ErrorContext(ctx, "Не удалось проверить соединение PostgreSQL", "err", err)
+	}
 	return lost
 }
 
-// close возвращает соединение пулу.
-func (connection *gormConnection) close() {
-	_ = connection.connection.Close()
+// Close возвращает соединение пулу. Повторное закрытие после commit допустимо.
+func (connection *Connection) Close(ctx context.Context) {
+	if err := connection.connection.Close(); err != nil && !errors.Is(err, sql.ErrConnDone) {
+		slog.ErrorContext(ctx, "Не удалось вернуть соединение PostgreSQL в пул", "err", err)
+	}
 }

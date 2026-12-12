@@ -9,6 +9,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
@@ -36,7 +37,7 @@ func TestLostConnectionInsideTransactionIsUnavailable(t *testing.T) {
 		}
 		return tx.StoreCards().Lock(ctx, "second")
 	})
-	if !errors.Is(err, postgres.ErrUnavailable) || errs.RetryKindOf(err) != errs.RetryTransient {
+	if !errors.Is(err, core.ErrUnavailable) || errs.RetryKindOf(err) != errs.RetryTransient {
 		t.Fatalf("обрыв соединения — временный сбой хранилища: %v", err)
 	}
 	// Повтор обычным путём получает живое соединение пула.
@@ -51,7 +52,7 @@ func TestLostConnectionInsideTransactionIsUnavailable(t *testing.T) {
 func TestStatementErrorKeepsItsClass(t *testing.T) {
 	pool := testPool(t)
 	err := postgres.NewUnitOfWork(pool).Do(context.Background(), func(context.Context, ports.Tx) error {
-		return postgres.ErrUnavailable.WithMessage("своя причина")
+		return core.ErrUnavailable.WithMessage("своя причина")
 	})
 	if errs.CodeOf(err) != errs.Unavailable {
 		t.Fatal(err)

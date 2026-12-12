@@ -33,6 +33,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/identityhub"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/random"
 	cache "github.com/proshop-app/proshop-marketplace/internal/infrastructure/redis"
@@ -65,7 +66,7 @@ func formTokens(
 
 	return appidentity.NewTokens(
 		gateway,
-		postgres.NewIdentityMappings(postgres.Single(pool), hubURL+"/realms/"+realm, client),
+		postgres.NewIdentityMappings(core.Single(pool), hubURL+"/realms/"+realm, client),
 		cache.NewIdentityRefreshes(redis, "idh05-forms:"+client+":"+string(random.IDs{}.NewUUID())+":"),
 		cipher,
 		random.IDs{},

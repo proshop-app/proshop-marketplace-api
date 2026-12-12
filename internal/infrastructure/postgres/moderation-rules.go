@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -39,7 +40,7 @@ func newModerationRules(
 // Current согласует список фраз с ревизией правил.
 func (r *ModerationRules) Current(ctx context.Context) (moderation.Rules, error) {
 	var revision int64
-	if err := rawSQL(ctx, r.db, readModerationRules).Row().Scan(&revision); err != nil {
+	if err := core.RawSQL(ctx, r.db, readModerationRules).Row().Scan(&revision); err != nil {
 		return moderation.Rules{}, err
 	}
 
@@ -48,7 +49,7 @@ func (r *ModerationRules) Current(ctx context.Context) (moderation.Rules, error)
 
 func (r *ModerationRules) load(ctx context.Context, revision int64) (moderation.Rules, error) {
 	rules := moderation.Rules{Revision: revision, Phrases: []moderation.StopPhrase{}}
-	rows, err := rawSQL(ctx, r.db, listModerationPhrases).Rows()
+	rows, err := core.RawSQL(ctx, r.db, listModerationPhrases).Rows()
 	if err != nil {
 		return rules, err
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -29,14 +30,15 @@ func (r *StoreCards) SetOfferVisibility(
 ) (bool, error) {
 	var changed bool
 	fromParticipant := source == ports.ShopVisibilityParticipant
-	err := rawSQL(ctx, r.db, recordOfferVisibility, string(tenant), fromParticipant, available).Row().Scan(&changed)
+	row := core.RawSQL(ctx, r.db, recordOfferVisibility, string(tenant), fromParticipant, available).Row()
+	err := row.Scan(&changed)
 	return changed, err
 }
 
 // OfferVisibility читает текущую дельту предложений магазина.
 func (r *StoreCards) OfferVisibility(ctx context.Context, tenant ids.TenantID) (ports.ShopOfferVisibility, error) {
 	change := ports.ShopOfferVisibility{TenantID: tenant}
-	err := rawSQL(ctx, r.db, selectOfferVisibility, string(tenant)).Row().Scan(&change.Revision, &change.Hidden)
+	err := core.RawSQL(ctx, r.db, selectOfferVisibility, string(tenant)).Row().Scan(&change.Revision, &change.Hidden)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
@@ -49,7 +51,7 @@ func (r *StoreCards) ChangedOfferVisibility(
 	after ids.TenantID,
 	limit int,
 ) ([]ports.ShopOfferVisibility, error) {
-	rows, err := rawSQL(ctx, r.db, selectChangedOfferVisibility, string(after), limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectChangedOfferVisibility, string(after), limit).Rows()
 	if err != nil {
 		return nil, err
 	}

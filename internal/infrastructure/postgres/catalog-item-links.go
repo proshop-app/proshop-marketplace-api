@@ -10,6 +10,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const itemCandidatesSQL = `
@@ -136,7 +137,7 @@ func (r itemLinks) Candidates(ctx context.Context, inputs []catalog.ItemInput) (
 	if err != nil {
 		return nil, err
 	}
-	rows, err := rawSQL(ctx, r.db, itemCandidatesSQL, string(data)).Rows()
+	rows, err := core.RawSQL(ctx, r.db, itemCandidatesSQL, string(data)).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -210,7 +211,7 @@ func (r itemLinks) SaveLinks(ctx context.Context, links []ports.ItemLink) error 
 		return err
 	}
 	var retry bool
-	if err := rawSQL(ctx, r.db, saveItemLinksSQL, string(data)).Row().Scan(&retry); err != nil {
+	if err := core.RawSQL(ctx, r.db, saveItemLinksSQL, string(data)).Row().Scan(&retry); err != nil {
 		return err
 	}
 	if retry {
@@ -220,7 +221,7 @@ func (r itemLinks) SaveLinks(ctx context.Context, links []ports.ItemLink) error 
 }
 
 func (r itemLinks) ClaimUnassigned(ctx context.Context, limit int) ([]catalog.ProductState, error) {
-	rows, err := rawSQL(ctx, r.db, unassignedItemsSQL, limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, unassignedItemsSQL, limit).Rows()
 	if err != nil {
 		return nil, err
 	}

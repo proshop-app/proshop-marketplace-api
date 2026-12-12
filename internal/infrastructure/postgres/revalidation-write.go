@@ -11,6 +11,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -180,7 +181,7 @@ func (r *Revalidations) saveRevalidation(
 	if len(items) == 0 {
 		return nil, nil
 	}
-	if _, err := execSQL(ctx, r.db, revalidationSavepoint); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, revalidationSavepoint); err != nil {
 		return nil, err
 	}
 	err := r.writeRevalidation(ctx, items)
@@ -190,10 +191,10 @@ func (r *Revalidations) saveRevalidation(
 	if !permanentRevalidationSQL(err) {
 		return nil, err
 	}
-	if _, rollbackErr := execSQL(ctx, r.db, revalidationRollback); rollbackErr != nil {
+	if _, rollbackErr := core.ExecSQL(ctx, r.db, revalidationRollback); rollbackErr != nil {
 		return nil, rollbackErr
 	}
-	if _, releaseErr := execSQL(ctx, r.db, revalidationRelease); releaseErr != nil {
+	if _, releaseErr := core.ExecSQL(ctx, r.db, revalidationRelease); releaseErr != nil {
 		return nil, releaseErr
 	}
 	if len(items) == 1 {
@@ -208,7 +209,7 @@ func (r *Revalidations) saveRevalidation(
 }
 
 func (r *Revalidations) releaseRevalidation(ctx context.Context, items []preparedRevalidation) error {
-	if _, err := execSQL(ctx, r.db, revalidationRelease); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, revalidationRelease); err != nil {
 		return err
 	}
 	for _, item := range items {
@@ -250,7 +251,7 @@ func (r *Revalidations) writeRevalidation(ctx context.Context, items []preparedR
 	if err != nil {
 		return err
 	}
-	_, err = execSQL(ctx, r.db, insertRevalidationTasks, string(raw))
+	_, err = core.ExecSQL(ctx, r.db, insertRevalidationTasks, string(raw))
 	return err
 }
 
@@ -262,7 +263,7 @@ func (r *Revalidations) writeRevalidationRows(ctx context.Context, query string,
 	if err != nil {
 		return err
 	}
-	count, err := execSQL(ctx, r.db, query, string(raw))
+	count, err := core.ExecSQL(ctx, r.db, query, string(raw))
 	if err != nil {
 		return err
 	}

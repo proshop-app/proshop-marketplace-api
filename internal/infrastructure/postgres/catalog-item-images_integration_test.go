@@ -9,6 +9,7 @@ import (
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -34,7 +35,7 @@ func TestCatalogItemCreatorImages(t *testing.T) {
 	if a.item != b.item || a.source != "exact_match" || b.source != "created" {
 		t.Fatal(a, b)
 	}
-	projection := postgres.NewItemProjection(postgres.Single(f.pool), itemTestImageOrigin)
+	projection := postgres.NewItemProjection(core.Single(f.pool), itemTestImageOrigin)
 	docs, err := projection.PendingItems(ctx, 10)
 	if err != nil || len(docs) != 1 || docs[0].Item == nil {
 		t.Fatal(docs, err)

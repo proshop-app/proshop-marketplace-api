@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 // selectOutboxRetryStats читает только покрывающий индекс повторов, включая их аренды.
@@ -18,10 +19,10 @@ const selectOutboxRetryStats = `SELECT kind, count(*), min(created_at)
 // RetryStats возвращает один срез по видам, независимо от срока следующей попытки.
 func (q *TaskQueue) RetryStats(ctx context.Context) ([]ports.TaskRetryStats, error) {
 	stats := []ports.TaskRetryStats{}
-	err := q.source.withConnection(
+	err := q.source.WithConnection(
 		ctx,
 		func(ctx context.Context, db *gorm.DB) error {
-			rows, err := rawSQL(ctx, db, selectOutboxRetryStats).Rows()
+			rows, err := core.RawSQL(ctx, db, selectOutboxRetryStats).Rows()
 			if err != nil {
 				return err
 			}

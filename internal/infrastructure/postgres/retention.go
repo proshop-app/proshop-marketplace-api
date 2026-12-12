@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -46,12 +47,12 @@ const (
 
 // Retention — чистка служебных записей пачками, чтобы не держать долгих блокировок.
 type Retention struct {
-	source *connectionSource
+	source *core.ConnectionSource
 }
 
 // NewRetention — чистка поверх пула.
-func NewRetention(pool *ClassPool) *Retention {
-	return &Retention{source: newConnectionSource(pool)}
+func NewRetention(pool *core.ClassPool) *Retention {
+	return &Retention{source: core.NewConnectionSource(pool)}
 }
 
 // Purge удаляет записи старше границ.
@@ -75,7 +76,7 @@ func (r *Retention) Purge(ctx context.Context, request ports.PurgeRequest) (port
 		{sql: purgePromotionViews, before: request.PromotionBefore, count: &result.PromotionViews},
 	}
 
-	err = r.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+	err = r.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
 		for _, step := range steps {
 			if *step.count, err = r.purge(ctx, db, step.sql, step.before, request.Batch); err != nil {
 				return err
@@ -93,7 +94,7 @@ func (r *Retention) purge(ctx context.Context, db *gorm.DB, sql string, before t
 	var total int64
 
 	for {
-		affected, err := execSQL(ctx, db, sql, before, batch)
+		affected, err := core.ExecSQL(ctx, db, sql, before, batch)
 		if err != nil {
 			return total, fmt.Errorf("чистка: %w", err)
 		}

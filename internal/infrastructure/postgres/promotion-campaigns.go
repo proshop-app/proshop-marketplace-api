@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -66,7 +67,7 @@ func scanPromotion(row rowScanner) (*promotion.Campaign, error) {
 	var raw []byte
 	var price, amount int64
 	if err := row.Scan(&raw, &price, &amount); err != nil {
-		if notFound(err) {
+		if core.NotFound(err) {
 			return nil, promotion.ErrNotFound
 		}
 		return nil, err
@@ -82,17 +83,17 @@ func scanPromotion(row rowScanner) (*promotion.Campaign, error) {
 
 // Get читает размещение с проверкой области доступа.
 func (r *Promotions) Get(ctx context.Context, id ids.UUID) (*promotion.Campaign, error) {
-	return scanPromotion(rawSQL(ctx, r.db, promotionGet, id).Row())
+	return scanPromotion(core.RawSQL(ctx, r.db, promotionGet, id).Row())
 }
 
 // List возвращает страницу размещений и полное число совпадений.
 func (r *Promotions) List(ctx context.Context, f promotion.Filter) ([]promotion.CampaignState, int, error) {
 	args := []any{f.Status, f.Kind, f.TenantID, f.PlacementCode, f.From, f.To, f.ProductID}
 	var total int
-	if err := rawSQL(ctx, r.db, promotionTotal, args...).Row().Scan(&total); err != nil {
+	if err := core.RawSQL(ctx, r.db, promotionTotal, args...).Row().Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := rawSQL(ctx, r.db, promotionList, append(args, f.Limit, f.Offset)...).Rows()
+	rows, err := core.RawSQL(ctx, r.db, promotionList, append(args, f.Limit, f.Offset)...).Rows()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -140,7 +141,7 @@ func (r *Promotions) Save(ctx context.Context, c *promotion.Campaign) error {
 		query = promotionUpdate
 		args = append(args, c.Origin().Version, c.Origin().Status)
 	}
-	tag, err := execSQL(ctx, r.db, query, args...)
+	tag, err := core.ExecSQL(ctx, r.db, query, args...)
 	if err != nil {
 		return err
 	}
@@ -159,7 +160,7 @@ func (r *Promotions) Occupancy(
 	weeks []string,
 	exclude ids.UUID,
 ) ([]promotion.Week, error) {
-	rows, err := rawSQL(
+	rows, err := core.RawSQL(
 		ctx,
 		r.db,
 		promotionOccupancy,
@@ -218,7 +219,7 @@ func (r *Promotions) Select(ctx context.Context, q promotion.Selection) ([]promo
 	if q.ByID {
 		order = promotionSelectCursor
 	}
-	rows, err := rawSQL(ctx, r.db, query+order, args...).Rows()
+	rows, err := core.RawSQL(ctx, r.db, query+order, args...).Rows()
 	if err != nil {
 		return nil, err
 	}

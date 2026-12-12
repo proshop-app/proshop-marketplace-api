@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -39,8 +40,8 @@ type OperatorUpdates struct {
 }
 
 // NewOperatorUpdates использует пул запросов оператора.
-func NewOperatorUpdates(pool *ClassPool) *OperatorUpdates {
-	return &OperatorUpdates{pool: pool.pool}
+func NewOperatorUpdates(pool *core.ClassPool) *OperatorUpdates {
+	return &OperatorUpdates{pool: pool.Native()}
 }
 
 // ReadOperatorUpdates читает версии и счётчики в одном снимке PostgreSQL.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -21,7 +22,7 @@ func (r *References) CandidateEntryIDs(
 	excluded []ids.UUID,
 	limit int,
 ) ([]ids.UUID, error) {
-	rows, err := rawSQL(ctx, r.db, selectReviewCandidates, dictionary, uuidStrings(excluded), limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectReviewCandidates, dictionary, uuidStrings(excluded), limit).Rows()
 	if err != nil {
 		return nil, fmt.Errorf("кандидаты словаря %s: %w", dictionary, err)
 	}

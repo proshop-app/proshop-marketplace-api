@@ -182,7 +182,6 @@ lines internal/infrastructure/postgres/Checkouts.Add	46
 lines internal/infrastructure/postgres/Checkouts.List	59
 lines internal/infrastructure/postgres/Checkouts.PickupHistory	42
 lines internal/infrastructure/postgres/Checkouts.ReconcileDue	42
-lines internal/infrastructure/postgres/IndexRebuildLock.WithLock	60
 lines internal/infrastructure/postgres/ItemContentSource.CopyableVariants	48
 lines internal/infrastructure/postgres/ModerationCases.Save	55
 lines internal/infrastructure/postgres/Offers.tileRows	45
@@ -198,7 +197,7 @@ lines internal/infrastructure/postgres/Registry.Save	41
 lines internal/infrastructure/postgres/StoreCards.Rollup	44
 lines internal/infrastructure/postgres/StoreCards.Save	52
 lines internal/infrastructure/postgres/TaskQueue.NextWorkByKind	42
-lines internal/infrastructure/postgres/UnitOfWork.Do	62
+lines internal/infrastructure/postgres/UnitOfWork.Do	60
 lines internal/infrastructure/postgres/claimOutboxTasks	56
 lines internal/infrastructure/postgres/domainState	47
 lines internal/infrastructure/postgres/groupRow.checkoutGroup	42
@@ -210,7 +209,6 @@ lines internal/infrastructure/postgres/readItemDocument	48
 lines internal/infrastructure/postgres/refundWrites.SaveOperation	47
 lines internal/infrastructure/postgres/repairMigrationIndexes	52
 lines internal/infrastructure/postgres/scanParticipant	53
-lines internal/infrastructure/postgres/sendBatch	45
 lines internal/infrastructure/postgres/storageState	47
 lines internal/infrastructure/postgres/tenantDeleteQuery	46
 lines internal/infrastructure/redis/IdentityRefreshes.Claim	56
@@ -441,7 +439,6 @@ parameters internal/infrastructure/postgres/TaskQueue.Retry	5
 parameters internal/infrastructure/postgres/decodeOfferStatus	5
 parameters internal/infrastructure/postgres/readDecision	5
 parameters internal/infrastructure/postgres/saveDecision	6
-parameters internal/infrastructure/postgres/saved	6
 parameters internal/infrastructure/redis/Limiter.AllowN	5
 parameters internal/infrastructure/searchapi/Index.request	5
 parameters internal/infrastructure/searchapi/Index.requestWith	8

@@ -21,6 +21,7 @@ import (
 	domaintaxonomy "github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/redis"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/taxonomydata"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
@@ -167,7 +168,7 @@ func applyCommand(
 	defer stop()
 	ctx, cancel := context.WithTimeout(signalCtx, commandTimeout)
 	defer cancel()
-	pool, err := postgres.OpenCommand(ctx, database.Direct(), postgres.Budget(database.Maintenance))
+	pool, err := core.OpenCommand(ctx, database.Direct(), core.Budget(database.Maintenance))
 	if err != nil {
 		return failure(diagnostics, "не удалось подключиться к PostgreSQL", 1)
 	}

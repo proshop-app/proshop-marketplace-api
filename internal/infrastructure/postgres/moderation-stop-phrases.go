@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -15,10 +16,10 @@ const (
 // AddPhrase увеличивает ревизию только после добавления уникального ключа.
 func (r *ModerationRules) AddPhrase(ctx context.Context, p moderation.StopPhrase) error {
 	var revision int64
-	if err := rawSQL(ctx, r.db, lockModerationRules).Row().Scan(&revision); err != nil {
+	if err := core.RawSQL(ctx, r.db, lockModerationRules).Row().Scan(&revision); err != nil {
 		return err
 	}
-	affected, err := execSQL(
+	affected, err := core.ExecSQL(
 		ctx,
 		r.db,
 		insertModerationPhrase,
@@ -34,20 +35,20 @@ func (r *ModerationRules) AddPhrase(ctx context.Context, p moderation.StopPhrase
 	if affected == 0 {
 		return moderation.ErrPhraseExists
 	}
-	_, err = execSQL(ctx, r.db, bumpModerationRules)
+	_, err = core.ExecSQL(ctx, r.db, bumpModerationRules)
 	return err
 }
 
 // RemovePhrase увеличивает ревизию только после фактического удаления.
 func (r *ModerationRules) RemovePhrase(ctx context.Context, key string) (bool, error) {
 	var revision int64
-	if err := rawSQL(ctx, r.db, lockModerationRules).Row().Scan(&revision); err != nil {
+	if err := core.RawSQL(ctx, r.db, lockModerationRules).Row().Scan(&revision); err != nil {
 		return false, err
 	}
-	affected, err := execSQL(ctx, r.db, deleteModerationPhrase, key)
+	affected, err := core.ExecSQL(ctx, r.db, deleteModerationPhrase, key)
 	if err != nil || affected == 0 {
 		return false, err
 	}
-	_, err = execSQL(ctx, r.db, bumpModerationRules)
+	_, err = core.ExecSQL(ctx, r.db, bumpModerationRules)
 	return true, err
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moneyrefund"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -42,19 +43,19 @@ const (
 
 // RefundQueries читает адресные денежные проекции из PostgreSQL.
 type RefundQueries struct {
-	pool       *ClassPool
-	background *ClassPool
+	pool       *core.ClassPool
+	background *core.ClassPool
 }
 
 // NewRefundQueries разделяет HTTP-чтения и доставку проекций по пулам нагрузки.
-func NewRefundQueries(pool, background *ClassPool) *RefundQueries {
+func NewRefundQueries(pool, background *core.ClassPool) *RefundQueries {
 	return &RefundQueries{pool: pool, background: background}
 }
 
 // List читает страницу операций по курсору и фильтрам.
 func (r *RefundQueries) List(ctx context.Context, f ports.RefundFilter) ([]moneyrefund.Operation, error) {
 	query, args := refundPageQuery(f)
-	rows, err := r.pool.pool.Query(ctx, query, args...)
+	rows, err := r.pool.Native().Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +107,7 @@ func readRefundPageItem(row returnScanner) (moneyrefund.Operation, error) {
 
 // Detail возвращает адресную карточку и ограниченную историю попыток.
 func (r *RefundQueries) Detail(ctx context.Context, id ids.UUID) (ports.RefundWork, error) {
-	item, err := readMoneyRefundWork(r.pool.pool.QueryRow(ctx, selectMoneyRefundDetail, id))
+	item, err := readMoneyRefundWork(r.pool.Native().QueryRow(ctx, selectMoneyRefundDetail, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return item, moneyrefund.ErrNotFound
 	}
@@ -115,7 +116,7 @@ func (r *RefundQueries) Detail(ctx context.Context, id ids.UUID) (ports.RefundWo
 
 // Attempts читает не больше одной страницы истории попыток.
 func (r *RefundQueries) Attempts(ctx context.Context, id ids.UUID, before, limit int) ([]moneyrefund.Attempt, error) {
-	rows, err := r.pool.pool.Query(ctx, listMoneyRefundAttempts, id, before, limit)
+	rows, err := r.pool.Native().Query(ctx, listMoneyRefundAttempts, id, before, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +138,7 @@ func (r *RefundQueries) Attempts(ctx context.Context, id ids.UUID, before, limit
 
 // Projection читает готовые компактные данные для одной доставки продавцу.
 func (r *RefundQueries) Projection(ctx context.Context, id ids.UUID) (ports.RefundProjection, error) {
-	row := r.background.pool.QueryRow(ctx, selectMoneyRefundProjection, id)
+	row := r.background.Native().QueryRow(ctx, selectMoneyRefundProjection, id)
 	var result ports.RefundProjection
 	var view, summary []byte
 	var confirmed bool

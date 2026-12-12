@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -24,18 +25,23 @@ const (
 // ScheduledWork сочетает исключительное владение с общим интервалом между стартами реплик.
 // Advisory lock не даёт истёкшему интервалу запустить второй долгий проход.
 type ScheduledWork struct {
-	lock     *IndexRebuildLock
-	source   *connectionSource
+	lock     *core.SessionLock
+	source   *core.ConnectionSource
 	name     string
 	interval time.Duration
 }
 
 // NewScheduledWork привязывает общее расписание к часам базы, без ожидания занятого
 // владельца: интервал берётся пулом класса, блокировка прохода — прямым сеансом.
-func NewScheduledWork(pool *ClassPool, sessions *DirectSessions, name string, interval time.Duration) *ScheduledWork {
+func NewScheduledWork(
+	pool *core.ClassPool,
+	sessions *core.DirectSessions,
+	name string,
+	interval time.Duration,
+) *ScheduledWork {
 	return &ScheduledWork{
-		lock:     &IndexRebuildLock{sessions: sessions, name: name},
-		source:   newConnectionSource(pool),
+		lock:     core.NewSessionLock(sessions, name),
+		source:   core.NewConnectionSource(pool),
 		name:     name,
 		interval: interval,
 	}
@@ -59,8 +65,8 @@ func (s *ScheduledWork) WithLock(ctx context.Context, run func(context.Context) 
 
 // Release возвращает интервал после прерванного прохода.
 func (s *ScheduledWork) Release(ctx context.Context) error {
-	return s.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		_, err := execSQL(ctx, db, releaseScheduledWork, s.name)
+	return s.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+		_, err := core.ExecSQL(ctx, db, releaseScheduledWork, s.name)
 		return err
 	})
 }
@@ -69,15 +75,15 @@ func (s *ScheduledWork) Release(ctx context.Context) error {
 // интервал реплика узнаёт чтением: холостая попытка не пишет в базу.
 func (s *ScheduledWork) claim(ctx context.Context) (bool, error) {
 	var claimed bool
-	err := s.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+	err := s.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
 		var taken bool
-		if err := rawSQL(ctx, db, intervalTaken, s.name).Row().Scan(&taken); err != nil {
+		if err := core.RawSQL(ctx, db, intervalTaken, s.name).Row().Scan(&taken); err != nil {
 			return err
 		}
 		if taken {
 			return nil
 		}
-		affected, err := execSQL(ctx, db, claimScheduledWork, s.name, s.interval.Seconds())
+		affected, err := core.ExecSQL(ctx, db, claimScheduledWork, s.name, s.interval.Seconds())
 		claimed = affected > 0
 		return err
 	})

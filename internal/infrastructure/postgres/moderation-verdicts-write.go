@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -108,7 +109,7 @@ func (r *ModerationVerdicts) SaveMany(ctx context.Context, verdicts []*moderatio
 		return err
 	}
 	var written int64
-	if err := rawSQL(ctx, r.db, saveVerdicts, writes.args()...).Row().Scan(&written); err != nil {
+	if err := core.RawSQL(ctx, r.db, saveVerdicts, writes.args()...).Row().Scan(&written); err != nil {
 		return fmt.Errorf("вердикты: %w", err)
 	}
 	if written != int64(len(sorted)) {
@@ -125,8 +126,8 @@ func (r *ModerationVerdicts) GetMany(
 	ctx context.Context,
 	keys []ids.OfferID,
 ) (map[ids.OfferID]*moderation.Verdict, error) {
-	tenants, products := offerKeyColumns(keys)
-	rows, err := rawSQL(ctx, r.db, selectVerdictBatch, tenants, products).Rows()
+	tenants, products := core.OfferKeyColumns(keys)
+	rows, err := core.RawSQL(ctx, r.db, selectVerdictBatch, tenants, products).Rows()
 	if err != nil {
 		return nil, fmt.Errorf("пачка вердиктов: %w", err)
 	}

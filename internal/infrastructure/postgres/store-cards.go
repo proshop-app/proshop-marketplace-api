@@ -10,6 +10,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -131,20 +132,20 @@ func (r *StoreCards) CacheVersion(ctx context.Context, tenants ...ids.TenantID) 
 		}
 		query, args = getStoreCardCacheVersion, []any{keys}
 	}
-	err := rawSQL(ctx, r.db, query, args...).Row().Scan(&version)
+	err := core.RawSQL(ctx, r.db, query, args...).Row().Scan(&version)
 	return version, err
 }
 
 // Lock сериализует пересчёты магазина до чтения источников в READ COMMITTED.
 func (r *StoreCards) Lock(ctx context.Context, tenant ids.TenantID) error {
-	_, err := execSQL(ctx, r.db, lockStoreSummary, string(tenant))
+	_, err := core.ExecSQL(ctx, r.db, lockStoreSummary, string(tenant))
 	return err
 }
 
 // Hide закрывает публичные чтения, меняет поколение кэша через триггер store_cards
 // и убирает магазин из справочника поиска.
 func (r *StoreCards) Hide(ctx context.Context, tenant ids.TenantID) error {
-	_, err := execSQL(ctx, r.db, hideStoreCard, string(tenant))
+	_, err := core.ExecSQL(ctx, r.db, hideStoreCard, string(tenant))
 	return err
 }
 
@@ -163,7 +164,7 @@ func (r *StoreCards) Save(ctx context.Context, record ports.StoreRecord) error {
 		return err
 	}
 	h := record.Header
-	_, err = execSQL(
+	_, err = core.ExecSQL(
 		ctx,
 		r.db,
 		saveStoreSummary,
@@ -184,7 +185,7 @@ func (r *StoreCards) Save(ctx context.Context, record ports.StoreRecord) error {
 	if err != nil {
 		return fmt.Errorf("сводка магазина %s: %w", h.TenantID, err)
 	}
-	if _, err := execSQL(ctx, r.db, deleteStoreCategories, string(h.TenantID)); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, deleteStoreCategories, string(h.TenantID)); err != nil {
 		return err
 	}
 	if len(record.Summary.CategoryCounts) == 0 {
@@ -198,7 +199,7 @@ func (r *StoreCards) Save(ctx context.Context, record ports.StoreRecord) error {
 	if err != nil {
 		return err
 	}
-	_, err = execSQL(ctx, r.db, insertStoreCategories, string(h.TenantID), string(raw))
+	_, err = core.ExecSQL(ctx, r.db, insertStoreCategories, string(h.TenantID), string(raw))
 	return err
 }
 
@@ -206,7 +207,7 @@ func (r *StoreCards) Save(ctx context.Context, record ports.StoreRecord) error {
 func (r *StoreCards) Get(ctx context.Context, tenant ids.TenantID) (ports.StoreRecord, error) {
 	var result ports.StoreRecord
 	var summary, header, card []byte
-	err := rawSQL(ctx, r.db, getStoreSummary, string(tenant)).Row().Scan(
+	err := core.RawSQL(ctx, r.db, getStoreSummary, string(tenant)).Row().Scan(
 		&summary,
 		&header,
 		&card,
@@ -215,7 +216,7 @@ func (r *StoreCards) Get(ctx context.Context, tenant ids.TenantID) (ports.StoreR
 		&result.PagePublic,
 		&result.Summary.Sales,
 	)
-	if notFound(err) {
+	if core.NotFound(err) {
 		return result, participant.ErrNotFound
 	}
 	if err != nil {
@@ -235,8 +236,8 @@ func (r *StoreCards) Get(ctx context.Context, tenant ids.TenantID) (ports.StoreR
 func (r *StoreCards) Shop(ctx context.Context, slug string) (ports.ShopHeader, error) {
 	var result ports.ShopHeader
 	var raw []byte
-	err := rawSQL(ctx, r.db, getShopHeader, slug).Row().Scan(&raw)
-	if notFound(err) {
+	err := core.RawSQL(ctx, r.db, getShopHeader, slug).Row().Scan(&raw)
+	if core.NotFound(err) {
 		return result, participant.ErrNotFound
 	}
 	if err != nil {
@@ -254,7 +255,7 @@ func (r *StoreCards) List(ctx context.Context, category string, limit, offset in
 	if category != "" {
 		query, args = listCategoryShopCards, []any{category, limit, offset}
 	}
-	if err := rawSQL(ctx, r.db, query, args...).Row().Scan(&raw, &result.Total); err != nil {
+	if err := core.RawSQL(ctx, r.db, query, args...).Row().Scan(&raw, &result.Total); err != nil {
 		return result, err
 	}
 	err := json.Unmarshal(raw, &result.Items)
@@ -265,7 +266,7 @@ func (r *StoreCards) List(ctx context.Context, category string, limit, offset in
 func (r *StoreCards) Directory(ctx context.Context, previous int64) (ports.ShopDirectory, error) {
 	var result ports.ShopDirectory
 	var raw []byte
-	if err := rawSQL(ctx, r.db, shopDirectory, previous).Row().Scan(&result.Revision, &raw); err != nil {
+	if err := core.RawSQL(ctx, r.db, shopDirectory, previous).Row().Scan(&result.Revision, &raw); err != nil {
 		return result, err
 	}
 	if raw == nil {
@@ -300,7 +301,7 @@ func (r *StoreCards) UpdateProfile(ctx context.Context, p *participant.Participa
 	if err != nil {
 		return err
 	}
-	_, err = execSQL(
+	_, err = core.ExecSQL(
 		ctx,
 		r.db,
 		updateStoreProfile,
@@ -322,7 +323,7 @@ func (r *StoreCards) BatchPublic(ctx context.Context, tenants []ids.TenantID) ([
 	for i, tenant := range tenants {
 		keys[i] = string(tenant)
 	}
-	rows, err := rawSQL(ctx, r.db, batchPublicCards, keys).Rows()
+	rows, err := core.RawSQL(ctx, r.db, batchPublicCards, keys).Rows()
 	if err != nil {
 		return nil, err
 	}

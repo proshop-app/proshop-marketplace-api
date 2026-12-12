@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -14,7 +15,7 @@ const markSettingsChecked = `UPDATE participants SET settings_synced_at = $3
 
 // ScanIDs обходит участников без глубокого OFFSET, COUNT и загрузки профилей.
 func (r *Participants) ScanIDs(ctx context.Context, after ids.TenantID, limit int) ([]ids.TenantID, error) {
-	rows, err := rawSQL(ctx, r.db, scanParticipantIDs, string(after), limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, scanParticipantIDs, string(after), limit).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +36,7 @@ func (r *Participants) ScanIDs(ctx context.Context, after ids.TenantID, limit in
 // SettingsChecked сохраняет обещанный оператору heartbeat без перезаписи неизменившегося профиля.
 func (r *Participants) SettingsChecked(ctx context.Context, p *participant.Participant) error {
 	state := p.State()
-	affected, err := execSQL(
+	affected, err := core.ExecSQL(
 		ctx,
 		r.db,
 		markSettingsChecked,

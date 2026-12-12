@@ -63,7 +63,6 @@ bool internal/infrastructure/platformapi/sellerOrderJSON.order/creating	1
 bool internal/infrastructure/postgres/BuyerFeatures.Subscribe/enabled	1
 bool internal/infrastructure/postgres/StoreCards.Rollup/visible	1
 bool internal/infrastructure/postgres/StoreCards.SetOfferVisibility/available	1
-bool internal/infrastructure/postgres/saved/conflict	1
 bool internal/infrastructure/postgres/searchSynonyms.Current/lock	1
 bool internal/infrastructure/redis/workWatch.take/stop	1
 bool internal/infrastructure/taxonomydata/artifactSchema.source/legacy	1

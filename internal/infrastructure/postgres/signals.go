@@ -2,12 +2,14 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -62,8 +64,8 @@ type signalsRow struct {
 func (r *Signals) Get(ctx context.Context, tenantID ids.TenantID, productID ids.ProductID) (*catalog.Signals, error) {
 	var row signalsRow
 
-	err := rawSQL(ctx, r.db, selectSignals, string(tenantID), string(productID)).Row().Scan(row.targets()...)
-	if notFound(err) {
+	err := core.RawSQL(ctx, r.db, selectSignals, string(tenantID), string(productID)).Row().Scan(row.targets()...)
+	if core.NotFound(err) {
 		return nil, catalog.ErrSignalsNotFound
 	}
 	if err != nil {
@@ -81,12 +83,12 @@ func (r *Signals) Save(ctx context.Context, signals *catalog.Signals) error {
 
 	if s.HasStock {
 		available = s.Available
-		stockAt = nullTime(s.StockAt)
+		stockAt = core.NullTime(s.StockAt)
 	}
 
 	if s.HasPrice {
 		price = s.Price.Kopecks()
-		priceAt = nullTime(s.PriceAt)
+		priceAt = core.NullTime(s.PriceAt)
 	}
 
 	args := []any{
@@ -102,17 +104,30 @@ func (r *Signals) Save(ctx context.Context, signals *catalog.Signals) error {
 		s.StockRevision,
 	}
 
-	if signals.OriginVersion() == 0 {
-		_, err := execSQL(ctx, r.db, insertSignals, args...)
-		conflict := isUnique(err, "offers_pkey")
+	if err := r.writeSignals(ctx, signals.OriginVersion(), args); err != nil {
+		if errors.Is(err, catalog.ErrConflict) {
+			return err
+		}
+		return fmt.Errorf("сигналы %s/%v: %w", s.TenantID, s.ProductID, err)
+	}
+	signals.MarkSaved()
+	return nil
+}
 
-		return saved(err, conflict, signals.MarkSaved, "сигналы", s.TenantID, s.ProductID)
+func (r *Signals) writeSignals(ctx context.Context, version int64, args []any) error {
+	if version == 0 {
+		_, err := core.ExecSQL(ctx, r.db, insertSignals, args...)
+		if core.IsUnique(err, "offers_pkey") {
+			return catalog.ErrConflict
+		}
+		return err
 	}
 
-	affected, err := execSQL(ctx, r.db, updateSignals, append(args, signals.OriginVersion())...)
-	conflict := err == nil && affected == 0
-
-	return saved(err, conflict, signals.MarkSaved, "сигналы", s.TenantID, s.ProductID)
+	affected, err := core.ExecSQL(ctx, r.db, updateSignals, append(args, version)...)
+	if err == nil && affected == 0 {
+		return catalog.ErrConflict
+	}
+	return err
 }
 
 func (r *signalsRow) targets() []any {

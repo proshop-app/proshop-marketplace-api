@@ -13,6 +13,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -126,7 +127,7 @@ func (r *Checkouts) Add(ctx context.Context, c *checkout.Checkout) error {
 
 	var number int64
 
-	err = rawSQL(
+	err = core.RawSQL(
 		ctx,
 		r.db,
 		insertCheckout,
@@ -143,10 +144,10 @@ func (r *Checkouts) Add(ctx context.Context, c *checkout.Checkout) error {
 		s.Version,
 		s.CreatedAt,
 		s.UpdatedAt,
-		nullTime(s.ConfirmedAt),
+		core.NullTime(s.ConfirmedAt),
 		encodeOrderContext(s),
 	).Row().Scan(&number)
-	if isUnique(err, "checkouts_buyer_key_key") {
+	if core.IsUnique(err, "checkouts_buyer_key_key") {
 		return checkout.ErrDuplicateKey
 	}
 	if err != nil {
@@ -171,8 +172,8 @@ func (r *Checkouts) Update(ctx context.Context, c *checkout.Checkout) error {
 func (r *Checkouts) one(ctx context.Context, query string, args ...any) (*checkout.Checkout, error) {
 	var row checkoutRow
 
-	err := rawSQL(ctx, r.db, query, args...).Row().Scan(row.targets()...)
-	if notFound(err) {
+	err := core.RawSQL(ctx, r.db, query, args...).Row().Scan(row.targets()...)
+	if core.NotFound(err) {
 		return nil, checkout.ErrNotFound
 	}
 	if err != nil {

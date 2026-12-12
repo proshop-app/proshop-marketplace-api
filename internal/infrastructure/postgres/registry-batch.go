@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -16,7 +17,7 @@ func (r *Registry) Batch(ctx context.Context, keys []ids.TenantID) (map[ids.Tena
 	if len(keys) == 0 {
 		return result, nil
 	}
-	rows, err := rawSQL(ctx, r.db, batchTenants, keys).Rows()
+	rows, err := core.RawSQL(ctx, r.db, batchTenants, keys).Rows()
 	if err != nil {
 		return nil, err
 	}

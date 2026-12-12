@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -18,7 +19,7 @@ func (r *Participants) Batch(
 	for _, tenant := range tenants {
 		values = append(values, string(tenant))
 	}
-	rows, err := rawSQL(ctx, r.db, participantBatch, values).Rows()
+	rows, err := core.RawSQL(ctx, r.db, participantBatch, values).Rows()
 	if err != nil {
 		return nil, err
 	}

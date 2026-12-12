@@ -10,6 +10,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const itemContentWithCodes = `(i.content || jsonb_build_object('barcodes',ARRAY(
@@ -35,13 +36,13 @@ const confirmItemDocuments = `UPDATE catalog_items i SET index_pending=false
 
 // ItemProjection читает готовые к публикации ревизии товаров.
 type ItemProjection struct {
-	source *connectionSource
+	source *core.ConnectionSource
 	origin catalog.ImageStorageOrigin
 }
 
 // NewItemProjection соединяет источник документов с их публикацией.
-func NewItemProjection(pool *ClassPool, origin catalog.ImageStorageOrigin) *ItemProjection {
-	return &ItemProjection{source: newConnectionSource(pool), origin: origin}
+func NewItemProjection(pool *core.ClassPool, origin catalog.ImageStorageOrigin) *ItemProjection {
+	return &ItemProjection{source: core.NewConnectionSource(pool), origin: origin}
 }
 
 // PendingItems читает наиболее ранние номера с изменившейся проекцией.
@@ -56,8 +57,8 @@ func (r *ItemProjection) ItemPage(ctx context.Context, after int64, limit int) (
 
 func (r *ItemProjection) documents(ctx context.Context, query string, args ...any) ([]ports.ItemDocument, error) {
 	var result []ports.ItemDocument
-	err := r.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		rows, err := rawSQL(ctx, db, query, args...).Rows()
+	err := r.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+		rows, err := core.RawSQL(ctx, db, query, args...).Rows()
 		if err != nil {
 			return err
 		}
@@ -86,8 +87,8 @@ func (r *ItemProjection) ConfirmItems(ctx context.Context, docs []ports.ItemDocu
 			return err
 		}
 	}
-	return r.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		_, err := execSQL(ctx, db, confirmItemDocuments, ids, revs)
+	return r.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+		_, err := core.ExecSQL(ctx, db, confirmItemDocuments, ids, revs)
 		return err
 	})
 }

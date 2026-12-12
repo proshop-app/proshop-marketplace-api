@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -125,7 +126,7 @@ func (r *Offers) TilePage(ctx context.Context, page ports.TilePage) ([]ports.Til
 }
 
 func (r *Offers) tileRows(ctx context.Context, query string, args ...any) ([]ports.TileState, error) {
-	rows, err := rawSQL(ctx, r.db, query, args...).Rows()
+	rows, err := core.RawSQL(ctx, r.db, query, args...).Rows()
 	if err != nil {
 		return nil, fmt.Errorf("снимки плиток: %w", err)
 	}

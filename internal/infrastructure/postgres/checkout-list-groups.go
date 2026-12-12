@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -75,11 +76,11 @@ func (r *Checkouts) loadGroups(ctx context.Context, states []checkout.State) (_ 
 		checkoutIDs[i], versions[i] = string(state.ID), state.Version
 		byID[state.ID] = i
 	}
-	rows, err := rawSQL(ctx, r.db, selectCheckoutListGroups, checkoutIDs, versions).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectCheckoutListGroups, checkoutIDs, versions).Rows()
 	if err != nil {
 		return loadedGroups{}, fmt.Errorf("группы списка покупок: %w", err)
 	}
-	defer func() { keepRowsCloseError(&err, rows.Close()) }()
+	defer func() { core.KeepRowsCloseError(&err, rows.Close()) }()
 	if err := loaded.scan(rows, states, byID); err != nil {
 		return loadedGroups{}, err
 	}

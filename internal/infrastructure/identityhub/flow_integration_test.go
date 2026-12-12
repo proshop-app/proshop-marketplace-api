@@ -26,6 +26,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/identityhub"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/random"
 	cache "github.com/proshop-app/proshop-marketplace/internal/infrastructure/redis"
@@ -87,7 +88,7 @@ func TestRealHubBuyerFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mapping := postgres.NewIdentityMappings(postgres.Single(pool), hubURL+"/realms/marketplace", clientID)
+	mapping := postgres.NewIdentityMappings(core.Single(pool), hubURL+"/realms/marketplace", clientID)
 	prefix := "idh05:" + string(random.IDs{}.NewUUID()) + ":"
 	refreshes := cache.NewIdentityRefreshes(redis, prefix)
 	tokens := appidentity.NewTokens(gateway, mapping, refreshes, cipher, random.IDs{}, clock.System{}, time.Hour)

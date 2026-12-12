@@ -10,6 +10,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -106,8 +107,8 @@ func (r *Products) get(
 	productID ids.ProductID,
 ) (*catalog.Product, error) {
 	var row productRow
-	err := rawSQL(ctx, r.db, query, string(tenantID), string(productID)).Row().Scan(row.targets()...)
-	if notFound(err) {
+	err := core.RawSQL(ctx, r.db, query, string(tenantID), string(productID)).Row().Scan(row.targets()...)
+	if core.NotFound(err) {
 		return nil, catalog.ErrProductNotFound
 	}
 	if err != nil {

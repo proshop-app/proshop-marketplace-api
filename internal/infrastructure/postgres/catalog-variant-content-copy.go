@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/catalogitem"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -42,9 +43,9 @@ func (r *ItemContentSource) CopyableVariants(
 	}
 
 	result := make(map[int]catalogitem.VariantSourceContent, len(keys))
-	err := r.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+	err := r.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
 		args := []any{item, string(tenant), positions, tenants, products, versions, taxonomyVersions}
-		query := rawSQL(ctx, db, variantContentCopySQL, args...)
+		query := core.RawSQL(ctx, db, variantContentCopySQL, args...)
 		rows, err := query.Rows()
 		if err != nil {
 			return errItemContentSource.Wrap(err)

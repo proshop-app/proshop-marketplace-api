@@ -8,6 +8,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -127,7 +128,7 @@ func (r *Checkouts) UpdateMany(ctx context.Context, cs []*checkout.Checkout) err
 		}
 		states = append(states, c.State())
 	}
-	affected, err := execSQL(ctx, r.db, updateCheckouts, batch.args()...)
+	affected, err := core.ExecSQL(ctx, r.db, updateCheckouts, batch.args()...)
 	if err != nil {
 		return fmt.Errorf("покупки: %w", err)
 	}
@@ -158,7 +159,7 @@ func (r *Checkouts) writeGroups(ctx context.Context, sql string, states []checko
 			}
 		}
 	}
-	if _, err := execSQL(ctx, r.db, sql, batch.args()...); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, sql, batch.args()...); err != nil {
 		return fmt.Errorf("группы покупок: %w", err)
 	}
 	return nil
@@ -210,7 +211,7 @@ func (b *groupColumnsBatch) add(checkoutID string, group checkout.Group, stuckAt
 	if err != nil {
 		return err
 	}
-	tracking, err := jsonValue(group.Tracking, "")
+	tracking, err := core.JSONValue(group.Tracking, "")
 	if err != nil {
 		return err
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -51,7 +52,7 @@ func (r *Checkouts) ReconcileDue(
 	if checkoutID == "" {
 		checkoutID = firstCheckoutID
 	}
-	rows, err := rawSQL(ctx, r.db, selectReconcileDue, now, string(after.TenantID), checkoutID, limit).Rows()
+	rows, err := core.RawSQL(ctx, r.db, selectReconcileDue, now, string(after.TenantID), checkoutID, limit).Rows()
 	if err != nil {
 		return nil, fmt.Errorf("сверка заказов: %w", err)
 	}
@@ -97,7 +98,7 @@ func reconcileRevision(raw []byte) (int64, error) {
 
 // ExpireReconciliation снимает со сверки заказы, которые не двигаются дольше срока сверки.
 func (r *Checkouts) ExpireReconciliation(ctx context.Context, now time.Time) error {
-	if _, err := execSQL(ctx, r.db, expireReconciliation, now); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, expireReconciliation, now); err != nil {
 		return fmt.Errorf("срок сверки заказов: %w", err)
 	}
 	return nil

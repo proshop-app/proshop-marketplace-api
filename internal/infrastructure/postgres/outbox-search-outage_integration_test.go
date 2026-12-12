@@ -19,6 +19,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/messaging"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/searchapi"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -212,7 +213,7 @@ func newSearchOutageReplica(
 		time.Hour,
 	)
 	dispatcher := messaging.NewDispatcher(
-		postgres.NewTaskQueue(postgres.Single(pool)),
+		postgres.NewTaskQueue(core.Single(pool)),
 		clock,
 		messaging.DispatcherConfig{Batch: 4, PerTenant: 4},
 		map[string]messaging.Handler{

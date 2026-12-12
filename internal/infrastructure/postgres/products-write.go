@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -122,7 +123,7 @@ func (r *Products) SaveMany(ctx context.Context, products []*catalog.Product) er
 	if err != nil {
 		var violation *pgconn.PgError
 		if errors.As(err, &violation) && violation.ConstraintName == "catalog_products_offer_url_idx" &&
-			(violation.Code == "40001" || violation.Code == codeUniqueViolation) {
+			(violation.Code == "40001" || violation.Code == core.UniqueViolation) {
 			return catalog.ErrConflict.Wrap(err)
 		}
 		return err
@@ -138,11 +139,11 @@ func (r *Products) SaveMany(ctx context.Context, products []*catalog.Product) er
 }
 
 func (r *Products) saveURLs(ctx context.Context, writes productWrites) (_ map[ids.OfferID]string, err error) {
-	rows, err := rawSQL(ctx, r.db, saveProducts, writes.args()...).Rows()
+	rows, err := core.RawSQL(ctx, r.db, saveProducts, writes.args()...).Rows()
 	if err != nil {
 		return nil, fmt.Errorf("запись пачки товаров: %w", err)
 	}
-	defer func() { keepRowsCloseError(&err, rows.Close()) }()
+	defer func() { core.KeepRowsCloseError(&err, rows.Close()) }()
 	urls := make(map[ids.OfferID]string, len(writes.products))
 	for rows.Next() {
 		var key ids.OfferID
@@ -157,8 +158,8 @@ func (r *Products) saveURLs(ctx context.Context, writes productWrites) (_ map[id
 
 // GetMany читает товары списка одним запросом по первичному ключу.
 func (r *Products) GetMany(ctx context.Context, keys []ids.OfferID) (map[ids.OfferID]*catalog.Product, error) {
-	tenants, products := offerKeyColumns(keys)
-	rows, err := rawSQL(ctx, r.db, selectProductBatch, tenants, products).Rows()
+	tenants, products := core.OfferKeyColumns(keys)
+	rows, err := core.RawSQL(ctx, r.db, selectProductBatch, tenants, products).Rows()
 	if err != nil {
 		return nil, fmt.Errorf("пачка товаров: %w", err)
 	}

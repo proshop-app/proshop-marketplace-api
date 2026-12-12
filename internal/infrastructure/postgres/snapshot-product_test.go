@@ -19,6 +19,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moderation"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 // Только снимки идут через SQL-драйвер; прочие агрегаты — через штатный fake приложения.
@@ -76,7 +77,7 @@ func (r legacyTaxonomy) Current(ctx context.Context) (taxonomy.Definition, error
 
 func (r legacyModerationRules) Current(ctx context.Context) (moderation.Rules, error) {
 	var revision int64
-	if err := rawSQL(ctx, r.repository.db, readModerationRules).Row().Scan(&revision); err != nil {
+	if err := core.RawSQL(ctx, r.repository.db, readModerationRules).Row().Scan(&revision); err != nil {
 		return moderation.Rules{}, err
 	}
 	return r.repository.load(ctx, revision)

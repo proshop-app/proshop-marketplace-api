@@ -17,6 +17,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 type statusBatchPublisher struct {
@@ -122,7 +123,7 @@ func TestOfferStatusBatchSQLAndPartialDelivery(t *testing.T) {
 				"participant-status",
 			)
 			dispatcher := messaging.NewDispatcher(
-				postgres.NewTaskQueue(postgres.Single(traced)),
+				postgres.NewTaskQueue(core.Single(traced)),
 				clock.System{},
 				messaging.DispatcherConfig{Batch: 200, PerTenant: 200},
 				nil,

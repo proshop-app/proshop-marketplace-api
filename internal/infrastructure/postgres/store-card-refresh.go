@@ -7,6 +7,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -68,8 +69,8 @@ const (
 
 // ScheduleChanges отмечает обработанные при индексации дельты и будит сводку.
 func (r *StoreCards) ScheduleChanges(ctx context.Context, keys []ids.OfferID, at time.Time) error {
-	tenants, products := offerKeyColumns(keys)
-	affected, err := execSQL(ctx, r.db, scheduleStoreSummaryChanges, tenants, products, ports.TaskStoreCard, at)
+	tenants, products := core.OfferKeyColumns(keys)
+	affected, err := core.ExecSQL(ctx, r.db, scheduleStoreSummaryChanges, tenants, products, ports.TaskStoreCard, at)
 	if err == nil && affected > 0 && r.wake != nil {
 		r.wake(ports.TaskStoreCard, at)
 	}
@@ -85,7 +86,7 @@ func (r *StoreCards) Rollup(
 ) (ports.StoreSummaryFacts, error) {
 	var result ports.StoreSummaryFacts
 	var consumed int
-	if err := rawSQL(ctx, r.db, applyStoreSummaryPage, string(tenant), storeSummaryPageSize).
+	if err := core.RawSQL(ctx, r.db, applyStoreSummaryPage, string(tenant), storeSummaryPageSize).
 		Row().Scan(&consumed); err != nil {
 		return result, err
 	}
@@ -97,7 +98,7 @@ func (r *StoreCards) Rollup(
 	var ratings int64
 	var average float64
 	categories = append(categories, "") // Общие счётчики отмечены пустым ключом.
-	err := rawSQL(ctx, r.db, readStoreSummaryFacts, string(tenant), categories, visible).Row().Scan(
+	err := core.RawSQL(ctx, r.db, readStoreSummaryFacts, string(tenant), categories, visible).Row().Scan(
 		&result.Offers,
 		&result.VisibleOffers,
 		&result.Uncategorized,

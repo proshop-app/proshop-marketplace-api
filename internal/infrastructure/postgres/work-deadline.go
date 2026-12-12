@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -77,8 +78,8 @@ func (q *TaskQueue) NextWorkByKind(ctx context.Context, request ports.ClaimReque
 		return nil, err
 	}
 	next := map[string]time.Time{}
-	err = q.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		rows, err := rawSQL(
+	err = q.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+		rows, err := core.RawSQL(
 			ctx,
 			db,
 			nextOutboxWork,
@@ -112,8 +113,8 @@ func (q *TaskQueue) NextWorkByKind(ctx context.Context, request ports.ClaimReque
 // NextTaxonomyWork читает срок ближайшей незавершённой страницы по индексу.
 func (q *TaskQueue) NextTaxonomyWork(ctx context.Context) (time.Time, error) {
 	var next *time.Time
-	err := q.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		return rawSQL(ctx, db, nextTaxonomyWork).Row().Scan(&next)
+	err := q.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+		return core.RawSQL(ctx, db, nextTaxonomyWork).Row().Scan(&next)
 	})
 	return workTime(next), err
 }

@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -42,7 +43,7 @@ type Outbox struct {
 
 // TaskQueue — разбор outbox вне транзакций изменения.
 type TaskQueue struct {
-	source *connectionSource
+	source *core.ConnectionSource
 	wake   ports.WorkSignal
 }
 
@@ -57,7 +58,7 @@ func (o *Outbox) Enqueue(ctx context.Context, task ports.NewTask) error {
 		dedup = task.DedupKey
 	}
 
-	affected, err := execSQL(
+	affected, err := core.ExecSQL(
 		ctx,
 		o.db,
 		insertTask,
@@ -79,8 +80,8 @@ func (o *Outbox) Enqueue(ctx context.Context, task ports.NewTask) error {
 }
 
 // NewTaskQueue — очередь задач поверх пула.
-func NewTaskQueue(pool *ClassPool) *TaskQueue {
-	return &TaskQueue{source: newConnectionSource(pool)}
+func NewTaskQueue(pool *core.ClassPool) *TaskQueue {
+	return &TaskQueue{source: core.NewConnectionSource(pool)}
 }
 
 // WithWorkSignal сообщает об изменении сроков после отметки результата.
@@ -109,9 +110,9 @@ func (q *TaskQueue) Retry(ctx context.Context, id int64, attempts int, nextAt ti
 
 func (q *TaskQueue) markTask(ctx context.Context, query string, id int64, args ...any) (string, error) {
 	var kind string
-	err := q.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		err := rawSQL(ctx, db, query, append([]any{id}, args...)...).Row().Scan(&kind)
-		if notFound(err) {
+	err := q.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+		err := core.RawSQL(ctx, db, query, append([]any{id}, args...)...).Row().Scan(&kind)
+		if core.NotFound(err) {
 			return ports.ErrTaskClaimConflict
 		}
 		if err != nil {

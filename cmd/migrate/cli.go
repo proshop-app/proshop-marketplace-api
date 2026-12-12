@@ -11,6 +11,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/config"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 // command — действие с миграциями.
@@ -49,7 +50,7 @@ func run() int {
 	ctx, cancel := context.WithTimeout(ctx, db.Maintenance.Transaction)
 	defer cancel()
 
-	pool, err := postgres.OpenCommand(ctx, db.Direct(), postgres.Budget(db.Maintenance))
+	pool, err := core.OpenCommand(ctx, db.Direct(), core.Budget(db.Maintenance))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 

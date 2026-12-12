@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const purgeRevalidationFailures = `WITH page AS MATERIALIZED (
@@ -34,7 +35,7 @@ func (r *Retention) purgeRevalidationFailures(ctx context.Context, db *gorm.DB, 
 	var cursor ports.OfferKey
 	for {
 		var scanned, removed int64
-		err := rawSQL(ctx, db, purgeRevalidationFailures, cursor.TenantID, cursor.ProductID, batch).Row().Scan(
+		err := core.RawSQL(ctx, db, purgeRevalidationFailures, cursor.TenantID, cursor.ProductID, batch).Row().Scan(
 			&cursor.TenantID,
 			&cursor.ProductID,
 			&scanned,

@@ -16,6 +16,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/delivery"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/participant"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
@@ -380,7 +381,7 @@ func TestCheckouts(t *testing.T) {
 func TestLeases(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	leases := postgres.NewLeases(postgres.Single(pool))
+	leases := postgres.NewLeases(core.Single(pool))
 	if ok, err := leases.Acquire(ctx, "job", "pod-1", time.Minute); err != nil || !ok {
 		t.Fatalf("свободная аренда: %v %v", ok, err)
 	}

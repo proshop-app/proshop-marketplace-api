@@ -1,6 +1,6 @@
 //go:build integration
 
-package postgres_test
+package core_test
 
 import (
 	"context"
@@ -15,6 +15,8 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
 )
 
 // classRolePassword — пароль одноразовых ролей теста, только для локального compose.
@@ -27,11 +29,11 @@ const classRolePassword = "class-role-test"
 func classRoles(
 	t *testing.T,
 	admin *pgxpool.Pool,
-	budgets map[ports.DatabaseClass]postgres.Budget,
-) map[ports.DatabaseClass]postgres.PoolConfig {
+	budgets map[ports.DatabaseClass]core.Budget,
+) map[ports.DatabaseClass]core.PoolConfig {
 	t.Helper()
 	ctx := context.Background()
-	configs := make(map[ports.DatabaseClass]postgres.PoolConfig, len(budgets))
+	configs := make(map[ports.DatabaseClass]core.PoolConfig, len(budgets))
 	for class, budget := range budgets {
 		role := fmt.Sprintf("class_%d_%d", class, time.Now().UnixNano())
 		statements := []string{
@@ -53,7 +55,7 @@ func classRoles(
 				t.Errorf("удаление роли: %v", err)
 			}
 		})
-		configs[class] = postgres.PoolConfig{MaxConns: 1, Budget: budget, User: role, Password: classRolePassword}
+		configs[class] = core.PoolConfig{MaxConns: 1, Budget: budget, User: role, Password: classRolePassword}
 	}
 	return configs
 }
@@ -69,12 +71,13 @@ func withoutCredentials(t *testing.T, raw string) string {
 	return parsed.String()
 }
 
+// TestPooledClassesTakeBudgetFromRole проверяет сроки роли на соединении пула.
 func TestPooledClassesTakeBudgetFromRole(t *testing.T) {
-	database := testPool(t)
+	database := pgtest.Pool(t)
 	ctx := context.Background()
-	fast := postgres.Budget{Statement: 75 * time.Millisecond, Transaction: 300 * time.Millisecond}
-	slow := postgres.Budget{Statement: 10 * time.Second, Transaction: 30 * time.Second}
-	configs := classRoles(t, database, map[ports.DatabaseClass]postgres.Budget{
+	fast := core.Budget{Statement: 75 * time.Millisecond, Transaction: 300 * time.Millisecond}
+	slow := core.Budget{Statement: 10 * time.Second, Transaction: 30 * time.Second}
+	configs := classRoles(t, database, map[ports.DatabaseClass]core.Budget{
 		ports.DatabaseRead:       fast,
 		ports.DatabaseCheckout:   slow,
 		ports.DatabaseWrite:      slow,
@@ -82,8 +85,8 @@ func TestPooledClassesTakeBudgetFromRole(t *testing.T) {
 		ports.DatabaseBackground: slow,
 		ports.DatabaseOrders:     slow,
 	})
-	target := postgres.Target{URL: withoutCredentials(t, database.Config().ConnString()), Pooled: true}
-	pools, err := postgres.OpenPools(ctx, target, configs)
+	address := withoutCredentials(t, database.Config().ConnString())
+	pools, err := core.OpenPooledPools(ctx, address, configs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,10 +114,11 @@ func TestPooledClassesTakeBudgetFromRole(t *testing.T) {
 	}
 }
 
+// TestPooledClassWithForeignRoleBudgetDoesNotStart проверяет отказ старта при расхождении сроков.
 func TestPooledClassWithForeignRoleBudgetDoesNotStart(t *testing.T) {
-	database := testPool(t)
-	budget := postgres.Budget{Statement: 2 * time.Second, Transaction: 5 * time.Second}
-	configs := classRoles(t, database, map[ports.DatabaseClass]postgres.Budget{
+	database := pgtest.Pool(t)
+	budget := core.Budget{Statement: 2 * time.Second, Transaction: 5 * time.Second}
+	configs := classRoles(t, database, map[ports.DatabaseClass]core.Budget{
 		ports.DatabaseRead:       budget,
 		ports.DatabaseCheckout:   budget,
 		ports.DatabaseWrite:      budget,
@@ -123,10 +127,10 @@ func TestPooledClassWithForeignRoleBudgetDoesNotStart(t *testing.T) {
 		ports.DatabaseOrders:     budget,
 	})
 	read := configs[ports.DatabaseRead]
-	read.Budget = postgres.Budget{Statement: 750 * time.Millisecond, Transaction: 2 * time.Second}
+	read.Budget = core.Budget{Statement: 750 * time.Millisecond, Transaction: 2 * time.Second}
 	configs[ports.DatabaseRead] = read
-	target := postgres.Target{URL: withoutCredentials(t, database.Config().ConnString()), Pooled: true}
-	pools, err := postgres.OpenPools(context.Background(), target, configs)
+	address := withoutCredentials(t, database.Config().ConnString())
+	pools, err := core.OpenPooledPools(context.Background(), address, configs)
 	if err == nil {
 		pools.Close()
 		t.Fatal("роль со сроками другого класса должна остановить старт")

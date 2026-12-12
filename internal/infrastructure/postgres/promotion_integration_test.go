@@ -15,6 +15,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
@@ -436,7 +437,7 @@ func TestPromotionMigrationAndQueries(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	retention := postgres.NewRetention(postgres.Single(pool))
+	retention := postgres.NewRetention(core.Single(pool))
 	result, err := retention.Purge(ctx, ports.PurgeRequest{
 		PromotionBefore: time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC),
 		Batch:           100,

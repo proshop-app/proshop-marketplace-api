@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/identity"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
@@ -25,15 +26,15 @@ var ErrIdentityStorage = errs.New(errs.Unavailable, "identity.mapping_unavailabl
 
 // IdentityMappings — scope задан конфигурацией, а не содержимым JWT.
 type IdentityMappings struct {
-	source *connectionSource
+	source *core.ConnectionSource
 	issuer string
 	client string
 }
 
 // NewIdentityMappings отделяет mapping по issuer и backend-клиенту.
-func NewIdentityMappings(pool *ClassPool, issuer, client string) *IdentityMappings {
+func NewIdentityMappings(pool *core.ClassPool, issuer, client string) *IdentityMappings {
 	return &IdentityMappings{
-		source: newConnectionSource(pool),
+		source: core.NewConnectionSource(pool),
 		issuer: issuer,
 		client: client,
 	}
@@ -41,8 +42,8 @@ func NewIdentityMappings(pool *ClassPool, issuer, client string) *IdentityMappin
 
 // Bind никогда не перепривязывает уже известный hub subject.
 func (s *IdentityMappings) Bind(ctx context.Context, subject string, id string) error {
-	err := s.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		if _, err := execSQL(ctx, db, bindBuyerIdentity, s.issuer, s.client, subject, id); err != nil {
+	err := s.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+		if _, err := core.ExecSQL(ctx, db, bindBuyerIdentity, s.issuer, s.client, subject, id); err != nil {
 			return ErrIdentityStorage
 		}
 
@@ -67,7 +68,7 @@ func (s *IdentityMappings) Bind(ctx context.Context, subject string, id string) 
 func (s *IdentityMappings) Find(ctx context.Context, subject string) (string, error) {
 	var id string
 
-	err := s.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+	err := s.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
 		var err error
 		id, err = s.find(ctx, db, subject)
 		return err
@@ -81,8 +82,8 @@ func (s *IdentityMappings) Find(ctx context.Context, subject string) (string, er
 
 func (s *IdentityMappings) find(ctx context.Context, db *gorm.DB, subject string) (string, error) {
 	var id string
-	err := rawSQL(ctx, db, findBuyerIdentity, s.issuer, s.client, subject).Row().Scan(&id)
-	if notFound(err) {
+	err := core.RawSQL(ctx, db, findBuyerIdentity, s.issuer, s.client, subject).Row().Scan(&id)
+	if core.NotFound(err) {
 		return "", identity.ErrUnauthorized
 	}
 	if err != nil {

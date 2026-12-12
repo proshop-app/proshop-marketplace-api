@@ -9,6 +9,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/catalogitem"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const itemRecordColumns = `SELECT i.id,` + itemContentWithCodes + `,
@@ -50,7 +51,9 @@ const (
 type OperatorItems struct{ pool *pgxpool.Pool }
 
 // NewOperatorItems использует пул запросов оператора.
-func NewOperatorItems(pool *ClassPool) *OperatorItems { return &OperatorItems{pool: pool.pool} }
+func NewOperatorItems(pool *core.ClassPool) *OperatorItems {
+	return &OperatorItems{pool: pool.Native()}
+}
 
 // Item читает запись и число видимых магазинов по номеру.
 func (r *OperatorItems) Item(ctx context.Context, id int64) (catalog.ItemRecord, error) {
@@ -74,7 +77,7 @@ func readItemRecord(row pgx.Row) (catalog.ItemRecord, error) {
 		&i.Moved,
 		&i.Sellers,
 	)
-	if notFound(err) {
+	if core.NotFound(err) {
 		return i, catalog.ErrItemMissing
 	}
 	if err == nil {
@@ -189,7 +192,7 @@ func readItemConflict(row pgx.Row) (catalog.ItemConflict, error) {
 		&i.Action,
 		&i.Target,
 	)
-	if notFound(err) {
+	if core.NotFound(err) {
 		return i, catalog.ErrItemMissing
 	}
 	if err == nil {

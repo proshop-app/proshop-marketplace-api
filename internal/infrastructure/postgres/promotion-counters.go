@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -48,13 +49,13 @@ const (
 
 // AddDecision добавляет запись аудита в транзакции перехода.
 func (r *Promotions) AddDecision(ctx context.Context, id ids.UUID, d promotion.Decision) error {
-	_, err := execSQL(ctx, r.db, promotionDecisionAdd, id, d.At, d.Actor, d.Action, d.Note)
+	_, err := core.ExecSQL(ctx, r.db, promotionDecisionAdd, id, d.At, d.Actor, d.Action, d.Note)
 	return err
 }
 
 // Decisions возвращает журнал в порядке решений.
 func (r *Promotions) Decisions(ctx context.Context, id ids.UUID) ([]promotion.Decision, error) {
-	rows, err := rawSQL(ctx, r.db, promotionDecisions, id).Rows()
+	rows, err := core.RawSQL(ctx, r.db, promotionDecisions, id).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +83,7 @@ func (r *Promotions) CountEvents(
 	if err != nil {
 		return nil, err
 	}
-	rows, err := rawSQL(ctx, r.db, promotionCount, day, payload).Rows()
+	rows, err := core.RawSQL(ctx, r.db, promotionCount, day, payload).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +101,7 @@ func (r *Promotions) CountEvents(
 
 // Stats читает суточные счётчики за указанный период.
 func (r *Promotions) Stats(ctx context.Context, id ids.UUID, from, to string) ([]promotion.Counter, error) {
-	rows, err := rawSQL(ctx, r.db, promotionStats, id, from, to).Rows()
+	rows, err := core.RawSQL(ctx, r.db, promotionStats, id, from, to).Rows()
 	if err != nil {
 		return nil, err
 	}

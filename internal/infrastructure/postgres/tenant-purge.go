@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -98,7 +99,7 @@ type tenantPurgeChild struct {
 }
 
 func (r tenantPurge) Available(ctx context.Context, tenants []ids.TenantID) (map[ids.TenantID]bool, error) {
-	rows, err := rawSQL(ctx, r.db, openTenants, tenants).Rows()
+	rows, err := core.RawSQL(ctx, r.db, openTenants, tenants).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -115,13 +116,13 @@ func (r tenantPurge) Available(ctx context.Context, tenants []ids.TenantID) (map
 }
 
 func (r tenantPurge) Begin(ctx context.Context, tenant ids.TenantID) (bool, error) {
-	count, err := execSQL(ctx, r.db, beginTenantPurge, tenant)
+	count, err := core.ExecSQL(ctx, r.db, beginTenantPurge, tenant)
 	return count > 0, err
 }
 
 func (r tenantPurge) LockCursor(ctx context.Context, tenant ids.TenantID) (ports.TenantPurgeCursor, error) {
 	var cursor ports.TenantPurgeCursor
-	err := rawSQL(ctx, r.db, lockPurgeCursor, tenant).Row().Scan(
+	err := core.RawSQL(ctx, r.db, lockPurgeCursor, tenant).Row().Scan(
 		&cursor.Step,
 		&cursor.Product,
 		&cursor.IndexDone,
@@ -134,7 +135,7 @@ func (r tenantPurge) IndexPage(
 	ctx context.Context, tenant ids.TenantID, step int64, limit int,
 ) ([]ids.ProductID, bool, error) {
 	var encoded []byte
-	err := rawSQL(ctx, r.db, purgeIndexProducts, tenant, step, limit).Row().Scan(&encoded)
+	err := core.RawSQL(ctx, r.db, purgeIndexProducts, tenant, step, limit).Row().Scan(&encoded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -147,24 +148,24 @@ func (r tenantPurge) IndexPage(
 }
 
 func (r tenantPurge) DeletePage(ctx context.Context, tenant ids.TenantID, limit int) (time.Time, error) {
-	if _, err := execSQL(ctx, r.db, setPurgeTenant, tenant); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, setPurgeTenant, tenant); err != nil {
 		return time.Time{}, err
 	}
 	var resume sql.NullTime
-	err := rawSQL(ctx, r.db, purgeTenantRows, tenant, limit).Row().Scan(&resume)
+	err := core.RawSQL(ctx, r.db, purgeTenantRows, tenant, limit).Row().Scan(&resume)
 	return resume.Time, err
 }
 
 func (r tenantPurge) Finish(ctx context.Context, tenant ids.TenantID) error {
-	if _, err := execSQL(ctx, r.db, finishTenantPurge, tenant); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, finishTenantPurge, tenant); err != nil {
 		return err
 	}
-	_, err := execSQL(ctx, r.db, deletePurgeCacheVersion, tenant)
+	_, err := core.ExecSQL(ctx, r.db, deletePurgeCacheVersion, tenant)
 	return err
 }
 
 func (r tenantPurge) Advance(ctx context.Context, tenant ids.TenantID, cursor ports.TenantPurgeCursor) error {
-	_, err := execSQL(
+	_, err := core.ExecSQL(
 		ctx,
 		r.db,
 		advancePurgeCursor,

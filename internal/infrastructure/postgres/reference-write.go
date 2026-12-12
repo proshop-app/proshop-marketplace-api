@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/reference"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -59,7 +60,7 @@ func (r *References) Save(ctx context.Context, saved, deleted []*reference.Entry
 	if len(expected) == 0 {
 		return nil
 	}
-	err := sendBatch(ctx, r.db, batch, func(results pgx.BatchResults) error {
+	err := core.SendBatch(ctx, r.db, batch, func(results pgx.BatchResults) error {
 		for _, check := range expected {
 			tag, err := results.Exec()
 			if err == nil && check.conditional && tag.RowsAffected() == 0 {
@@ -105,10 +106,10 @@ func (c saveCheck) failure(err error) error {
 	switch {
 	case errors.Is(err, reference.ErrEntryChanged):
 		return err
-	case c.key != "" && isUnique(err, constraintAliasKey):
+	case c.key != "" && core.IsUnique(err, constraintAliasKey):
 		message := "написание «" + c.key + "» уже принадлежит другой записи"
 		return reference.ErrKeyTaken.WithMessage(message).Wrap(err)
-	case c.insert && isUnique(err, ""):
+	case c.insert && core.IsUnique(err, ""):
 		return reference.ErrEntryChanged.Wrap(err)
 	default:
 		return fmt.Errorf("реестр, %s: %w", c.subject, err)

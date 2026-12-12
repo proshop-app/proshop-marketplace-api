@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -347,7 +348,7 @@ func (q *TaskQueue) Claim(ctx context.Context, request ports.ClaimRequest) (port
 		}
 	}
 	var result ports.ClaimResult
-	err := q.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+	err := q.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
 		var err error
 		result, err = claimOutboxTasks(ctx, db, request)
 		return err
@@ -360,7 +361,7 @@ func claimOutboxTasks(ctx context.Context, db *gorm.DB, request ports.ClaimReque
 	if err != nil {
 		return ports.ClaimResult{}, err
 	}
-	rows, err := rawSQL(
+	rows, err := core.RawSQL(
 		ctx,
 		db,
 		claimTasks,

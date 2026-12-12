@@ -9,6 +9,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/synonyms"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -78,7 +79,7 @@ func (r *searchSynonyms) Current(ctx context.Context, lock bool) (ports.SynonymH
 	}
 	var head ports.SynonymHead
 	var terms []byte
-	err := rawSQL(ctx, r.db, query).Row().Scan(
+	err := core.RawSQL(ctx, r.db, query).Row().Scan(
 		&head.Revision,
 		&head.LastPublished,
 		&head.BudgetDay,
@@ -96,12 +97,12 @@ func (r *searchSynonyms) Current(ctx context.Context, lock bool) (ports.SynonymH
 func (r *searchSynonyms) Snapshot(ctx context.Context, known int64) (int64, []byte, error) {
 	var revision int64
 	var body []byte
-	err := rawSQL(ctx, r.db, readSynonymSnapshot, known).Row().Scan(&revision, &body)
+	err := core.RawSQL(ctx, r.db, readSynonymSnapshot, known).Row().Scan(&revision, &body)
 	return revision, body, err
 }
 
 func (r *searchSynonyms) SaveHead(ctx context.Context, h ports.SynonymHead, body []byte) error {
-	_, err := execSQL(
+	_, err := core.ExecSQL(
 		ctx,
 		r.db,
 		saveSynonymHead,
@@ -119,8 +120,8 @@ func (r *searchSynonyms) SaveHead(ctx context.Context, h ports.SynonymHead, body
 
 func (r *searchSynonyms) Find(ctx context.Context, id string) (synonyms.Entry, error) {
 	var raw []byte
-	err := rawSQL(ctx, r.db, findSynonym, id).Row().Scan(&raw)
-	if notFound(err) {
+	err := core.RawSQL(ctx, r.db, findSynonym, id).Row().Scan(&raw)
+	if core.NotFound(err) {
 		return synonyms.Entry{}, synonyms.ErrNotFound
 	}
 	var entry synonyms.Entry
@@ -157,12 +158,12 @@ func (r *searchSynonyms) Entries(
 
 func (r *searchSynonyms) LiveCount(ctx context.Context, now time.Time) (int, error) {
 	var count int
-	err := rawSQL(ctx, r.db, countLiveSynonyms, now).Row().Scan(&count)
+	err := core.RawSQL(ctx, r.db, countLiveSynonyms, now).Row().Scan(&count)
 	return count, err
 }
 
 func (r *searchSynonyms) entries(ctx context.Context, query string, args ...any) ([]synonyms.Entry, error) {
-	rows, err := rawSQL(ctx, r.db, query, args...).Rows()
+	rows, err := core.RawSQL(ctx, r.db, query, args...).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +189,7 @@ func (r *searchSynonyms) Insert(ctx context.Context, e synonyms.Entry) error {
 	if err != nil {
 		return err
 	}
-	_, err = execSQL(ctx, r.db, insertSynonym, e.ID, e.Phase, e.Version, e.ExpiresAt, e.NextCheck, string(raw))
+	_, err = core.ExecSQL(ctx, r.db, insertSynonym, e.ID, e.Phase, e.Version, e.ExpiresAt, e.NextCheck, string(raw))
 	return err
 }
 
@@ -204,7 +205,7 @@ func (r *searchSynonyms) Save(ctx context.Context, prior, e synonyms.Entry) erro
 	if e.LastCheck != nil && e.LastCheck.Outcome == synonyms.Pass {
 		passedAt = &e.LastCheck.RecordedAt
 	}
-	n, err := execSQL(
+	n, err := core.ExecSQL(
 		ctx,
 		r.db,
 		saveSynonym,
@@ -230,10 +231,10 @@ func (r *searchSynonyms) Save(ctx context.Context, prior, e synonyms.Entry) erro
 func (r *searchSynonyms) syncRule(ctx context.Context, prior synonyms.Phase, e synonyms.Entry) error {
 	switch {
 	case prior != synonyms.Active && e.Phase == synonyms.Active:
-		_, err := execSQL(ctx, r.db, insertSynonymRule, e.ID, e.Scope.ID, e.From, e.To)
+		_, err := core.ExecSQL(ctx, r.db, insertSynonymRule, e.ID, e.Scope.ID, e.From, e.To)
 		return err
 	case prior == synonyms.Active && e.Phase != synonyms.Active:
-		_, err := execSQL(ctx, r.db, deleteSynonymRule, e.ID)
+		_, err := core.ExecSQL(ctx, r.db, deleteSynonymRule, e.ID)
 		return err
 	default:
 		return nil
@@ -241,7 +242,7 @@ func (r *searchSynonyms) syncRule(ctx context.Context, prior synonyms.Phase, e s
 }
 
 func (r *searchSynonyms) RecordTransition(ctx context.Context, id string, event synonyms.Transition) error {
-	_, err := execSQL(
+	_, err := core.ExecSQL(
 		ctx,
 		r.db,
 		insertSynonymTransition,
@@ -260,6 +261,6 @@ func (r *searchSynonyms) RecordCheck(ctx context.Context, check synonyms.Check) 
 	if err != nil {
 		return err
 	}
-	_, err = execSQL(ctx, r.db, insertSynonymCheck, check.BatchID, check.ID, check.RecordedAt, string(raw))
+	_, err = core.ExecSQL(ctx, r.db, insertSynonymCheck, check.BatchID, check.ID, check.RecordedAt, string(raw))
 	return err
 }

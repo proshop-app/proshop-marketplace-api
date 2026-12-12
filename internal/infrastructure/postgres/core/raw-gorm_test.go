@@ -1,4 +1,4 @@
-package postgres
+package core
 
 import (
 	"context"
@@ -28,6 +28,7 @@ type rawSQLCase struct {
 	args  []any
 }
 
+// TestRawSQLPreservesPostgresParameters проверяет номера и параметры в SQL.
 // Raw GORM интерпретирует ? и @, а срезы обычно разворачивает в список параметров.
 // PostgreSQL-запросы репозиториев должны сохранить свой синтаксис и исходные значения.
 func TestRawSQLPreservesPostgresParameters(t *testing.T) {
@@ -99,7 +100,7 @@ func TestRawSQLPreservesPostgresParameters(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 
-			result := rawSQL(ctx, db, test.query, test.args...)
+			result := RawSQL(ctx, db, test.query, test.args...)
 			if result.Error != nil {
 				t.Fatal(result.Error)
 			}

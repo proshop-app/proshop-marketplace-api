@@ -12,12 +12,13 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/interfaces/jobs"
 )
 
 func TestScheduledWorkSkipsOtherReplicaForWholeInterval(t *testing.T) {
 	pool := testPool(t)
-	classPool, sessions := postgres.Single(pool), postgres.DirectSessionsOf(pool)
+	classPool, sessions := core.Single(pool), core.DirectSessionsOf(pool)
 	ctx := context.Background()
 	first := postgres.NewScheduledWork(classPool, sessions, "read-test", time.Hour)
 	second := postgres.NewScheduledWork(classPool, sessions, "read-test", time.Hour)
@@ -36,7 +37,7 @@ func TestScheduledWorkSkipsOtherReplicaForWholeInterval(t *testing.T) {
 
 func TestScheduledWorkDoesNotOverlapLongRunAfterInterval(t *testing.T) {
 	pool := testPool(t)
-	classPool, sessions := postgres.Single(pool), postgres.DirectSessionsOf(pool)
+	classPool, sessions := core.Single(pool), core.DirectSessionsOf(pool)
 	ctx := context.Background()
 	first := postgres.NewScheduledWork(classPool, sessions, "long-test", time.Second)
 	second := postgres.NewScheduledWork(classPool, sessions, "long-test", time.Second)
@@ -73,7 +74,7 @@ func TestScheduledWorkDoesNotOverlapLongRunAfterInterval(t *testing.T) {
 // Возвращённый интервал берёт следующая попытка любой реплики, не дожидаясь его истечения.
 func TestScheduledWorkReleaseLetsNextAttemptRun(t *testing.T) {
 	pool := testPool(t)
-	classPool, sessions := postgres.Single(pool), postgres.DirectSessionsOf(pool)
+	classPool, sessions := core.Single(pool), core.DirectSessionsOf(pool)
 	ctx := context.Background()
 	first := postgres.NewScheduledWork(classPool, sessions, "release-test", 24*time.Hour)
 	second := postgres.NewScheduledWork(classPool, sessions, "release-test", 24*time.Hour)
@@ -97,7 +98,7 @@ func TestShortSchedulesShareOneLease(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	clock := fake.NewClock(at(0))
-	leases := postgres.NewLeases(postgres.Single(pool))
+	leases := postgres.NewLeases(core.Single(pool))
 	first := jobs.NewShortSchedules(leases, "first", clock, slog.Default())
 	second := jobs.NewShortSchedules(leases, "second", clock, slog.Default())
 	first.Refresh(ctx)

@@ -12,6 +12,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/operator"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 func TestRetentionKeepsUnresolvedEventsAndRecentDecisions(t *testing.T) {
@@ -26,7 +27,7 @@ func TestRetentionKeepsUnresolvedEventsAndRecentDecisions(t *testing.T) {
 	if _, err := pool.Exec(ctx, seed, at(0), at(50)); err != nil {
 		t.Fatal(err)
 	}
-	result, err := postgres.NewRetention(postgres.Single(pool)).Purge(ctx, ports.PurgeRequest{
+	result, err := postgres.NewRetention(core.Single(pool)).Purge(ctx, ports.PurgeRequest{
 		ParkedBefore: at(10),
 		Batch:        2,
 	})

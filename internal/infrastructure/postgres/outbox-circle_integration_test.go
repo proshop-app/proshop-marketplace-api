@@ -11,6 +11,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -56,7 +57,7 @@ func TestClaimCircleSkipsBlockedOrderedLanes(t *testing.T) {
 	if _, err := pool.Exec(ctx, seedBlockedCircle, circleKind); err != nil {
 		t.Fatal(err)
 	}
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	served := map[ids.TenantID]bool{}
 	after := ports.ClaimAfter("a0")
 	for range 10 {
@@ -92,7 +93,7 @@ func TestClaimVisitsBoundedLanes(t *testing.T) {
 	if _, err := pool.Exec(ctx, seedDeferredCircle); err != nil {
 		t.Fatal(err)
 	}
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	var after ports.ClaimCursor
 	taken := map[ids.TenantID]bool{}
 	for pass := range 4 {
@@ -131,7 +132,7 @@ func TestClaimCirclePassesSharedTaskWithEmptyTenant(t *testing.T) {
 	if _, err := pool.Exec(ctx, seedSharedTaskCircle, circleKind); err != nil {
 		t.Fatal(err)
 	}
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	served := map[ids.TenantID]bool{}
 	var after ports.ClaimCursor
 	for range 12 {
@@ -190,7 +191,7 @@ func TestClaimKeepsCursorWhenKindIsAbsent(t *testing.T) {
 	if _, err := pool.Exec(ctx, seedBlockedCircle, circleKind); err != nil {
 		t.Fatal(err)
 	}
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	request := ports.ClaimRequest{Now: time.Now(), Limit: 8, PerTenant: 8, LeaseUntil: time.Now().Add(time.Hour)}
 	for _, after := range []ports.ClaimCursor{{}, ports.ClaimAfter("x"), ports.ClaimAfter("")} {
 		request.After, request.Kinds = after, []string{"checkout.create"}

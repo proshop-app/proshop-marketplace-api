@@ -13,6 +13,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -70,7 +71,7 @@ func TestRecommendationPartialIndexPlans(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tracedPool.Close()
-	repository := postgres.NewCatalogFeatures(postgres.Single(tracedPool))
+	repository := postgres.NewCatalogFeatures(core.Single(tracedPool))
 	for _, tc := range []struct {
 		name       string
 		categories []string

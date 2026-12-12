@@ -11,6 +11,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moneyrefund"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
@@ -33,12 +34,12 @@ var errTestCashStore = errs.New(errs.Internal, "money_refund.test_cash_store", "
 
 // TestRefundCash сохраняет результат симуляции до ответа исполнителю.
 type TestRefundCash struct {
-	pool  *ClassPool
+	pool  *core.ClassPool
 	clock ports.Clock
 }
 
 // NewTestRefundCash связывает журнал симулятора с фоновым пулом.
-func NewTestRefundCash(pool *ClassPool, clock ports.Clock) *TestRefundCash {
+func NewTestRefundCash(pool *core.ClassPool, clock ports.Clock) *TestRefundCash {
 	return &TestRefundCash{pool: pool, clock: clock}
 }
 
@@ -51,7 +52,7 @@ func (c *TestRefundCash) CreateShareRefund(
 		request.Calculation.Amount.Cmp(request.ShareAmount) > 0 {
 		return result, moneyrefund.ErrConflict
 	}
-	err = pgx.BeginFunc(ctx, c.pool.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, c.pool.Native(), func(tx pgx.Tx) error {
 		var err error
 		result, err = c.record(ctx, tx, request)
 		return err
@@ -133,7 +134,7 @@ func persistTestCash(
 func (c *TestRefundCash) GetShareRefund(
 	ctx context.Context, request moneyrefund.CashRequest, providerID string,
 ) (moneyrefund.CashResult, error) {
-	result, err := readTestCash(c.pool.pool.QueryRow(ctx, readTestCashID, providerID), request)
+	result, err := readTestCash(c.pool.Native().QueryRow(ctx, readTestCashID, providerID), request)
 	return result, safeTestCashError(err)
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/searchfeedback"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/checkout"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -73,7 +74,7 @@ func TestSearchPurchaseQuarantineUsesOutboxRetention(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
 	uow := postgres.NewUnitOfWork(pool)
-	queue := postgres.NewTaskQueue(postgres.Single(pool))
+	queue := postgres.NewTaskQueue(core.Single(pool))
 	for _, key := range []string{"old", "recent"} {
 		if err := uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
 			return tx.Outbox().Enqueue(ctx, ports.NewTask{
@@ -111,7 +112,7 @@ func TestSearchPurchaseQuarantineUsesOutboxRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	retention := postgres.NewRetention(postgres.Single(pool))
+	retention := postgres.NewRetention(core.Single(pool))
 	result, err := retention.Purge(ctx, ports.PurgeRequest{PurchaseQuarantineBefore: at(10), Batch: 1})
 	if err != nil || result.PurchaseQuarantine != 1 {
 		t.Fatal("истёкшая покупка должна быть удалена", result, err)
@@ -126,7 +127,7 @@ func TestSearchPurchasesBatchRollbackAndTwoClaimers(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
 	uow := postgres.NewUnitOfWork(pool)
-	first, second := postgres.NewTaskQueue(postgres.Single(pool)), postgres.NewTaskQueue(postgres.Single(pool))
+	first, second := postgres.NewTaskQueue(core.Single(pool)), postgres.NewTaskQueue(core.Single(pool))
 	tasks := []ports.NewTask{
 		{
 			Kind:     ports.TaskSearchPurchase,

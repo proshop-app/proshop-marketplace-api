@@ -9,6 +9,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/event"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -36,17 +37,17 @@ const (
 
 // Get читает исходное сообщение вместе с текущим решением.
 func (p *Parked) Get(ctx context.Context, id int64) (ports.ParkedEvent, error) {
-	return scanOperatorEvent(rawSQL(ctx, p.db, selectOperatorEvent, id).Row())
+	return scanOperatorEvent(core.RawSQL(ctx, p.db, selectOperatorEvent, id).Row())
 }
 
 // List — страницы в порядке убывания неизменяемого id.
 func (p *Parked) List(ctx context.Context, f ports.EventFilter) ([]ports.ParkedEvent, int, error) {
 	var total int
-	row := rawSQL(ctx, p.db, countOperatorEvents, f.TenantID, f.Status, f.Topic, f.Reason).Row()
+	row := core.RawSQL(ctx, p.db, countOperatorEvents, f.TenantID, f.Status, f.Topic, f.Reason).Row()
 	if err := row.Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("число событий: %w", err)
 	}
-	rows, err := rawSQL(
+	rows, err := core.RawSQL(
 		ctx,
 		p.db,
 		selectOperatorEvents,
@@ -77,7 +78,7 @@ func (p *Parked) List(ctx context.Context, f ports.EventFilter) ([]ports.ParkedE
 // Update сохраняет переход и аудит при совпадении исходных статуса и версии.
 func (p *Parked) Update(ctx context.Context, aggregate *event.Event, failure string, attempts int) error {
 	state, origin := aggregate.State(), aggregate.Origin()
-	affected, err := execSQL(
+	affected, err := core.ExecSQL(
 		ctx,
 		p.db,
 		updateOperatorEvent,
@@ -98,7 +99,7 @@ func (p *Parked) Update(ctx context.Context, aggregate *event.Event, failure str
 	if affected != 1 {
 		return event.ErrConflict
 	}
-	_, err = execSQL(
+	_, err = core.ExecSQL(
 		ctx,
 		p.db,
 		insertEventDecision,

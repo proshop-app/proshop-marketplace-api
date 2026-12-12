@@ -7,12 +7,13 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
 )
 
 // ItemContentSource читает актуальный источник для проверки записи магазина.
 type ItemContentSource struct {
-	source *connectionSource
+	source *core.ConnectionSource
 	origin catalog.ImageStorageOrigin
 }
 
@@ -61,8 +62,8 @@ var errItemPermissionRefresh = errs.New(
 
 // RefreshItemPermissions помечает одну страницу номеров изменившегося магазина.
 func (r *ItemProjection) RefreshItemPermissions(ctx context.Context, limit int) error {
-	return r.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
-		if _, err := execSQL(ctx, db, refreshItemPermissionsSQL, limit); err != nil {
+	return r.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+		if _, err := core.ExecSQL(ctx, db, refreshItemPermissionsSQL, limit); err != nil {
 			return errItemPermissionRefresh.Wrap(err)
 		}
 		return nil
@@ -70,18 +71,18 @@ func (r *ItemProjection) RefreshItemPermissions(ctx context.Context, limit int) 
 }
 
 // NewItemContentSource подключает пул записи, из которого проверяется разрешение.
-func NewItemContentSource(pool *ClassPool, origin catalog.ImageStorageOrigin) *ItemContentSource {
-	return &ItemContentSource{source: newConnectionSource(pool), origin: origin}
+func NewItemContentSource(pool *core.ClassPool, origin catalog.ImageStorageOrigin) *ItemContentSource {
+	return &ItemContentSource{source: core.NewConnectionSource(pool), origin: origin}
 }
 
 // CopyableImages читает галерею того же разрешившего магазина, что выбирает проекция.
 func (r *ItemContentSource) CopyableImages(ctx context.Context, id int64) ([]string, error) {
 	var images []string
-	err := r.source.withConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
+	err := r.source.WithConnection(ctx, func(ctx context.Context, db *gorm.DB) error {
 		var image string
 		var assets []byte
-		err := rawSQL(ctx, db, itemContentSourceGallerySQL, id).Row().Scan(&image, &assets)
-		if notFound(err) {
+		err := core.RawSQL(ctx, db, itemContentSourceGallerySQL, id).Row().Scan(&image, &assets)
+		if core.NotFound(err) {
 			return nil
 		}
 		if err != nil {

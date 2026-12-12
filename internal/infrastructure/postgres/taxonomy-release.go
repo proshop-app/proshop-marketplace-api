@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
 const (
@@ -28,14 +29,14 @@ const (
 func (r *Taxonomy) LatestRelease(ctx context.Context) (*taxonomy.ReleaseRecord, error) {
 	var record taxonomy.ReleaseRecord
 	var raw []byte
-	err := rawSQL(ctx, r.db, lastRelease).Row().Scan(
+	err := core.RawSQL(ctx, r.db, lastRelease).Row().Scan(
 		&record.Version,
 		&record.Checksum,
 		&record.PublishedVersion,
 		&record.RolledBackVersion,
 		&raw,
 	)
-	if notFound(err) {
+	if core.NotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -59,12 +60,12 @@ func (r *Taxonomy) RecordRelease(
 	if err != nil {
 		return err
 	}
-	_, err = execSQL(ctx, r.db, insertRelease, release.Version, release.Checksum, version, raw)
+	_, err = core.ExecSQL(ctx, r.db, insertRelease, release.Version, release.Checksum, version, raw)
 	return err
 }
 
 // MarkRollback сохраняет версию восстановленного снимка в той же транзакции.
 func (r *Taxonomy) MarkRollback(ctx context.Context, release, version int64) error {
-	_, err := execSQL(ctx, r.db, markTaxonomyRollback, release, version)
+	_, err := core.ExecSQL(ctx, r.db, markTaxonomyRollback, release, version)
 	return err
 }

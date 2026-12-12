@@ -17,6 +17,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -170,7 +171,7 @@ func TestGORMPilotSwallowedErrorRollsBackNativeWrites(t *testing.T) {
 	if !errors.Is(duplicateError, buyer.ErrExists) {
 		t.Fatalf("уникальный телефон сохраняет доменную ошибку: %v", duplicateError)
 	}
-	if err == nil || errors.Is(err, postgres.ErrUnavailable) {
+	if err == nil || errors.Is(err, core.ErrUnavailable) {
 		t.Fatalf("ошибка GORM прерывает общую транзакцию и не означает недоступность базы: %v", err)
 	}
 	if observed {

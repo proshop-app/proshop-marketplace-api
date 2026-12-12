@@ -11,6 +11,7 @@ import (
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/moneyrefund"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
@@ -190,14 +191,14 @@ func (r refundWrites) Capture(ctx context.Context, id ids.UUID, shares []moneyre
 	if len(shares) == 0 {
 		return nil
 	}
-	if _, err := execSQL(ctx, r.db, insertMarketplacePayment, id); err != nil {
+	if _, err := core.ExecSQL(ctx, r.db, insertMarketplacePayment, id); err != nil {
 		return err
 	}
 	raw, err := json.Marshal(shares)
 	if err != nil {
 		return err
 	}
-	_, err = execSQL(ctx, r.db, captureMoneyShares, id, string(raw))
+	_, err = core.ExecSQL(ctx, r.db, captureMoneyShares, id, string(raw))
 	return err
 }
 
@@ -212,7 +213,7 @@ func (r refundWrites) Confirm(
 		return err
 	}
 	var scheduled, matched bool
-	query := rawSQL(ctx, r.db, confirmMoneyShares, id, string(raw), now, ports.TaskExecuteMoneyRefund)
+	query := core.RawSQL(ctx, r.db, confirmMoneyShares, id, string(raw), now, ports.TaskExecuteMoneyRefund)
 	err = query.Row().Scan(&scheduled, &matched)
 	if err == nil && !matched {
 		return moneyrefund.ErrConflict
@@ -224,18 +225,18 @@ func (r refundWrites) Confirm(
 }
 
 func (r refundWrites) MarkFact(ctx context.Context, id, digest string, now time.Time) (string, bool, error) {
-	count, err := execSQL(ctx, r.db, markMoneyRefundFact, id, now, digest)
+	count, err := core.ExecSQL(ctx, r.db, markMoneyRefundFact, id, now, digest)
 	if err != nil || count == 1 {
 		return "", count == 1, err
 	}
 	var previous string
-	err = rawSQL(ctx, r.db, readMoneyRefundDigest, id).Row().Scan(&previous)
+	err = core.RawSQL(ctx, r.db, readMoneyRefundDigest, id).Row().Scan(&previous)
 	return previous, false, err
 }
 
 func (r refundWrites) MatchesOrder(ctx context.Context, a moneyrefund.Address) (bool, error) {
 	var found int
-	row := rawSQL(ctx, r.db, selectMoneyRefundAddress, a.PurchaseID, a.TenantID, a.ExternalCheckoutID, a.OrderID)
+	row := core.RawSQL(ctx, r.db, selectMoneyRefundAddress, a.PurchaseID, a.TenantID, a.ExternalCheckoutID, a.OrderID)
 	err := row.Row().Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -244,7 +245,7 @@ func (r refundWrites) MatchesOrder(ctx context.Context, a moneyrefund.Address) (
 }
 
 func (r refundWrites) ForFact(ctx context.Context, f moneyrefund.Fact) (ports.RefundWork, error) {
-	row := rawSQL(ctx, r.db, lockMoneyShareForFact, f.PurchaseID, f.TenantID, f.Kind, f.BasisID).Row()
+	row := core.RawSQL(ctx, r.db, lockMoneyShareForFact, f.PurchaseID, f.TenantID, f.Kind, f.BasisID).Row()
 	item, err := readMoneyRefundWork(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ports.RefundWork{}, nil
@@ -253,7 +254,7 @@ func (r refundWrites) ForFact(ctx context.Context, f moneyrefund.Fact) (ports.Re
 }
 
 func (r refundWrites) ForOperation(ctx context.Context, id ids.UUID) (ports.RefundWork, error) {
-	row := rawSQL(ctx, r.db, lockMoneyShareForOperation, id).Row()
+	row := core.RawSQL(ctx, r.db, lockMoneyShareForOperation, id).Row()
 	var attempt refundAttemptRow
 	item, err := readMoneyRefundWork(row, attempt.targets()...)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -419,7 +420,7 @@ func (r refundWrites) SaveDelivery(
 		resolution.Error,
 		delivery.Error,
 	}
-	if err := rawSQL(ctx, r.db, saveMoneyRefundDelivery, args...).Row().Scan(&done); err != nil {
+	if err := core.RawSQL(ctx, r.db, saveMoneyRefundDelivery, args...).Row().Scan(&done); err != nil {
 		return err
 	}
 	if !done {
@@ -433,7 +434,7 @@ func (r refundWrites) SaveDelivery(
 
 func (r refundWrites) RetryCommand(ctx context.Context, id ids.UUID) (ports.RefundCommand, error) {
 	var c ports.RefundCommand
-	row := rawSQL(ctx, r.db, selectMoneyRetry, id).Row()
+	row := core.RawSQL(ctx, r.db, selectMoneyRetry, id).Row()
 	err := row.Scan(&c.RefundID, &c.ExpectedVersion, &c.Actor, &c.AcceptedVersion, &c.At)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, nil
@@ -447,7 +448,7 @@ func (r refundWrites) SaveRetry(ctx context.Context, c ports.RefundCommand) erro
 }
 
 func (r refundWrites) writeOne(ctx context.Context, query string, args ...any) error {
-	count, err := execSQL(ctx, r.db, query, args...)
+	count, err := core.ExecSQL(ctx, r.db, query, args...)
 	if err == nil && count != 1 {
 		return moneyrefund.ErrConflict
 	}

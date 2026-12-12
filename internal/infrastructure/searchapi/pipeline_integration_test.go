@@ -28,6 +28,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/pgtest"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
@@ -107,7 +108,7 @@ func newPipelineFixture(
 	t.Helper()
 	moderationService := appmoderation.NewService(uow, now, &fake.IDs{}, appmoderation.Config{ProbationOffers: 50})
 	projector := appcatalog.NewProjector(uow, now, moderationService, "https://bucket.example")
-	lock := postgres.NewIndexRebuildLock(postgres.DirectSessionsOf(pool))
+	lock := core.NewIndexRebuildLock(core.DirectSessionsOf(pool))
 	indexer := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, uow, index, now, 100, lock, nil, 30*time.Second)
 	identities := &fake.IDs{}
 	registry := appparticipant.NewRegistry(uow, now, identities)
@@ -117,7 +118,7 @@ func newPipelineFixture(
 	queries := catalogfixture.NewCatalogQueries(uow, index, platform, nil, nil, fake.NewClock(time.Time{}))
 	statuses := moderationstatus.NewService(uow, now, &fake.Publisher{}, "offer", "participant")
 	dispatcher := messaging.NewDispatcher(
-		postgres.NewTaskQueue(postgres.Single(pool)),
+		postgres.NewTaskQueue(core.Single(pool)),
 		now,
 		messaging.DispatcherConfig{
 			Batch:     50,
