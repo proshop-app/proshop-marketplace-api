@@ -99,7 +99,7 @@ func TestPooledClassesTakeBudgetFromRole(t *testing.T) {
 	if err := read.QueryRow(ctx, `SHOW statement_timeout`).Scan(&statement); err != nil || statement != "75ms" {
 		t.Fatalf("срок класса задан ролью: %s, %v", statement, err)
 	}
-	err = postgres.NewUnitOfWorkByClass(pools).Do(
+	err = postgres.NewUnitOfWorkByClass(pools, nil).Do(
 		ports.WithDatabaseClass(ctx, ports.DatabaseRead),
 		func(ctx context.Context, _ ports.Tx) error {
 			deadline, ok := ctx.Deadline()

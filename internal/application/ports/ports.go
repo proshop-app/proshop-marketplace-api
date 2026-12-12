@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/proshop-app/proshop-marketplace/internal/application/ports/transaction"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
@@ -33,6 +34,7 @@ type UnitOfWork interface {
 
 // Tx — хранилища, привязанные к одной транзакции.
 type Tx interface {
+	transaction.CommitObserver
 	MoneyRefunds() MoneyRefundStore
 	Returns() ReturnStore
 	CatalogItemLinks() CatalogItemLinks
@@ -42,8 +44,6 @@ type Tx interface {
 	Revalidation() RevalidationStore
 	BuyerFeatures() BuyerFeatures
 	Promotion() promotion.Repository
-	// AfterCommit откладывает наблюдение до успешной фиксации данных.
-	AfterCommit(func())
 	ModerationVerdicts() moderation.VerdictRepository
 	ModerationCases() moderation.CaseRepository
 	ModerationDecisions() moderation.DecisionRepository

@@ -136,7 +136,7 @@ func TestEnqueueSignalsOnlyCommittedChanges(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	signal := &workSignals{}
-	uow := postgres.NewUnitOfWork(pool).WithWorkSignal(signal)
+	uow := postgres.NewUnitOfWorkWithSignal(pool, signal)
 	queue := postgres.NewTaskQueue(core.Single(pool)).WithWorkSignal(signal)
 	now := at(0)
 	task := ports.NewTask{

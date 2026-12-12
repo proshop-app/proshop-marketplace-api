@@ -69,9 +69,6 @@ type BuyerFeatures struct {
 	db *gorm.DB
 }
 
-// BuyerFeatures возвращает репозиторий текущей транзакции.
-func (s *scope) BuyerFeatures() ports.BuyerFeatures { return &BuyerFeatures{db: s.db} }
-
 // Lock сериализует сохранение ПВЗ в профиле при оформлении заказа.
 func (r *BuyerFeatures) Lock(ctx context.Context, id ids.UUID) error {
 	_, err := core.ExecSQL(ctx, r.db, lockBuyerProfile, string(id))

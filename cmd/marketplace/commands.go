@@ -139,7 +139,7 @@ func runReferenceDelivery(ctx context.Context, cfg config.Config, args []string,
 	// событие уходит через outbox: публикует его процесс serve
 	wake, closeWake := redis.CommandWorkSignal(cfg.Redis.URL, slog.Default(), random.IDs{})
 	defer closeWake()
-	uow := postgres.NewUnitOfWork(pool).WithWorkSignal(wake)
+	uow := postgres.NewUnitOfWorkWithSignal(pool, wake)
 	service := appreference.NewService(uow, clock.System{}, random.IDs{}, nil, appreference.Config{})
 	operation := service.Apply
 	if args[0] == "rollback" {
@@ -178,7 +178,7 @@ func moderationReevaluate(ctx context.Context, cfg config.Config, _ *slog.Logger
 	wake, closeWake := redis.CommandWorkSignal(cfg.Redis.URL, slog.Default(), random.IDs{})
 	defer closeWake()
 	service := appmoderation.NewService(
-		postgres.NewUnitOfWork(pool).WithWorkSignal(wake),
+		postgres.NewUnitOfWorkWithSignal(pool, wake),
 		clock.System{},
 		random.IDs{},
 		appmoderation.Config{
@@ -222,7 +222,7 @@ func runReferenceImport(ctx context.Context, cfg config.Config, args []string, o
 	wake, closeWake := redis.CommandWorkSignal(cfg.Redis.URL, slog.Default(), random.IDs{})
 	defer closeWake()
 	service := appreference.NewService(
-		postgres.NewUnitOfWork(pool).WithWorkSignal(wake),
+		postgres.NewUnitOfWorkWithSignal(pool, wake),
 		clock.System{},
 		random.IDs{},
 		nil,

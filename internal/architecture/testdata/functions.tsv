@@ -197,7 +197,6 @@ lines internal/infrastructure/postgres/Registry.Save	41
 lines internal/infrastructure/postgres/StoreCards.Rollup	44
 lines internal/infrastructure/postgres/StoreCards.Save	52
 lines internal/infrastructure/postgres/TaskQueue.NextWorkByKind	42
-lines internal/infrastructure/postgres/UnitOfWork.Do	60
 lines internal/infrastructure/postgres/claimOutboxTasks	56
 lines internal/infrastructure/postgres/domainState	47
 lines internal/infrastructure/postgres/groupRow.checkoutGroup	42

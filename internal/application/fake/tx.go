@@ -2,6 +2,7 @@ package fake
 
 import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
+	"github.com/proshop-app/proshop-marketplace/internal/application/ports/transaction"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/buyer"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/cart"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
@@ -12,8 +13,8 @@ import (
 )
 
 type tx struct {
-	afterCommit []func()
-	data        *data
+	hooks transaction.CommitHooks
+	data  *data
 }
 
 func (t *tx) Participants() participant.Repository { return participants{t.data} }
@@ -48,7 +49,7 @@ func (t *tx) Checkouts() checkout.Repository { return checkouts{t.data} }
 
 func (t *tx) Taxonomy() taxonomy.Repository { return taxonomies{t.data} }
 
-func (t *tx) AfterCommit(fn func()) { t.afterCommit = append(t.afterCommit, fn) }
+func (t *tx) AfterCommit(fn func()) { t.hooks.AfterCommit(fn) }
 
 func (t *tx) Promotion() promotion.Repository {
 	return promotionRepo{d: t.data.promotion, participants: t.data.participants}

@@ -61,7 +61,7 @@ func (u *UnitOfWork) TaxonomyDisplay(ctx context.Context, known int64) (taxonomy
 	}
 	definition, err := decodeTaxonomySnapshot(raw)
 	if err == nil {
-		u.snapshots.taxonomy.put(definition.Version, definition)
+		u.repositories.snapshots.taxonomy.put(definition.Version, definition)
 	}
 	return definition, err
 }

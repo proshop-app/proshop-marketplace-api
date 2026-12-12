@@ -74,10 +74,6 @@ type offerIndexWork struct {
 	db *gorm.DB
 }
 
-func (s *scope) OfferIndexWork() ports.OfferIndexWork {
-	return offerIndexWork{db: s.db}
-}
-
 func (r offerIndexWork) BeginRebuild(
 	ctx context.Context,
 	generation string,

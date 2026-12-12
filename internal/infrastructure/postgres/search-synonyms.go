@@ -68,10 +68,6 @@ type searchSynonyms struct {
 	db *gorm.DB
 }
 
-func (s *scope) Synonyms() ports.SynonymRepository {
-	return &searchSynonyms{db: s.db}
-}
-
 func (r *searchSynonyms) Current(ctx context.Context, lock bool) (ports.SynonymHead, error) {
 	query := readSynonymHead
 	if lock {

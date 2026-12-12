@@ -1,4 +1,4 @@
-package fake_test
+package transaction_test
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 )
 
+// TestStoreCommitsInboxAndOutboxTogether проверяет атомарность и порядок наблюдений.
 func TestStoreCommitsInboxAndOutboxTogether(t *testing.T) {
 	store := fake.NewStore()
 	ctx := context.Background()
