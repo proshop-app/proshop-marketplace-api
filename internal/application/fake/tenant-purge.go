@@ -43,11 +43,20 @@ func (p tenantPurge) IndexPage(
 		return nil, false, nil
 	}
 	var products []ids.ProductID
-	after, _ := strings.CutPrefix(string(cursor.Product), ports.TileDocumentPrefix)
-	seen := make(map[string]bool)
-	if !strings.HasPrefix(string(cursor.Product), ports.TileDocumentPrefix) {
-		after = ""
+	after, inTiles := strings.CutPrefix(string(cursor.Product), ports.TileDocumentPrefix)
+	if !inTiles {
+		for key := range p.data.products {
+			if key.tenant == tenant && key.product > cursor.Product {
+				products = append(products, key.product)
+			}
+		}
+		slices.Sort(products)
+		if len(products) < limit {
+			products = append(products, ports.TileDocumentPrefix)
+		}
+		return products[:min(len(products), limit)], true, nil
 	}
+	seen := make(map[string]bool)
 	for key, product := range p.data.products {
 		if key.tenant != tenant {
 			continue

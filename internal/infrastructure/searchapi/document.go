@@ -30,6 +30,7 @@ func toDocument(doc ports.OfferDocument) (offerDocument, error) {
 	}
 	out := offerDocument{
 		VariantContent:    doc.VariantContent,
+		AddressOnly:       doc.AddressOnly,
 		SalesCount:        doc.SalesCount,
 		FirstPublishedAt:  doc.FirstPublishedAt.UTC(),
 		Rating:            doc.Rating,

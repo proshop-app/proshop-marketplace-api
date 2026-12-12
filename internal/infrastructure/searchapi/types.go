@@ -18,15 +18,15 @@ type category struct {
 }
 
 type tileDocument struct {
-	Key        string                       `json:"key"`
-	HiddenURLs []string                     `json:"hiddenUrls,omitempty"`
-	Base       map[string]json.RawMessage   `json:"base,omitempty"`
-	Members    []map[string]json.RawMessage `json:"members"`
+	Key     string                       `json:"key"`
+	Base    map[string]json.RawMessage   `json:"base,omitempty"`
+	Members []map[string]json.RawMessage `json:"members"`
 }
 
 type offerDocument struct {
 	VariantContent    *ports.VariantContent        `json:"variantContent,omitempty"`
 	Tile              *tileDocument                `json:"tile,omitempty"`
+	AddressOnly       bool                         `json:"addressOnly,omitempty"`
 	SalesCount        int64                        `json:"salesCount"`
 	FirstPublishedAt  time.Time                    `json:"firstPublishedAt"`
 	TileKey           string                       `json:"tileKey,omitempty"`

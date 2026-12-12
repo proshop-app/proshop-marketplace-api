@@ -146,6 +146,10 @@ func TestRebuildJournalKeepsChangeArrivingDuringReplay(t *testing.T) {
 	if err != nil || !found || !doc.Visible || doc.Name != "Новая карточка" || result.CaughtUp != 2 {
 		t.Fatalf("изменение во время проигрывания потеряно: %+v, %v, %v", result, found, err)
 	}
+	address, found, err := probe.GetByURL(ctx, doc.SellerSlug, doc.URL)
+	if err != nil || !found || !address.Visible || address.ID != doc.ID || address.Name != doc.Name {
+		t.Fatalf("адрес SKU после проигрывания журнала: %+v, %v, %v", address, found, err)
+	}
 }
 
 func indexTracedPool(t *testing.T, pool *pgxpool.Pool, trace pgx.QueryTracer) *pgxpool.Pool {

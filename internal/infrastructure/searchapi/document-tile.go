@@ -27,11 +27,20 @@ func toTileDocument(doc ports.OfferDocument) (offerDocument, error) {
 
 func encodeTile(doc *ports.TileDocument) (*tileDocument, error) {
 	tile := &tileDocument{
-		Key:        doc.Key,
-		HiddenURLs: doc.HiddenURLs,
-		Members:    make([]map[string]json.RawMessage, 0, len(doc.Members)),
+		Key:     doc.Key,
+		Members: make([]map[string]json.RawMessage, 0, len(doc.Members)),
 	}
 	for _, member := range doc.Members {
+		// Описание, галерея и данные копирования нужны только в карточке SKU.
+		member.Description = ""
+		member.Assets = nil
+		if member.VariantContent != nil {
+			content := *member.VariantContent
+			content.AllowContentCopy = false
+			content.Images = nil
+			content.Barcodes = nil
+			member.VariantContent = &content
+		}
 		wire, err := toDocument(member)
 		if err != nil {
 			return nil, err

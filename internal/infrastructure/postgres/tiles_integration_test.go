@@ -168,21 +168,35 @@ func checkTilePages(ctx context.Context, t *testing.T, uow ports.UnitOfWork) {
 		if _, err := purge.Begin(ctx, "t1"); err != nil {
 			return err
 		}
-		products, ok, err := purge.IndexPage(ctx, "t1", 0, 10)
-		want := []ids.ProductID{ports.TileDocumentPrefix + "color-a", ports.TileDocumentPrefix + "color-b"}
-		if err != nil || !ok || !slices.Equal(products, want) {
-			return fmt.Errorf("удаление плиток: %v, %w", products, err)
+		if err := checkPurgeIndexPage(ctx, purge, 0, "p1", "p2", ports.TileDocumentPrefix); err != nil {
+			return err
 		}
-		cursor := ports.TenantPurgeCursor{Step: 1, Product: want[0]}
+		cursor := ports.TenantPurgeCursor{Step: 1, Product: ports.TileDocumentPrefix}
 		if err := purge.Advance(ctx, "t1", cursor); err != nil {
 			return err
 		}
-		products, ok, err = purge.IndexPage(ctx, "t1", 1, 10)
-		if err != nil || !ok || !slices.Equal(products, want[1:]) {
-			return fmt.Errorf("следующая страница плиток: %v, %w", products, err)
+		former := ids.ProductID(ports.TileDocumentPrefix + "color-a")
+		current := ids.ProductID(ports.TileDocumentPrefix + "color-b")
+		if err := checkPurgeIndexPage(ctx, purge, 1, former, current); err != nil {
+			return err
 		}
-		return nil
+		cursor = ports.TenantPurgeCursor{Step: 2, Product: former}
+		if err := purge.Advance(ctx, "t1", cursor); err != nil {
+			return err
+		}
+		return checkPurgeIndexPage(ctx, purge, 2, current)
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func checkPurgeIndexPage(ctx context.Context, purge ports.TenantPurge, step int64, want ...ids.ProductID) error {
+	products, ok, err := purge.IndexPage(ctx, "t1", step, 10)
+	if err != nil {
+		return fmt.Errorf("страница удаления %d: %w", step, err)
+	}
+	if !ok || !slices.Equal(products, want) {
+		return fmt.Errorf("страница удаления %d: получено %v, ожидалось %v", step, products, want)
+	}
+	return nil
 }

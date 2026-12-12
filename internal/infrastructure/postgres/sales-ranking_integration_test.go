@@ -131,10 +131,14 @@ func singleRankingTile(
 	if len(failures) != 1 || failures[0] != nil {
 		t.Fatal(failures)
 	}
-	if len(index.PutBatches) != before+1 || len(index.PutBatches[before]) != 1 {
-		t.Fatalf("задача должна записать одну плитку: %+v", index.PutBatches[before:])
+	if len(index.PutBatches) != before+1 {
+		t.Fatalf("задача должна записать одну пачку: %+v", index.PutBatches[before:])
 	}
-	return index.PutBatches[before][0]
+	batch := index.PutBatches[before]
+	if len(batch) != 2 || batch[0].Tile == nil || !batch[1].AddressOnly || batch[1].ProductID != "p1" {
+		t.Fatalf("в пачке ожидались плитка и адрес изменившегося SKU: %+v", batch)
+	}
+	return batch[0]
 }
 
 func TestTopShopsUseStoreSalesDeltaAndOfferCount(t *testing.T) {

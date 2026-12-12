@@ -40,28 +40,35 @@ func TestOfferByURLThroughSearchClient(t *testing.T) {
 	member := representative
 	member.ID, member.ProductID, member.URL = "t1~p2", "p2", "second-variant"
 	member.Price, member.Description = 23456, "Описание варианта"
+	member.Assets = []string{"variant/front.webp", "variant/back.webp"}
 	member.TileKey = representative.ProductID
 	tile := singleOfferTile(representative)
 	tile.Tile.Members = append(tile.Tile.Members, member)
-	tile.Tile.HiddenURLs = []string{"hidden-variant"}
-	tile.SellerSlug = representative.SellerSlug
 
-	hidden := singleOfferTile(ports.OfferDocument{
-		ID:        "t1~p3",
-		TenantID:  "t1",
-		ProductID: "p3",
-		UpdatedAt: representative.UpdatedAt,
-		Version:   1,
-	})
-	hidden.SellerSlug = "shop"
-	hidden.Visible = false
-	hidden.Tile.Members = nil
-	hidden.Tile.HiddenURLs = []string{"hidden-tile"}
+	hidden := ports.OfferDocument{
+		ID:         "t1~p3",
+		TenantID:   "t1",
+		ProductID:  "p3",
+		UpdatedAt:  representative.UpdatedAt,
+		Version:    1,
+		SellerSlug: "shop",
+		URL:        "hidden-variant",
+	}
+	hiddenTile := hidden
+	hiddenTile.ID, hiddenTile.ProductID, hiddenTile.URL = "t1~p4", "p4", "hidden-tile"
 
 	other := member
 	other.ID, other.TenantID, other.SellerSlug = "t2~p2", "t2", "other"
 	other.TileKey = ""
-	docs := []ports.OfferDocument{tile, hidden, singleOfferTile(other)}
+	docs := []ports.OfferDocument{
+		tile,
+		singleOfferTile(other),
+		offerAddressDocument(representative),
+		offerAddressDocument(member),
+		offerAddressDocument(other),
+		offerAddressDocument(hidden),
+		offerAddressDocument(hiddenTile),
+	}
 	if err := index.PutGeneration(ctx, generation, docs); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +77,8 @@ func TestOfferByURLThroughSearchClient(t *testing.T) {
 	}
 
 	byID, found, err := index.Get(ctx, member.ID)
-	if err != nil || !found || byID.Description != member.Description {
+	if err != nil || !found || byID.Description != member.Description ||
+		!reflect.DeepEqual(byID.Assets, member.Assets) {
 		t.Fatal(byID, found, err)
 	}
 	byURL, found, err := index.GetByURL(ctx, "shop", "second-variant")
@@ -100,4 +108,9 @@ func TestOfferByURLThroughSearchClient(t *testing.T) {
 	if doc, found, err := index.GetByURL(ctx, "shop", member.URL); !found || err != nil || doc.Visible || doc.ID != "" {
 		t.Fatal(doc, found, err)
 	}
+}
+
+func offerAddressDocument(offer ports.OfferDocument) ports.OfferDocument {
+	offer.AddressOnly = true
+	return offer
 }

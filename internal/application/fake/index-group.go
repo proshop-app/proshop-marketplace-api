@@ -17,7 +17,7 @@ func (x *Index) Group(_ context.Context, tenantID, groupID string) (ports.OfferG
 		Items: []ports.OfferDocument{},
 	}
 	for _, doc := range x.generations[x.active] {
-		if doc.TenantID == tenantID && doc.VariantsID == groupID && doc.Visible {
+		if !doc.AddressOnly && doc.TenantID == tenantID && doc.VariantsID == groupID && doc.Visible {
 			page.Items = append(page.Items, doc)
 		}
 	}
