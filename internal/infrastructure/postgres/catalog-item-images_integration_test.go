@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
@@ -15,6 +16,15 @@ import (
 
 const clearTestItemImages = `UPDATE catalog_items SET
     content=content || '{"images":[],"imageUrl":null}'::jsonb,
+    index_pending=false
+WHERE id=$1`
+
+const readTestItemContent = `SELECT content::text FROM catalog_items WHERE id=$1`
+
+// Запись прежнего формата: галерея с адресами бакета вместо ключей.
+const addressTestItemImages = `UPDATE catalog_items SET
+    content=content || '{"images":["https://bucket.example/shop-b/products/back.webp"],
+        "imageUrl":"https://bucket.example/shop-b/products/back.webp"}'::jsonb,
     index_pending=false
 WHERE id=$1`
 
@@ -35,14 +45,15 @@ func TestCatalogItemCreatorImages(t *testing.T) {
 	if a.item != b.item || a.source != "exact_match" || b.source != "created" {
 		t.Fatal(a, b)
 	}
-	projection := postgres.NewItemProjection(core.Single(f.pool), itemTestImageOrigin)
+	projection := postgres.NewItemProjection(core.Single(f.pool))
 	docs, err := projection.PendingItems(ctx, 10)
 	if err != nil || len(docs) != 1 || docs[0].Item == nil {
 		t.Fatal(docs, err)
 	}
+	// документ записи несёт ключи оригиналов: картинку фронт берёт через /images/<ключ>
 	want := []string{
-		"https://bucket.example/shop-b/products/front%7C2.webp",
-		"https://bucket.example/shop-b/products/back.webp",
+		"shop-b/products/front|2.webp",
+		"shop-b/products/back.webp",
 	}
 	item := docs[0].Item
 	if !slices.Equal(item.Images, want) || item.ImageURL == nil || *item.ImageURL != want[0] {
@@ -54,18 +65,17 @@ func TestCatalogItemCreatorImages(t *testing.T) {
 	testItemExec(t, f.pool, seedItemVerdict, "shop-c", "p2", at(1))
 	testItemExec(t, f.pool, setItemCopyPermission, "shop-c", true)
 	testItemExec(t, f.pool, clearTestItemImages, f.link(t, "shop-c", "p2").item)
-	testItemExec(t, f.pool, clearTestItemImages, b.item)
+	testItemExec(t, f.pool, addressTestItemImages, b.item)
 	store := postgres.NewItemImages(f.pool)
-	const bucket = "https://bucket.example"
-	after, n, err := appcatalog.BackfillItemImagePage(ctx, store, bucket, ids.OfferID{}, 1)
+	after, n, err := appcatalog.BackfillItemImagePage(ctx, store, ids.OfferID{}, 1)
 	if err != nil || n != 0 || after.Tenant != "shop-a" {
 		t.Fatal(after, n, err)
 	}
-	next, n, err := appcatalog.BackfillItemImagePage(ctx, store, bucket, after, 2)
+	next, n, err := appcatalog.BackfillItemImagePage(ctx, store, after, 2)
 	if err != nil || n != 2 || next.Tenant != "shop-c" {
 		t.Fatal(next, n, err)
 	}
-	_, n, err = appcatalog.BackfillItemImagePage(ctx, store, bucket, after, 2)
+	_, n, err = appcatalog.BackfillItemImagePage(ctx, store, after, 2)
 	if err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
@@ -74,13 +84,18 @@ func TestCatalogItemCreatorImages(t *testing.T) {
 		t.Fatal(updated, err)
 	}
 	got := updated[1].Item
-	if got == nil || !slices.Equal(got.Images, []string{bucket + "/shop-c/products/side.webp"}) {
+	if got == nil || !slices.Equal(got.Images, []string{"shop-c/products/side.webp"}) {
 		t.Fatal(updated[1])
 	}
 	item = updated[0].Item
 	if !slices.Equal(item.Images, want) || item.ImageURL == nil || *item.ImageURL != want[0] ||
 		item.Name != docs[0].Item.Name || item.ID != docs[0].Item.ID {
 		t.Fatal(item)
+	}
+	var stored string
+	err = f.pool.QueryRow(ctx, readTestItemContent, b.item).Scan(&stored)
+	if err != nil || strings.Contains(stored, "://") {
+		t.Fatal("галерея записи хранит адрес вместо ключа", stored, err)
 	}
 	if a != f.link(t, "shop-a", "p1") || b != f.link(t, "shop-b", "p1") {
 		t.Fatal("заполнение галерей изменило связь")

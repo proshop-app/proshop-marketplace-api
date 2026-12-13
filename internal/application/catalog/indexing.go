@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/offerview"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
@@ -18,7 +17,6 @@ type ItemRebuilder interface {
 
 // Indexer переносит предложения и товары площадки в поисковое поколение.
 type Indexer struct {
-	images            catalog.ImageStorageOrigin
 	items             ItemRebuilder
 	maintenanceSignal func()
 	batchObserver     ports.OfferBatchObserver
@@ -198,9 +196,4 @@ func (i *Indexer) rebuildNeeded(ctx context.Context) (bool, error) {
 		return err == nil, err
 	}
 	return i.index.NeedsRebuild(ctx)
-}
-
-// SetImageOrigin настраивает адреса оригиналов для копирования из плитки.
-func (i *Indexer) SetImageOrigin(origin catalog.ImageStorageOrigin) {
-	i.images = origin
 }

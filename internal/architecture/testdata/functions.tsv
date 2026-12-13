@@ -1,11 +1,11 @@
 lines cmd/marketplace/catalogItemsCommand	44
 lines cmd/marketplace/databasePools	50
 lines cmd/marketplace/readProjectionRecoveryProof	54
-lines cmd/marketplace/reindex	59
+lines cmd/marketplace/reindex	58
 lines cmd/marketplace/runReferenceDelivery	54
 lines cmd/marketplace/serve	47
 lines cmd/marketplace/server.buildBuyerServices	69
-lines cmd/marketplace/server.buildCatalogServices	55
+lines cmd/marketplace/server.buildCatalogServices	54
 lines cmd/marketplace/server.buildModerationServices	57
 lines cmd/marketplace/server.buildOutbox	63
 lines cmd/marketplace/server.workJobs	59
@@ -244,7 +244,6 @@ parameters internal/application/cart/Service.AddOnce	5
 parameters internal/application/cart/Service.AddOnceView	5
 parameters internal/application/cart/Service.add	5
 parameters internal/application/cart/Service.save	7
-parameters internal/application/catalog/BackfillItemImagePage	5
 parameters internal/application/catalog/Indexer.replayJournalPage	6
 parameters internal/application/catalog/NewIndexer	8
 parameters internal/application/catalog/NewQueries	7

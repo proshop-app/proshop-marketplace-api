@@ -135,7 +135,7 @@ func snapshotProductPipeline(
 	})
 	clock := fake.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	evaluator := appmoderation.NewService(uow, clock, &fake.IDs{}, appmoderation.Config{})
-	projector := appcatalog.NewProjector(uow, clock, evaluator, "https://bucket.example")
+	projector := appcatalog.NewProjector(uow, clock, evaluator)
 	indexer := appcatalog.NewIndexer(
 		fake.EmptyItemCatalog{},
 		uow,

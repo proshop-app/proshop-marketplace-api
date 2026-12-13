@@ -1,16 +1,21 @@
 package catalog
 
 import (
-	"net/url"
 	"slices"
 	"strings"
 	"unicode"
 )
 
-// ImageStorageOrigin — публичный HTTPS origin бакета платформы.
-type ImageStorageOrigin string
+const (
+	// maxItemImageBytes ограничивает ключ фото тем же пределом, что и сервер магазина.
+	maxItemImageBytes = 2048
+	// itemImageSection — раздел оригиналов товаров в ключе `<магазин>/products/…`.
+	itemImageSection = "products"
+)
 
-// ItemGallery хранит адреса оригиналов в порядке показа и главное фото для строки подсказки.
+// ItemGallery хранит ключи оригиналов в порядке показа и главное фото для строки подсказки.
+// Адрес бакета сюда не попадает: фронт берёт картинку через `/images/<ключ>` своего хоста,
+// сервер магазина копирует её из хранилища по ключу.
 type ItemGallery struct {
 	ImageURL *string  `json:"imageUrl"`
 	Images   []string `json:"images"`
@@ -25,48 +30,31 @@ func NewItemGallery(images []string) ItemGallery {
 	return gallery
 }
 
-// Gallery раскрывает ключи создателя в адреса оригиналов. Главная фотография идёт первой.
-func (origin ImageStorageOrigin) Gallery(image string, assets []string) ItemGallery {
+// CardGallery собирает галерею из ключей карточки создателя. Главная фотография идёт первой;
+// адреса и прочие значения, не являющиеся ключом оригинала товара, отбрасываются.
+func CardGallery(image string, assets []string) ItemGallery {
 	images := make([]string, 0, len(assets)+1)
 	for _, value := range append([]string{image}, assets...) {
-		if address := origin.imageURL(value); address != "" && !slices.Contains(images, address) {
-			images = append(images, address)
+		if ValidItemImage(value) && !slices.Contains(images, value) {
+			images = append(images, value)
 		}
 	}
 	return NewItemGallery(images)
 }
 
-func (origin ImageStorageOrigin) imageURL(value string) string {
-	key, isURL := strings.CutPrefix(value, "/images/")
-	if !isURL {
-		key, isURL = strings.CutPrefix(value, string(origin)+"/")
+// ValidItemImage проверяет ключ оригинала товара `<магазин>/products/…`: не адрес, не путь
+// `/images/…` и не размерный вариант `…@md.webp` — тот же договор, что у сервера магазина.
+func ValidItemImage(value string) bool {
+	if value == "" || len(value) > maxItemImageBytes || strings.ContainsRune(value, '\\') ||
+		strings.ContainsFunc(value, unicode.IsControl) || strings.ContainsFunc(value, unicode.IsSpace) {
+		return false
 	}
-	if isURL {
-		if strings.ContainsAny(key, "?#") {
-			return ""
-		}
-		decoded, err := url.PathUnescape(key)
-		if err != nil {
-			return ""
-		}
-		key = decoded
-	} else {
-		key = strings.TrimPrefix(value, "images/")
+	segments := strings.Split(value, "/")
+	if len(segments) < 3 || strings.Contains(segments[0], ":") || segments[1] != itemImageSection ||
+		strings.Contains(segments[len(segments)-1], "@") {
+		return false
 	}
-	segments := strings.Split(key, "/")
-	if len(segments) < 3 || strings.Contains(segments[0], ":") || strings.Contains(key, "\\") ||
-		strings.ContainsFunc(key, unicode.IsControl) {
-		return ""
-	}
-	for _, segment := range segments {
-		if segment == "" || segment == "." || segment == ".." {
-			return ""
-		}
-	}
-	path := url.URL{Path: "/" + key}
-	address := string(origin) + path.EscapedPath()
-	if !ValidItemImage(address) {
-		return ""
-	}
-	return address
+	return !slices.ContainsFunc(segments, func(segment string) bool {
+		return segment == "" || segment == "." || segment == ".."
+	})
 }

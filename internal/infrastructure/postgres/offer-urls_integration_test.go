@@ -216,7 +216,7 @@ func TestOfferURLSameNameRetriesThroughIntake(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	projector := appcatalog.NewProjector(uow, clock, nil, "https://bucket.example")
+	projector := appcatalog.NewProjector(uow, clock, nil)
 	retries := 0
 	consumer := kafka.NewConsumer(
 		nil,

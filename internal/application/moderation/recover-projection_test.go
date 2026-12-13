@@ -166,7 +166,7 @@ func lostProjectionApproval(t *testing.T) (environment, appmoderation.RecoverPro
 	e.clock.Advance(time.Hour)
 	current := reviewedProjectionSnapshot(e, 2)
 	evaluator := revisionOnlyEvaluator{service: e.service}
-	legacy := appcatalog.NewProjector(e.store, e.clock, evaluator, "https://bucket.example")
+	legacy := appcatalog.NewProjector(e.store, e.clock, evaluator)
 	if err := legacy.ApplyProduct(context.Background(), appcatalog.ProductEvent{
 		Snapshot: current,
 	}); err != nil {

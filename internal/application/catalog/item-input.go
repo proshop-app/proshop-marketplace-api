@@ -13,14 +13,14 @@ import (
 )
 
 func itemInput(
-	state catalog.ProductState, previous taxonomy.ItemSelection, storage catalog.ImageStorageOrigin,
+	state catalog.ProductState, previous taxonomy.ItemSelection,
 ) catalog.ItemInput {
 	card := state.Card
 	fields := card.Publication.CurrentAttributes()
 	content := catalog.ItemContent{
 		Name:        card.Name,
 		Description: optionalText(card.Description),
-		ItemGallery: storage.Gallery(card.Image, card.Assets),
+		ItemGallery: catalog.CardGallery(card.Image, card.Assets),
 		CategoryID:  card.Publication.CategoryID,
 		Barcodes:    []string{},
 		Attributes:  catalog.ItemAttributes{},

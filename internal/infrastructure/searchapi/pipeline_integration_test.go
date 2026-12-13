@@ -107,7 +107,7 @@ func newPipelineFixture(
 ) pipelineFixture {
 	t.Helper()
 	moderationService := appmoderation.NewService(uow, now, &fake.IDs{}, appmoderation.Config{ProbationOffers: 50})
-	projector := appcatalog.NewProjector(uow, now, moderationService, "https://bucket.example")
+	projector := appcatalog.NewProjector(uow, now, moderationService)
 	lock := core.NewIndexRebuildLock(core.DirectSessionsOf(pool))
 	indexer := appcatalog.NewIndexer(fake.EmptyItemCatalog{}, uow, index, now, 100, lock, nil, 30*time.Second)
 	identities := &fake.IDs{}

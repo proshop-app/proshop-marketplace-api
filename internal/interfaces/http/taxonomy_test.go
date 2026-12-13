@@ -229,7 +229,7 @@ func TestTaxonomyHTTP(t *testing.T) {
 func TestTaxonomyCatalogHTTP(t *testing.T) {
 	f := newTaxonomyHTTPFixture(t)
 	store, index, clock, call := f.store, f.index, f.clock, f.call
-	projector := appcatalog.NewProjector(store, clock, nil, "https://bucket.example")
+	projector := appcatalog.NewProjector(store, clock, nil)
 	if err := projector.ApplyProduct(context.Background(), appcatalog.ProductEvent{
 		Snapshot: catalog.Snapshot{
 			TenantID:  "t1",

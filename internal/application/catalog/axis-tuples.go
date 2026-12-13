@@ -63,7 +63,7 @@ func axisSchema(definition taxonomy.Definition, schema taxonomy.CategorySchema) 
 }
 
 func (m *VariantKeys) axisContent(
-	ctx context.Context, spec tupleSchema, state ports.OfferState, origin catalog.ImageStorageOrigin,
+	ctx context.Context, spec tupleSchema, state ports.OfferState,
 ) *ports.VariantContent {
 	product := state.Product.State()
 	publication := product.Card.Publication
@@ -91,7 +91,7 @@ func (m *VariantKeys) axisContent(
 	}
 	if state.Participant.State().AllowContentCopy {
 		input.AllowContentCopy = true
-		input.Images = origin.Gallery(product.Card.Image, product.Card.Assets).Images
+		input.Images = catalog.CardGallery(product.Card.Image, product.Card.Assets).Images
 	}
 	return &input
 }
@@ -156,7 +156,7 @@ func (i *Indexer) tileAxisContent(
 			specs[category] = spec
 		}
 		if spec.scope != "" {
-			result[tileMemberID(state)] = models.axisContent(ctx, spec, state, i.images)
+			result[tileMemberID(state)] = models.axisContent(ctx, spec, state)
 		}
 	}
 	return result

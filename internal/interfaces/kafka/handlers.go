@@ -166,7 +166,7 @@ func fillSnapshot(snapshot *catalog.Snapshot, product *productSnapshot) error {
 		Visible:     true,
 	}
 	if product.Image != nil {
-		card.Image = *product.Image
+		card.Image = cleanAsset(*product.Image)
 	}
 	card.Assets = snapshotAssets(product.Assets, card.Image)
 	card.TileKey = product.TileKey
@@ -331,6 +331,10 @@ func cleanAsset(value string) string {
 	value = strings.TrimSpace(value)
 	lower := strings.ToLower(value)
 	if len(value) > maxProductAssetBytes || strings.HasPrefix(lower, "data:") || strings.HasPrefix(lower, "blob:") {
+		return ""
+	}
+	// Картинка товара — ключ объекта: адрес бакета или путь `/images/…` в карточку и индекс не попадают.
+	if strings.Contains(value, "://") || strings.HasPrefix(value, "/") {
 		return ""
 	}
 	if strings.ContainsFunc(value, unicode.IsControl) {

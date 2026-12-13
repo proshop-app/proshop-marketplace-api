@@ -420,6 +420,12 @@ func TestProductAssets(t *testing.T) {
 		{name: "ничего", fields: `"assets":null`},
 		{name: "нет поля", fields: `"image":null`},
 		{name: "недопустимый image", fields: `"assets":[],"image":"data:x"`},
+		{
+			name:   "адрес вместо ключа",
+			fields: `"assets":["https://b.storage.example/t1/products/a.webp","/images/t1/products/b.webp","p/c.jpg"]`,
+			want:   []string{"p/c.jpg"},
+		},
+		{name: "адрес бакета в image", fields: `"assets":[],"image":"https://b.storage.example/t1/products/a.webp"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -450,5 +456,16 @@ func TestProjectionIgnoresRootPrices(t *testing.T) {
 		if !snapshot.HasPrice || snapshot.Price.Kopecks() != 1000 || snapshot.BasePrice.Kopecks() != 1200 {
 			t.Fatal("цена должна браться только из публичного профиля")
 		}
+	}
+}
+
+func TestProductImageAddressIsNotStored(t *testing.T) {
+	body := strings.Replace(productBody, `"image":null`, `"image":"https://b.storage.example/t1/products/a.webp"`, 1)
+	rec, err := handle(t, kafka.TopicProductProjected, message(`["t1","p1"]`, body))
+	if err != nil || len(rec.products) != 1 {
+		t.Fatal(rec.products, err)
+	}
+	if image := rec.products[0].Snapshot.Card.Image; image != "" {
+		t.Fatalf("в карточку попал адрес вместо ключа: %q", image)
 	}
 }

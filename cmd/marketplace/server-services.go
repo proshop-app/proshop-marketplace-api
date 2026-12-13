@@ -143,7 +143,7 @@ func (s *server) buildCatalogServices(deps serviceDependencies, app *services) e
 	operatorItems := postgres.NewOperatorItems(s.store.pools.Class(ports.DatabaseBackground))
 	app.itemOperator = catalogitem.NewOperator(operatorItems, operatorItems, s.logger)
 	app.itemProjection = appcatalog.NewItemProjection(
-		postgres.NewItemProjection(s.store.pools.Class(ports.DatabaseBackground), cfg.Images),
+		postgres.NewItemProjection(s.store.pools.Class(ports.DatabaseBackground)),
 		s.store.index,
 	)
 	indexer := appcatalog.NewIndexer(
@@ -156,7 +156,6 @@ func (s *server) buildCatalogServices(deps serviceDependencies, app *services) e
 		variants,
 		cfg.Settings.StoreCardRefreshDelay,
 	)
-	indexer.SetImageOrigin(cfg.Images)
 	app.settings = settings
 	app.candidates = candidates
 	app.writer = writer
@@ -247,7 +246,7 @@ func (s *server) buildModerationServices(deps serviceDependencies, app *services
 		ProbationOffers: cfg.Moderation.ProbationOffers,
 		RequireImage:    cfg.Moderation.RequireImage,
 	})
-	projector := appcatalog.NewProjector(uow, now, moderation, cfg.Images)
+	projector := appcatalog.NewProjector(uow, now, moderation)
 	registry := appparticipant.NewRegistry(uow, now, identities)
 	router := kafka.NewRouter(projector, registry).WithOrders(app.checkouts).WithReturns(app.returns).
 		WithUnclaimedReturns(app.moneyRefunds)

@@ -25,7 +25,7 @@ const (
 	copyPath        = "/api/v1/internal/tenants/shop-b/catalog-items/42/authorize-images"
 	copyServerToken = "fixture-server-token"
 	copySearchToken = "fixture-search-token"
-	copyImage       = "https://cdn.example/variant.webp"
+	copyImage       = "shop-a/products/variant.webp"
 )
 
 type routeVariantSource struct {

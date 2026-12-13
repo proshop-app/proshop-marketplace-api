@@ -11,7 +11,10 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-const missingItemGallery = "i.state='active' AND i.content->'images'='[]'::jsonb"
+// Галерея заполняется заново, если она пуста или хранит адреса вместо ключей оригиналов:
+// прежняя запись раскрывала ключи в адрес бакета, а в записи площадки живут только ключи.
+const missingItemGallery = `i.state='active' AND (i.content->'images'='[]'::jsonb OR EXISTS (
+    SELECT FROM jsonb_array_elements_text(i.content->'images') g(image) WHERE g.image LIKE '%://%'))`
 
 // Предел применяется до проверки связи: даже страница без создателей имеет ограниченную стоимость и курсор.
 const itemImageSourcesSQL = `WITH page AS MATERIALIZED (
@@ -72,7 +75,7 @@ func (s *ItemImages) ImageSources(
 	return sources, next, rows.Err()
 }
 
-// FillImages проверяет пустоту под блокировкой строки и ставит новую ревизию в очередь поиска.
+// FillImages проверяет пустую или устаревшую галерею под блокировкой строки и ставит новую ревизию в очередь поиска.
 func (s *ItemImages) FillImages(ctx context.Context, galleries map[int64]catalog.ItemGallery) (int64, error) {
 	data, err := json.Marshal(galleries)
 	if err != nil {

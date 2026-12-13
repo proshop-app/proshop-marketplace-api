@@ -10,7 +10,7 @@ import (
 
 // BackfillItems заполняет незанятые ссылки с фиксацией каждой пачки.
 func BackfillItems(
-	ctx context.Context, uow ports.UnitOfWork, limit int, storage catalog.ImageStorageOrigin,
+	ctx context.Context, uow ports.UnitOfWork, limit int,
 ) (int, error) {
 	total := 0
 	for {
@@ -26,7 +26,7 @@ func BackfillItems(
 			tasks := make([]ports.NewTask, 0, count)
 			now := time.Now()
 			for _, state := range products {
-				inputs = append(inputs, itemInput(state, 0, storage))
+				inputs = append(inputs, itemInput(state, 0))
 				tasks = append(tasks, ports.SyncOfferTask(state.TenantID, state.ProductID, now))
 			}
 			if err := assignItems(ctx, store, inputs); err != nil {

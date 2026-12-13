@@ -136,7 +136,7 @@ func TestTaxonomyPendingPagesAllowReadsAndEvents(t *testing.T) {
 		if _, err := queries.PrepareQuery(ctx, ports.OfferQuery{}); err != nil {
 			return err
 		}
-		projector := appcatalog.NewProjector(uow, clock.System{}, nil, "https://bucket.example")
+		projector := appcatalog.NewProjector(uow, clock.System{}, nil)
 		return projector.ApplyProduct(ctx, appcatalog.ProductEvent{
 			Snapshot: catalog.Snapshot{
 				TenantID:  "t1",

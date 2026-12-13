@@ -9,7 +9,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
-	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/postgres/core"
 )
 
@@ -37,12 +36,11 @@ const confirmItemDocuments = `UPDATE catalog_items i SET index_pending=false
 // ItemProjection читает готовые к публикации ревизии товаров.
 type ItemProjection struct {
 	source *core.ConnectionSource
-	origin catalog.ImageStorageOrigin
 }
 
 // NewItemProjection соединяет источник документов с их публикацией.
-func NewItemProjection(pool *core.ClassPool, origin catalog.ImageStorageOrigin) *ItemProjection {
-	return &ItemProjection{source: core.NewConnectionSource(pool), origin: origin}
+func NewItemProjection(pool *core.ClassPool) *ItemProjection {
+	return &ItemProjection{source: core.NewConnectionSource(pool)}
 }
 
 // PendingItems читает наиболее ранние номера с изменившейся проекцией.
@@ -64,7 +62,7 @@ func (r *ItemProjection) documents(ctx context.Context, query string, args ...an
 		}
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
-			doc, err := readItemDocument(rows, r.origin)
+			doc, err := readItemDocument(rows)
 			if err != nil {
 				return err
 			}
@@ -93,7 +91,7 @@ func (r *ItemProjection) ConfirmItems(ctx context.Context, docs []ports.ItemDocu
 	})
 }
 
-func readItemDocument(row rowScanner, origin catalog.ImageStorageOrigin) (ports.ItemDocument, error) {
+func readItemDocument(row rowScanner) (ports.ItemDocument, error) {
 	var doc ports.ItemDocument
 	var content, tenants, merged, assets []byte
 	var source, image string
@@ -127,7 +125,7 @@ func readItemDocument(row rowScanner, origin catalog.ImageStorageOrigin) (ports.
 	item.Description = description
 	item.Images = []string{}
 	if source != "" {
-		gallery, err := itemSourceGallery(origin, image, assets)
+		gallery, err := itemSourceGallery(image, assets)
 		if err != nil {
 			return doc, err
 		}

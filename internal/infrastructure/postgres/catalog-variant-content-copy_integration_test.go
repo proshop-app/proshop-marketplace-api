@@ -32,7 +32,7 @@ func TestCatalogVariantContentBatchChecksSourceAndCurrentPermission(t *testing.T
 	testItemExec(t, f.pool, setItemCopyPermission, "shop-b", true)
 
 	number := strconv.FormatInt(f.link(t, "shop-a", "p1").item, 10)
-	source := postgres.NewItemContentSource(core.Single(f.pool), itemTestImageOrigin)
+	source := postgres.NewItemContentSource(core.Single(f.pool))
 	service := catalogitem.NewContentCopy(source)
 	service.SetVariantSources(source, secret)
 	encode := base64.RawURLEncoding.EncodeToString
@@ -60,14 +60,14 @@ func TestCatalogVariantContentBatchChecksSourceAndCurrentPermission(t *testing.T
 	auth := []catalogitem.VariantCopyRequest{{
 		RowKey:      "first",
 		SourceRef:   ref,
-		Images:      []string{itemTestImageOrigin + "/" + first.Snapshot.Card.Image},
+		Images:      []string{first.Snapshot.Card.Image},
 		Description: &description,
 	}}
 	assertVariantBatch(t, service, number, auth, "")
 	auth = append(auth, catalogitem.VariantCopyRequest{
 		RowKey:    "wrong",
 		SourceRef: ref,
-		Images:    []string{itemTestImageOrigin + "/" + second.Snapshot.Card.Image},
+		Images:    []string{second.Snapshot.Card.Image},
 	})
 	assertVariantBatch(t, service, number, auth, "wrong")
 	wrongDescription := "Другое описание"
