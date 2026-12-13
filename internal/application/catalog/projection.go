@@ -29,7 +29,6 @@ type StockEvent struct {
 // Projector принимает события магазинов в проекцию. Снимки товаров идут пачкой в одной
 // транзакции; изменение проекции и задачи синхронизации индекса фиксируются вместе.
 type Projector struct {
-	storage   catalog.ImageStorageOrigin
 	evaluator ports.ProjectionModerator
 	uow       ports.UnitOfWork
 	clock     ports.Clock
@@ -37,11 +36,10 @@ type Projector struct {
 
 // NewProjector — приём проекций.
 func NewProjector(
-	uow ports.UnitOfWork, clock ports.Clock, evaluator ports.ProjectionModerator, storage catalog.ImageStorageOrigin,
+	uow ports.UnitOfWork, clock ports.Clock, evaluator ports.ProjectionModerator,
 ) *Projector {
 	return &Projector{
 		evaluator: evaluator,
-		storage:   storage,
 		uow:       uow,
 		clock:     clock,
 	}
@@ -102,7 +100,7 @@ func (p *Projector) applyProduct(
 		if previous != nil && previous.Card.Marketplace != nil {
 			choice = previous.Card.Marketplace.ItemID
 		}
-		tx.items = append(tx.items, itemInput(state, choice, p.storage))
+		tx.items = append(tx.items, itemInput(state, choice))
 	}
 	tasks := make([]ports.NewTask, 0, 2)
 	if !reused {

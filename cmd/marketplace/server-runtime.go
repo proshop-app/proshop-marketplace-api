@@ -252,7 +252,7 @@ func (s *server) bindBuyerHTTP(deps *transport.Deps) {
 
 func (s *server) bindCatalogHTTP(deps *transport.Deps) {
 	cfg := s.cfg
-	source := postgres.NewItemContentSource(s.store.pools.Class(ports.DatabaseWrite), cfg.Images)
+	source := postgres.NewItemContentSource(s.store.pools.Class(ports.DatabaseWrite))
 	itemContentCopy := catalogitem.NewContentCopy(source)
 	itemContentCopy.SetVariantSources(source, cfg.Search.Token)
 

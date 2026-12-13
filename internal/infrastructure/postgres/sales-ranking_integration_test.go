@@ -47,7 +47,7 @@ func TestRankingPublicationAndStockSalesUseOneTileWrite(t *testing.T) {
 		t.Fatalf("первая публикация и продажи двух SKU: %+v", first)
 	}
 
-	projector := appcatalog.NewProjector(uow, clock, nil, "https://bucket.example")
+	projector := appcatalog.NewProjector(uow, clock, nil)
 	queue := postgres.NewTaskQueue(core.Single(pool))
 	for _, step := range []struct {
 		revision int64

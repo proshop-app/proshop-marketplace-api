@@ -3,7 +3,6 @@ package catalog
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -178,13 +177,4 @@ func AssignItem(input ItemInput, candidates ItemCandidates) ItemAssignment {
 
 func conflictingBrand(left, right string) bool {
 	return left != "" && right != "" && left != right
-}
-
-// ValidItemImage проверяет адрес изображения, доступного редактору другого магазина.
-func ValidItemImage(value string) bool {
-	if len(value) > 2048 {
-		return false
-	}
-	u, err := url.Parse(value)
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil
 }

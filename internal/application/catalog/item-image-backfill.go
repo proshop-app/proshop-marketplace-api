@@ -10,7 +10,7 @@ import (
 
 // BackfillItemImagePage возвращает курсор только после успешной фиксации пачки.
 func BackfillItemImagePage(
-	ctx context.Context, store ports.ItemImageStore, storage catalog.ImageStorageOrigin, after ids.OfferID, limit int,
+	ctx context.Context, store ports.ItemImageStore, after ids.OfferID, limit int,
 ) (ids.OfferID, int64, error) {
 	sources, next, err := store.ImageSources(ctx, after, limit)
 	if err != nil {
@@ -18,7 +18,7 @@ func BackfillItemImagePage(
 	}
 	galleries := make(map[int64]catalog.ItemGallery, len(sources))
 	for _, source := range sources {
-		if gallery := storage.Gallery(source.Image, source.Assets); len(gallery.Images) > 0 {
+		if gallery := catalog.CardGallery(source.Image, source.Assets); len(gallery.Images) > 0 {
 			galleries[source.ItemID] = gallery
 		}
 	}

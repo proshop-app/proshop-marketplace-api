@@ -58,7 +58,7 @@ func (r *ItemContentSource) CopyableVariants(
 			if err := rows.Scan(&position, &description, &image, &assets); err != nil {
 				return errItemContentSource.Wrap(err)
 			}
-			gallery, err := itemSourceGallery(r.origin, image, assets)
+			gallery, err := itemSourceGallery(image, assets)
 			if err != nil {
 				return err
 			}

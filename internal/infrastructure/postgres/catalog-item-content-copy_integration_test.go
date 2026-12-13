@@ -33,11 +33,11 @@ func TestCatalogItemCopyPermissionSwitchesSource(t *testing.T) {
 	f.apply(t, itemTestEvent("shop-c", "p2", "Acme", "K13", 0, 1))
 
 	pool := core.Single(f.pool)
-	projection := postgres.NewItemProjection(pool, itemTestImageOrigin)
-	authorization := catalogitem.NewContentCopy(postgres.NewItemContentSource(pool, itemTestImageOrigin))
+	projection := postgres.NewItemProjection(pool)
+	authorization := catalogitem.NewContentCopy(postgres.NewItemContentSource(pool))
 	number := strconv.FormatInt(f.link(t, "shop-b", "p1").item, 10)
-	creatorImage := itemTestImageOrigin + "/" + creator.Snapshot.Card.Image
-	alternateImage := itemTestImageOrigin + "/" + other.Snapshot.Card.Image
+	creatorImage := creator.Snapshot.Card.Image
+	alternateImage := other.Snapshot.Card.Image
 
 	docs, err := projection.PendingItems(ctx, 100)
 	if err != nil || len(docs) != 2 {
@@ -117,7 +117,7 @@ func TestCatalogItemCopyPermissionRefreshPagesOnlyShopItems(t *testing.T) {
 	f.apply(t, itemTestEvent("shop-a", "p1", "Acme", "A12", 0, 1))
 	f.apply(t, itemTestEvent("shop-b", "p2", "Acme", "B12", 0, 1))
 	f.apply(t, itemTestEvent("shop-a", "p3", "Acme", "A13", 0, 1))
-	projection := postgres.NewItemProjection(core.Single(f.pool), itemTestImageOrigin)
+	projection := postgres.NewItemProjection(core.Single(f.pool))
 
 	docs, err := projection.PendingItems(ctx, 10)
 	if err != nil || len(docs) != 3 {

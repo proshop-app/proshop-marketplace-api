@@ -199,7 +199,7 @@ func TestStoreCardHidesDisabledShopWithPendingDeltas(t *testing.T) {
 		snapshot.Revision++
 		events = append(events, appcatalog.ProductEvent{Snapshot: snapshot})
 	}
-	projector := appcatalog.NewProjector(uow, clock, nil, "https://bucket.example")
+	projector := appcatalog.NewProjector(uow, clock, nil)
 	if err := projector.ApplyProducts(ctx, events); err != nil {
 		t.Fatal(err)
 	}

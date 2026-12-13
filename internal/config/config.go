@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 )
 
 const (
@@ -20,7 +18,6 @@ const (
 
 // Config — настройки процесса маркетплейса.
 type Config struct {
-	Images     catalog.ImageStorageOrigin
 	City       City
 	Promotion  Promotion
 	Moderation Moderation
@@ -50,7 +47,6 @@ func Load(env func(string) (string, bool)) (Config, error) {
 	r := reader{env: env}
 
 	cfg := Config{
-		Images:     r.imageStorageOrigin(),
 		City:       r.city(),
 		Promotion:  r.promotion(),
 		Identity:   r.identity(),

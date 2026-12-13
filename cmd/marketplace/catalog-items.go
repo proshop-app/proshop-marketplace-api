@@ -46,7 +46,7 @@ func catalogItemsCommand(ctx context.Context, cfg config.Config, logger *slog.Lo
 		}
 		store := postgres.NewItemImages(pool)
 		for {
-			next, updated, err := appcatalog.BackfillItemImagePage(ctx, store, cfg.Images, after, *limit)
+			next, updated, err := appcatalog.BackfillItemImagePage(ctx, store, after, *limit)
 			if err != nil || next == (ids.OfferID{}) {
 				return err
 			}
@@ -54,7 +54,7 @@ func catalogItemsCommand(ctx context.Context, cfg config.Config, logger *slog.Lo
 			after = next
 		}
 	}
-	n, err := appcatalog.BackfillItems(ctx, postgres.NewUnitOfWork(pool), *limit, cfg.Images)
+	n, err := appcatalog.BackfillItems(ctx, postgres.NewUnitOfWork(pool), *limit)
 	logger.Info("присвоение номеров", "товаров", n)
 	return err
 }

@@ -142,7 +142,7 @@ func projectionReuseEnvironment(t *testing.T, pending bool) (environment, map[st
 	uow := &projectionCountingUOW{source: e.store, calls: calls}
 	service := appmoderation.NewService(uow, e.clock, &fake.IDs{}, appmoderation.Config{RequireImage: true})
 	counted := projectionCountingModerator{ProjectionModerator: service, calls: calls}
-	projector := appcatalog.NewProjector(uow, e.clock, counted, "https://bucket.example")
+	projector := appcatalog.NewProjector(uow, e.clock, counted)
 	applyProjectionSnapshot(t, projector, reviewedProjectionSnapshot(e, 1))
 	if calls["evaluate"] != 1 || calls["enqueue:moderation.offer.status"] != 1 ||
 		calls["enqueue:catalog.offer.sync"] != 1 || calls["sources"] != 0 {
@@ -359,7 +359,7 @@ func TestPriceProjectionRespectsImagePolicyChanges(t *testing.T) {
 		})
 		snapshot := reviewedProjectionSnapshot(e, 2)
 		snapshot.Card.Image = ""
-		projector := appcatalog.NewProjector(e.store, e.clock, initial, "https://bucket.example")
+		projector := appcatalog.NewProjector(e.store, e.clock, initial)
 		applyProjectionSnapshot(t, projector, snapshot)
 		uow := &projectionCountingUOW{source: e.store, calls: calls}
 		updated := appmoderation.NewService(uow, e.clock, &fake.IDs{}, appmoderation.Config{RequireImage: tightened})
@@ -367,7 +367,7 @@ func TestPriceProjectionRespectsImagePolicyChanges(t *testing.T) {
 		clear(calls)
 		snapshot.Revision++
 		snapshot.Price = money.FromKopecks(200)
-		projector = appcatalog.NewProjector(uow, e.clock, moderator, "https://bucket.example")
+		projector = appcatalog.NewProjector(uow, e.clock, moderator)
 		applyProjectionSnapshot(t, projector, snapshot)
 		wantStatus := moderation.Allowed
 		if tightened {

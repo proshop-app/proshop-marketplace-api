@@ -14,7 +14,6 @@ import (
 // ItemContentSource читает актуальный источник для проверки записи магазина.
 type ItemContentSource struct {
 	source *core.ConnectionSource
-	origin catalog.ImageStorageOrigin
 }
 
 const itemContentSourceJoin = `LEFT JOIN LATERAL (
@@ -71,8 +70,8 @@ func (r *ItemProjection) RefreshItemPermissions(ctx context.Context, limit int) 
 }
 
 // NewItemContentSource подключает пул записи, из которого проверяется разрешение.
-func NewItemContentSource(pool *core.ClassPool, origin catalog.ImageStorageOrigin) *ItemContentSource {
-	return &ItemContentSource{source: core.NewConnectionSource(pool), origin: origin}
+func NewItemContentSource(pool *core.ClassPool) *ItemContentSource {
+	return &ItemContentSource{source: core.NewConnectionSource(pool)}
 }
 
 // CopyableImages читает галерею того же разрешившего магазина, что выбирает проекция.
@@ -88,19 +87,19 @@ func (r *ItemContentSource) CopyableImages(ctx context.Context, id int64) ([]str
 		if err != nil {
 			return errItemContentSource.Wrap(err)
 		}
-		gallery, err := itemSourceGallery(r.origin, image, assets)
+		gallery, err := itemSourceGallery(image, assets)
 		images = gallery.Images
 		return err
 	})
 	return images, err
 }
 
-func itemSourceGallery(origin catalog.ImageStorageOrigin, image string, raw []byte) (catalog.ItemGallery, error) {
+func itemSourceGallery(image string, raw []byte) (catalog.ItemGallery, error) {
 	var assets []string
 	if len(raw) != 0 {
 		if err := json.Unmarshal(raw, &assets); err != nil {
 			return catalog.ItemGallery{}, errItemContentSource.Wrap(err)
 		}
 	}
-	return origin.Gallery(image, assets), nil
+	return catalog.CardGallery(image, assets), nil
 }

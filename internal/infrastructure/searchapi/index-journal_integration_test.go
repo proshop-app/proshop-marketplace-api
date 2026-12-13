@@ -71,7 +71,7 @@ func TestRebuildJournalTracksCommittedChangeWithOldTimestamp(t *testing.T) {
 			return
 		}
 		moderation := appmoderation.NewService(writer, past, identity, appmoderation.Config{ProbationOffers: 50})
-		projector := appcatalog.NewProjector(writer, past, moderation, "https://bucket.example")
+		projector := appcatalog.NewProjector(writer, past, moderation)
 		snapshot := recoverySnapshot("p01", past.Now())
 		snapshot.Revision++
 		snapshot.Card.TileKey = "p02"
@@ -115,7 +115,7 @@ func TestRebuildJournalKeepsChangeArrivingDuringReplay(t *testing.T) {
 	identity := &fake.IDs{}
 	seedIndexRecoveryCatalog(t, uow, clock, identity)
 	moderation := appmoderation.NewService(uow, clock, identity, appmoderation.Config{ProbationOffers: 50})
-	projector := appcatalog.NewProjector(uow, clock, moderation, "https://bucket.example")
+	projector := appcatalog.NewProjector(uow, clock, moderation)
 	probe := &journalIndexProbe{Index: fake.NewIndex()}
 	probe.before = func(batch int) {
 		if batch > 2 {
