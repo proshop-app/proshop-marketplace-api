@@ -3,9 +3,11 @@ package promotion
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	appcatalog "github.com/proshop-app/proshop-marketplace/internal/application/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/application/offerview"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
@@ -26,13 +28,12 @@ type Sponsored struct {
 // Event передаёт показ или клик без влияния на органическое ранжирование.
 type Event = promotion.Beacon
 
-// Sponsored содержит выбранную карточку и обязательную маркировку.
+// Sponsored выбирает рекламу страницы: место, подходящие товары, по одному на позицию.
 func (s *Service) Sponsored(ctx context.Context, query ports.OfferQuery) ([]Sponsored, error) {
 	// Рекламный подбор не является отправкой пользовательского поиска.
 	query.TrackQuery = false
-	result := []Sponsored{}
 	if query.Offset != 0 || (query.Text == "" && query.CategoryID == "") {
-		return result, nil
+		return []Sponsored{}, nil
 	}
 	if s.config.Catalog != nil {
 		normalized, err := s.config.Catalog.PrepareQuery(ctx, query)
@@ -41,19 +42,45 @@ func (s *Service) Sponsored(ctx context.Context, query ports.OfferQuery) ([]Spon
 		}
 		query = normalized
 	}
-	code := "category_slot"
-	if query.Text != "" {
-		code = "search_slot"
+	if query.Text == "" {
+		return s.sponsoredPage(ctx, promotion.CategorySlot, query, nil)
+	}
+	// Поиск движку дорог: без оплаченных размещений второй запрос выдачи не нужен.
+	sold, err := s.searchSold(ctx)
+	if err != nil || !sold {
+		return []Sponsored{}, err
 	}
 	relevant, err := s.sponsoredRelevance(ctx, query)
 	if err != nil {
 		return nil, err
 	}
+	return s.sponsoredPage(ctx, promotion.SearchSlot, query, relevant)
+}
+
+func (s *Service) searchSold(ctx context.Context) (bool, error) {
+	day := s.clock.Now().In(s.config.Location).Format(time.DateOnly)
+	filter := promotion.Filter{Status: promotion.Active, PlacementCode: promotion.SearchSlot, From: day, To: day}
+	sold := false
+	err := s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
+		active, err := tx.Promotion().Select(ctx, promotion.Selection{Filter: filter, Limit: 1})
+		sold = len(active) > 0
+		return err
+	})
+	return sold, err
+}
+
+func (s *Service) sponsoredPage(
+	ctx context.Context,
+	code string,
+	query ports.OfferQuery,
+	relevant map[string]ports.OfferDocument,
+) ([]Sponsored, error) {
+	selection, err := s.sponsoredSelection(code, query.CategoryID, relevant)
+	if err != nil {
+		return nil, err
+	}
+	result := []Sponsored{}
 	err = s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		selection, err := s.sponsoredSelection(code, query.CategoryID, relevant)
-		if err != nil {
-			return err
-		}
 		all, err := tx.Promotion().Select(ctx, selection)
 		if err != nil {
 			return err
@@ -62,7 +89,7 @@ func (s *Service) Sponsored(ctx context.Context, query ports.OfferQuery) ([]Spon
 		if err != nil {
 			return err
 		}
-		candidates, docs := sponsoredCandidates(code, query.CategoryID, all, states, relevant)
+		candidates, docs := sponsoredCandidates(code, query, all, states, relevant)
 		for _, c := range promotion.Rotate(candidates, s.config.Random) {
 			result = append(result, Sponsored{
 				Position:    c.Position,
@@ -80,20 +107,18 @@ func (s *Service) sponsoredRelevance(
 	ctx context.Context,
 	query ports.OfferQuery,
 ) (map[string]ports.OfferDocument, error) {
-	relevant := map[string]ports.OfferDocument{}
-	if query.Text != "" {
-		query.Offset, query.Limit = 0, s.config.SearchDepth
-		// Рекламному подбору нужны только карточки: фасеты и гистограмма не читаются.
-		facets := []ports.FacetCode{}
-		query.Facets = &facets
-		query.FacetFields = []taxonomy.Attribute{}
-		page, err := s.index.Search(ctx, query)
-		if err != nil {
-			return nil, err
-		}
-		for _, doc := range page.Items {
-			relevant[doc.ID] = doc
-		}
+	query.Offset, query.Limit = 0, s.config.SearchDepth
+	// Рекламному подбору нужны только карточки: фасеты и гистограмма не читаются.
+	facets := []ports.FacetCode{}
+	query.Facets = &facets
+	query.FacetFields = []taxonomy.Attribute{}
+	page, err := s.index.Search(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	relevant := make(map[string]ports.OfferDocument, len(page.Items))
+	for _, doc := range page.Items {
+		relevant[doc.ID] = doc
 	}
 	return relevant, nil
 }
@@ -105,7 +130,7 @@ func (s *Service) sponsoredSelection(
 	day := s.clock.Now().In(s.config.Location).Format(time.DateOnly)
 	filter := promotion.Filter{Status: promotion.Active, PlacementCode: code, From: day, To: day}
 	selection := promotion.Selection{Filter: filter, CategoryID: category}
-	if code == "search_slot" {
+	if code == promotion.SearchSlot {
 		selection.CategoryID = ""
 		selection.Offers = make([]ids.OfferID, 0, len(relevant))
 		for id := range relevant {
@@ -120,7 +145,8 @@ func (s *Service) sponsoredSelection(
 }
 
 func sponsoredCandidates(
-	code, category string,
+	code string,
+	query ports.OfferQuery,
 	all []promotion.CampaignState,
 	states map[ids.OfferID]ports.OfferState,
 	relevant map[string]ports.OfferDocument,
@@ -128,24 +154,47 @@ func sponsoredCandidates(
 	candidates := []promotion.CampaignState{}
 	docs := map[ids.UUID]ports.OfferDocument{}
 	for _, c := range all {
-		if code == "category_slot" && c.Target.CategoryID != category {
+		if code == promotion.CategorySlot && c.Target.CategoryID != query.CategoryID {
 			continue
 		}
-		if _, ok := relevant[c.Target.OfferID.String()]; code == "search_slot" && !ok {
+		if _, ok := relevant[c.Target.OfferID.String()]; code == promotion.SearchSlot && !ok {
 			continue
 		}
 		doc, ok := campaignOffer(states[c.Target.OfferID], c)
 		if !ok {
 			continue
 		}
-		if code == "search_slot" {
+		if code == promotion.SearchSlot {
 			priced := relevant[c.Target.OfferID.String()]
 			doc.Price, doc.BasePrice = priced.Price, priced.BasePrice
+		}
+		// Закончившийся товар не рекламируется; размещение действует и вернётся с поставкой.
+		if !doc.InStock || !matchesFilters(doc, query) {
+			continue
 		}
 		candidates = append(candidates, c)
 		docs[c.ID] = doc
 	}
 	return candidates, docs
+}
+
+// matchesFilters держит рекламу в рамках выбора покупателя: магазин, наличие, цена, характеристики.
+func matchesFilters(doc ports.OfferDocument, query ports.OfferQuery) bool {
+	if len(query.TenantIDs) > 0 && !slices.Contains(query.TenantIDs, doc.TenantID) {
+		return false
+	}
+	if query.InStockSet && doc.InStock != query.InStock {
+		return false
+	}
+	if query.PriceMin != nil && doc.Price < *query.PriceMin || query.PriceMax != nil && doc.Price > *query.PriceMax {
+		return false
+	}
+	for code, filter := range query.Attributes {
+		if !offerview.AttributeMatches(doc, code, filter) {
+			return false
+		}
+	}
+	return true
 }
 
 func currentOffer(ctx context.Context, tx ports.Tx, c promotion.CampaignState) (ports.OfferDocument, bool, error) {

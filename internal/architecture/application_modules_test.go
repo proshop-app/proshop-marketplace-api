@@ -75,8 +75,10 @@ func allowedApplicationImport(source, target, file string) bool {
 	// Исполнитель outbox зависит от контекстов только через переданные обработчики.
 	case "taskexecutor":
 		return source == "checkout" || source == "moneyrefund"
+	// fake сверяет фильтры тем же правилом, что и рекламный подбор.
 	case "offerview":
-		return source == "buyer" || source == "cart" || source == "catalog" || source == "promotion"
+		return source == "buyer" || source == "cart" || source == "catalog" || source == "promotion" ||
+			source == "fake"
 	case "pricing":
 		return source == "cart" || source == "checkout"
 	case "catalog":

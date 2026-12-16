@@ -61,7 +61,6 @@ lines internal/application/delivery/Service.awaitCatalog	68
 lines internal/application/delivery/Service.fetch	41
 lines internal/application/fake/Store.Purge	58
 lines internal/application/fake/Store.Resolve	44
-lines internal/application/fake/attributeMatches	43
 lines internal/application/fake/checkouts.List	42
 lines internal/application/fake/checkouts.LockWorkDue	41
 lines internal/application/fake/collectFacet	43
@@ -106,7 +105,6 @@ lines internal/application/promotion/Service.Decide/err/Do/func#1	63
 lines internal/application/promotion/Service.Edit	47
 lines internal/application/promotion/Service.List	78
 lines internal/application/promotion/Service.Overview	41
-lines internal/application/promotion/Service.Sponsored	48
 lines internal/application/promotion/Service.projectRevenue	42
 lines internal/application/reference/CandidateIntake.SubmitBrands	41
 lines internal/application/reference/CandidateIntake.resolveRequests	48

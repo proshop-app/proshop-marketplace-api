@@ -25,6 +25,28 @@ type environment struct {
 	index   *fake.PromotionIndex
 }
 
+func promotedProduct(id ids.ProductID, available int) catalog.ProductState {
+	return catalog.ProductState{
+		TenantID:  "t1",
+		ProductID: id,
+		Card: catalog.Card{
+			Name:        "Товар",
+			Visible:     true,
+			Marketplace: &taxonomy.Card{CategoryID: "c1", Published: true},
+			Publication: taxonomy.Publication{
+				Published:            true,
+				CategoryID:           "c1",
+				AttributeFacetValues: map[string][]string{"brand": {"b1"}},
+			},
+		},
+		Version:   1,
+		HasPrice:  true,
+		Available: available,
+		Price:     money.FromKopecks(100),
+		BasePrice: money.FromKopecks(100),
+	}
+}
+
 func setup() environment {
 	store := fake.NewStore()
 	clock := fake.NewClock(time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC))
@@ -47,21 +69,7 @@ func setup() environment {
 	})
 	store.SeedTenant(participant.TenantState{TenantID: "t1", Slug: "t1", Status: participant.TenantActive, Version: 1})
 	for _, product := range []ids.ProductID{"p1", "p2"} {
-		store.SeedProduct(catalog.ProductState{
-			TenantID:  "t1",
-			ProductID: product,
-			Card: catalog.Card{
-				Name:        "Товар",
-				Visible:     true,
-				Marketplace: &taxonomy.Card{CategoryID: "c1", Published: true},
-				Publication: taxonomy.Publication{Published: true, CategoryID: "c1"},
-			},
-
-			Version:   1,
-			HasPrice:  true,
-			Price:     money.FromKopecks(100),
-			BasePrice: money.FromKopecks(100),
-		})
+		store.SeedProduct(promotedProduct(product, 1))
 		store.SeedVerdict(moderation.VerdictState{
 			TenantID:  "t1",
 			ProductID: product,

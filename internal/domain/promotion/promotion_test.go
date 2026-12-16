@@ -182,11 +182,51 @@ func TestPlacementAndRotation(t *testing.T) {
 	b.ID = "00000000-0000-0000-0000-000000000002"
 	c := a
 	c.Position = 5
+	c.Target.OfferID.Product = "p2"
 	d := a
 	d.Status = promotion.Draft
 	result := promotion.Rotate([]promotion.CampaignState{a, b, c, d}, chooseLast{})
 	if len(result) != 2 || result[0].ID != b.ID || result[1].Position != 5 {
 		t.Fatal(result)
+	}
+}
+
+func TestRotationSeparatesShops(t *testing.T) {
+	slot := func(position int, tenant ids.TenantID, product ids.ProductID) promotion.CampaignState {
+		return promotion.CampaignState{
+			TenantID: tenant,
+			Status:   promotion.Active,
+			Position: position,
+			Target:   promotion.Target{OfferID: ids.OfferID{Tenant: tenant, Product: product}},
+		}
+	}
+	for name, test := range map[string]struct {
+		fifth []promotion.CampaignState
+		want  ids.OfferID
+	}{
+		"другой магазин важнее": {
+			fifth: []promotion.CampaignState{slot(5, "t2", "p1"), slot(5, "t1", "p2")},
+			want:  ids.OfferID{Tenant: "t2", Product: "p1"},
+		},
+		"единственный покупатель получает обе": {
+			fifth: []promotion.CampaignState{slot(5, "t1", "p2")},
+			want:  ids.OfferID{Tenant: "t1", Product: "p2"},
+		},
+		"товар не повторяется": {fifth: []promotion.CampaignState{slot(5, "t1", "p1")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			candidates := append([]promotion.CampaignState{slot(1, "t1", "p1")}, test.fifth...)
+			shown := promotion.Rotate(candidates, chooseLast{})
+			if test.want.Tenant == "" {
+				if len(shown) != 1 {
+					t.Fatal(shown)
+				}
+				return
+			}
+			if len(shown) != 2 || shown[1].Target.OfferID != test.want {
+				t.Fatal(shown)
+			}
+		})
 	}
 }
 

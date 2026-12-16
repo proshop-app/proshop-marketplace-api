@@ -11,50 +11,6 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/domain/taxonomy"
 )
 
-func attributeMatches(raw json.RawMessage, filter ports.AttributeFilter) bool {
-	if len(raw) == 0 {
-		return false
-	}
-	value := string(raw)
-	var text string
-	isString := json.Unmarshal(raw, &text) == nil
-	if isString {
-		value = text
-	}
-	if filter.Min != "" || filter.Max != "" {
-		number, err := strconv.ParseFloat(value, 64)
-		if err != nil {
-			return false
-		}
-		if filter.Min != "" {
-			min, _ := strconv.ParseFloat(filter.Min, 64)
-			if number < min {
-				return false
-			}
-		}
-		if filter.Max != "" {
-			max, _ := strconv.ParseFloat(filter.Max, 64)
-			if number > max {
-				return false
-			}
-		}
-	}
-	if len(filter.Values) == 0 {
-		return true
-	}
-	for _, wanted := range filter.Values {
-		if value == wanted {
-			return true
-		}
-		number, err := strconv.ParseFloat(value, 64)
-		other, otherErr := strconv.ParseFloat(wanted, 64)
-		if !isString && err == nil && otherErr == nil && number == other {
-			return true
-		}
-	}
-	return false
-}
-
 func fakeFacets(candidates []ports.OfferDocument, query ports.OfferQuery) []ports.Facet {
 	out := []ports.Facet{}
 	for _, attribute := range facetDefinitions(query) {
@@ -183,18 +139,4 @@ func extendNumericRange(facet *ports.Facet, value json.Number) {
 	if number > max {
 		facet.Max = &value
 	}
-}
-
-func documentAttributeMatches(doc ports.OfferDocument, code string, filter ports.AttributeFilter) bool {
-	values, ok := doc.AttributeFacetValues[code]
-	if !ok {
-		return attributeMatches(doc.Attributes[code], filter)
-	}
-	for _, value := range values {
-		raw, _ := json.Marshal(value)
-		if attributeMatches(raw, filter) {
-			return true
-		}
-	}
-	return false
 }

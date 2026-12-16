@@ -48,6 +48,7 @@ func promotionHTTPFixture() (*Handlers, *fake.Store, *fake.Clock) {
 
 		Version:   1,
 		HasPrice:  true,
+		Available: 1,
 		Price:     money.FromKopecks(100),
 		BasePrice: money.FromKopecks(100),
 	})

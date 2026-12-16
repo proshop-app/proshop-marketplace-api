@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake/catalog"
+	"github.com/proshop-app/proshop-marketplace/internal/application/offerview"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
@@ -159,7 +160,7 @@ func matches(doc ports.OfferDocument, query ports.OfferQuery, except string) boo
 		return false
 	}
 	for code, filter := range query.Attributes {
-		if except != "attr."+code && !documentAttributeMatches(doc, code, filter) {
+		if except != "attr."+code && !offerview.AttributeMatches(doc, code, filter) {
 			return false
 		}
 	}
