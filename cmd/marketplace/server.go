@@ -68,6 +68,7 @@ type services struct {
 	buyerFeatures  *appbuyer.Features
 
 	promotion         *apppromotion.Service
+	promotionPayments *apppromotion.Payments
 	moderationMetrics *jobs.ModerationMetrics
 	moderation        *appmoderation.Service
 	operatorUpdates   *appoperator.Updates

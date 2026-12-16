@@ -9,7 +9,6 @@ import (
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
 	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
-	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
 func (h *Handlers) campaign(w http.ResponseWriter, r *http.Request) {
@@ -83,8 +82,8 @@ func (h *Handlers) decide(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	body, err := readPromotionDecision(w, r)
-	if err != nil {
+	var body promotionDecisionInput
+	if err := httpkit.ReadJSON(w, r, &body); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -104,18 +103,7 @@ func (h *Handlers) decide(w http.ResponseWriter, r *http.Request) {
 		ExpectedVersion: body.ExpectedVersion,
 		Note:            body.Note,
 		ERID:            body.ERID,
-		Payment: promotion.Payment{
-			Refund: promotion.RefundRecord{
-				Amount:   money.FromKopecks(body.Refund.AmountKopecks),
-				On:       body.Refund.On,
-				Document: body.Refund.Document,
-				Note:     body.Refund.Note,
-			},
-			Amount:   money.FromKopecks(body.Payment.AmountKopecks),
-			PaidOn:   body.Payment.PaidOn,
-			Document: body.Payment.Document,
-			Note:     body.Payment.Note,
-		},
+		RefundUnused:    body.RefundUnused,
 	}
 	state, err := h.service.Decide(r.Context(), access, id, command)
 	if err != nil {
@@ -143,6 +131,14 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		var capacity *promotion.CapacityError
 		if errors.As(err, &capacity) {
 			body.Weeks = capacity.Weeks
+		}
+		var funds *promotion.FundsError
+		if errors.As(err, &funds) {
+			if internalMoneyContract(r) {
+				body.MissingKopecks = funds.Missing.Kopecks()
+			} else {
+				body.MissingRubles = httpkit.Rubles(funds.Missing.Kopecks())
+			}
 		}
 	})
 }

@@ -40,11 +40,14 @@ var statusByCode = map[errs.Code]int{
 
 // ErrorBody содержит публичную ошибку и допустимые данные конфликта.
 type ErrorBody struct {
-	Weeks    []string    `json:"weeks,omitempty"`
-	Case     any         `json:"case,omitempty"`
-	Error    ErrorDetail `json:"error"`
-	Checkout any         `json:"checkout,omitempty"`
-	Event    any         `json:"event,omitempty"`
+	Weeks []string `json:"weeks,omitempty"`
+	// MissingKopecks — сколько не хватило на лицевом счёте для отправки рекламы.
+	MissingKopecks int64       `json:"missingKopecks,omitempty"`
+	MissingRubles  Rubles      `json:"missingRubles,omitempty"`
+	Case           any         `json:"case,omitempty"`
+	Error          ErrorDetail `json:"error"`
+	Checkout       any         `json:"checkout,omitempty"`
+	Event          any         `json:"event,omitempty"`
 }
 
 // ErrorDetail содержит стабильный код и сообщение для клиента.

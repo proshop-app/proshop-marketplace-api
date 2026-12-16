@@ -23,6 +23,7 @@ type environment struct {
 	clock   *fake.Clock
 	service *app.Service
 	index   *fake.PromotionIndex
+	account *fake.AdAccount
 }
 
 func promotedProduct(id ids.ProductID, available int) catalog.ProductState {
@@ -51,10 +52,12 @@ func setup() environment {
 	store := fake.NewStore()
 	clock := fake.NewClock(time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC))
 	index := &fake.PromotionIndex{Index: fake.NewIndex()}
+	account := fake.NewAdAccount(1_000_000)
 	service := app.NewService(store, clock, &fake.IDs{}, index, app.Config{
 		Location:    time.UTC,
 		SearchDepth: 100,
 		Random:      fake.Random{},
+		Payments:    app.NewPayments(store, clock, app.PaymentsConfig{Account: account, Location: time.UTC}),
 	})
 	store.SeedParticipant(participant.State{
 		StoreCard: participant.StoreCard{Readiness: participant.CardReadiness{Ready: true}},
@@ -93,7 +96,7 @@ func setup() environment {
 			Version:      1,
 		})
 	}
-	return environment{store: store, clock: clock, service: service, index: index}
+	return environment{store: store, clock: clock, service: service, index: index, account: account}
 }
 
 func (e environment) create(t *testing.T, code string) promotion.CampaignState {
@@ -124,7 +127,7 @@ func (e environment) decide(t *testing.T, c promotion.CampaignState, action prom
 		Action:          action,
 		ExpectedVersion: c.Version,
 		ERID:            "erid",
-		Payment:         promotion.Payment{Amount: money.FromKopecks(700), PaidOn: "2026-11-06"},
+		RefundUnused:    true,
 	}
 	result, err := e.service.Decide(context.Background(), app.Access{Actor: promotion.ActorOperator}, c.ID, command)
 	if err != nil {
@@ -168,14 +171,6 @@ func TestActivationCountersAndSystemStop(t *testing.T) {
 	ctx := context.Background()
 	c := e.decide(t, e.decide(t, e.create(t, "category_slot"), promotion.Submit), promotion.Approve)
 	e.clock.Advance(72 * time.Hour)
-	if err := e.service.Tick(ctx); err != nil {
-		t.Fatal(err)
-	}
-	unchanged, err := e.service.Get(ctx, app.Access{}, c.ID)
-	if err != nil || unchanged.Status != promotion.Approved {
-		t.Fatal(unchanged, err)
-	}
-	c = e.decide(t, c, promotion.Pay)
 	if err := e.service.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +359,7 @@ func TestReviseResubmitCapacityAndHistory(t *testing.T) {
 	}
 	e.decide(t, other, promotion.Stop)
 	c = e.decide(t, c, promotion.Submit)
-	_, err = e.service.Decide(ctx, access, c.ID, app.Command{Action: promotion.Refund, ExpectedVersion: c.Version})
+	_, err = e.service.Decide(ctx, access, c.ID, app.Command{Action: promotion.Finish, ExpectedVersion: c.Version})
 	if !errors.Is(err, promotion.ErrActionUnsupported) {
 		t.Fatal(err)
 	}
@@ -413,7 +408,7 @@ func TestM12ExpiryAndFinish(t *testing.T) {
 			if err != nil || len(history) != 1 || history[0].Actor != promotion.ActorSystem {
 				t.Fatal(history, err)
 			}
-			if want == promotion.Stopped && history[0].Note != "период прошёл без оплаты/решения" {
+			if want == promotion.Stopped && history[0].Note != "период прошёл без решения" {
 				t.Fatal(history)
 			}
 			if err := e.service.Tick(context.Background()); err != nil {
@@ -427,15 +422,13 @@ func TestM12ExpiryAndFinish(t *testing.T) {
 	}
 }
 
-func TestM12EditsPaymentAndDelete(t *testing.T) {
+func TestM12EditsAndDelete(t *testing.T) {
 	e := setup()
 	ctx := context.Background()
 	c := e.create(t, "category_slot")
-	for _, action := range []promotion.Action{promotion.Pay, promotion.Finish} {
-		_, err := e.service.Decide(ctx, app.Access{}, c.ID, app.Command{Action: action, ExpectedVersion: c.Version})
-		if !errors.Is(err, promotion.ErrConflict) {
-			t.Fatal(action, err)
-		}
+	finish := app.Command{Action: promotion.Finish, ExpectedVersion: c.Version}
+	if _, err := e.service.Decide(ctx, app.Access{}, c.ID, finish); !errors.Is(err, promotion.ErrConflict) {
+		t.Fatal(err)
 	}
 	if err := e.service.Delete(ctx, app.Access{TenantID: "t2"}, c.ID); !errors.Is(err, promotion.ErrNotFound) {
 		t.Fatal(err)

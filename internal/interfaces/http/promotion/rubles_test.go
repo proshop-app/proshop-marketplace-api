@@ -31,21 +31,4 @@ func TestPromotionPublicRublesAndInternalKopecks(t *testing.T) {
 			t.Fatalf("контракт %s: %s, %v", tc.path, raw, err)
 		}
 	}
-	request := httptest.NewRequest(
-		http.MethodPost,
-		"/api/v1/operator/promotion/campaigns/id/decisions",
-		strings.NewReader(`{"action":"pay","payment":{"amountRubles":123.45}}`),
-	)
-	command, err := readPromotionDecision(httptest.NewRecorder(), request)
-	if err != nil || command.Payment.AmountKopecks != 12345 {
-		t.Fatalf("сумма команды не в копейках: %+v, %v", command, err)
-	}
-	request = httptest.NewRequest(
-		http.MethodPost,
-		"/api/v1/operator/promotion/campaigns/id/decisions",
-		strings.NewReader(`{"payment":{"amountKopecks":12345}}`),
-	)
-	if _, err := readPromotionDecision(httptest.NewRecorder(), request); err == nil {
-		t.Fatal("старое денежное поле принято публичной мутацией")
-	}
 }

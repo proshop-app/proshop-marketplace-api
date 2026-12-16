@@ -100,7 +100,7 @@ func TestPromotionTenantERIDForbidden(t *testing.T) {
 	}
 }
 
-func TestPromotionReviseAndRefundHTTP(t *testing.T) {
+func TestPromotionReviseHTTP(t *testing.T) {
 	store := fake.NewStore()
 	state := promotion.CampaignState{
 		ID:              "00000000-0000-0000-0000-000000000001",
@@ -124,15 +124,20 @@ func TestPromotionReviseAndRefundHTTP(t *testing.T) {
 	if recorder.Code != 200 || !strings.Contains(recorder.Body.String(), `"status":"draft"`) {
 		t.Fatal(recorder.Code, recorder.Body.String())
 	}
-	state.Status = promotion.Stopped
-	state.Payment.Amount = money.FromKopecks(700)
-	store.SeedPromotion(state)
-	body := `{"action":"refund","expectedVersion":1,"refund":{"amountRubles":3.00,"on":"2026-11-06"}}`
-	req = httptest.NewRequest(http.MethodPost, "/decisions", strings.NewReader(body))
-	req.SetPathValue("id", string(state.ID))
-	recorder = httptest.NewRecorder()
-	h.decide(recorder, req)
-	if recorder.Code != 200 || !strings.Contains(recorder.Body.String(), `"refund":{"amountRubles":3.00`) {
-		t.Fatal(recorder.Code, recorder.Body.String())
+}
+
+func TestPromotionFundsError(t *testing.T) {
+	for path, want := range map[string]string{
+		"/api/v1/internal/tenants/t1/promotion/campaigns/id/submit": `"missingKopecks":20050`,
+		"/api/v1/operator/promotion/campaigns/id/decisions":         `"missingRubles":200.5`,
+	} {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, path, nil)
+		writeError(recorder, request, &promotion.FundsError{Missing: money.FromKopecks(20050)})
+		body := recorder.Body.String()
+		if recorder.Code != http.StatusConflict || !strings.Contains(body, want) ||
+			!strings.Contains(body, "promotion.insufficient_funds") {
+			t.Fatal(recorder.Code, body)
+		}
 	}
 }

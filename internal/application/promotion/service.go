@@ -24,6 +24,8 @@ type Config struct {
 	Metrics         ports.PromotionMetrics
 	Limiter         ports.BatchRateLimiter
 	EventsPerMinute int
+	// Payments пуст, когда консоль не подключена: заявки можно готовить, но не отправить.
+	Payments *Payments
 }
 
 // Service связывает изменения продвижения одной транзакцией.
@@ -33,6 +35,8 @@ type Service struct {
 	ids    ports.IDs
 	index  ports.OfferIndex
 	config Config
+	// journal пишет решения с теми же метриками, что и расчёты.
+	journal journal
 }
 
 // Command защищает решение ожидаемой версией размещения.
@@ -41,7 +45,8 @@ type Command struct {
 	ExpectedVersion int64
 	Note            string
 	ERID            string
-	Payment         promotion.Payment
+	// RefundUnused — остановка не по вине магазина: недели без показа возвращаются на счёт.
+	RefundUnused bool
 }
 
 // Access ограничивает машинный API одним магазином.
@@ -61,7 +66,14 @@ func NewService(
 	if config.Random == nil {
 		panic("promotion: необходим Random")
 	}
-	return &Service{uow: uow, clock: clock, ids: identities, index: index, config: config}
+	return &Service{
+		uow:     uow,
+		clock:   clock,
+		ids:     identities,
+		index:   index,
+		config:  config,
+		journal: journal{metrics: config.Metrics},
+	}
 }
 
 func (s *Service) prepare(ctx context.Context, tx ports.Tx, input *promotion.CampaignState) error {
@@ -241,7 +253,7 @@ func (s *Service) Edit(
 	return result, err
 }
 
-// Decide проверяет переход и фиксирует решение без повторного изменения состояния.
+// Decide проверяет переход, фиксирует решение и сразу ведёт деньги заявки на счёте.
 func (s *Service) Decide(
 	ctx context.Context,
 	access Access,
@@ -254,88 +266,118 @@ func (s *Service) Decide(
 		if err != nil {
 			return err
 		}
-		if c.State().Version != command.ExpectedVersion {
-			return promotion.ErrConflict
+		if err := checkCommand(access, c.State(), command); err != nil {
+			return err
 		}
-		if access.TenantID != "" && command.Action != promotion.Submit &&
-			command.Action != promotion.Stop && command.Action != promotion.Revise {
-			return promotion.ErrActionUnsupported
+		if err := s.checkPlace(ctx, tx, c.State(), command.Action); err != nil {
+			return err
 		}
-		if command.Action == promotion.Submit {
-			p, err := tx.Participants().Get(ctx, c.State().TenantID)
-			if err != nil {
-				return err
-			}
-			if !p.CardReady() {
-				return promotion.ErrCardNotReady
-			}
-		}
-		if command.Action == promotion.Submit && c.State().Status == promotion.Draft {
-			if err := c.State().Period.ValidateStart(s.clock.Now(), s.config.Location); err != nil {
-				return err
-			}
-			_, listed, err := currentOffer(ctx, tx, c.State())
-			if err != nil {
-				return err
-			}
-			if !listed {
-				return promotion.ErrInvalid
-			}
-		}
-		before := c.State().Status
-		if command.Action == promotion.Submit || command.Action == promotion.Approve {
-			if err := c.State().Marking.Validate(true); err != nil {
-				return err
-			}
-			if err := s.capacity(ctx, tx, c.State()); err != nil {
-				return err
-			}
-		}
-		if command.ERID == "" {
-			command.ERID = c.State().Marking.ERID
-		}
-		changed, err := c.Decide(
-			command.Action,
-			command.Note,
-			command.ERID,
-			command.Payment,
-			s.clock.Now().In(s.config.Location),
-		)
+		changed, err := s.rule(c, access, command)
 		if err != nil {
 			return err
 		}
-		if changed {
-			if err := s.saveDecision(ctx, tx, c, before, access.Actor, command.Action, command.Note); err != nil {
+		if changed != nil {
+			if err := s.journal.save(ctx, tx, *changed); err != nil {
 				return err
 			}
 		}
 		result, err = campaignView(ctx, tx, c.State())
 		return err
 	})
-	return result, err
+	if err != nil || !result.Payment.Unsettled() || s.config.Payments == nil {
+		return result, err
+	}
+	return s.config.Payments.settled(ctx, result)
 }
 
-func (s *Service) saveDecision(
-	ctx context.Context,
-	tx ports.Tx,
-	c *promotion.Campaign,
-	before promotion.Status,
-	actor string,
-	action promotion.Action,
-	note string,
-) error {
-	if err := tx.Promotion().Save(ctx, c); err != nil {
-		return err
+func checkCommand(access Access, state promotion.CampaignState, command Command) error {
+	if state.Version != command.ExpectedVersion {
+		return promotion.ErrConflict
 	}
-	d := promotion.Decision{At: s.clock.Now(), Actor: actor, Action: action, Note: note}
-	if err := tx.Promotion().AddDecision(ctx, c.State().ID, d); err != nil {
-		return err
-	}
-	if s.config.Metrics != nil {
-		state := c.State()
-		tx.AfterCommit(func() { s.config.Metrics.PromotionTransition(state, before) })
+	if access.TenantID != "" && command.Action != promotion.Submit &&
+		command.Action != promotion.Stop && command.Action != promotion.Revise {
+		return promotion.ErrActionUnsupported
 	}
 	return nil
+}
+
+// checkPlace проверяет готовность магазина и товара к отправке и занимает место под заявку.
+func (s *Service) checkPlace(
+	ctx context.Context,
+	tx ports.Tx,
+	state promotion.CampaignState,
+	action promotion.Action,
+) error {
+	if action != promotion.Submit && action != promotion.Approve {
+		return nil
+	}
+	if action == promotion.Submit {
+		if err := s.checkSubmission(ctx, tx, state); err != nil {
+			return err
+		}
+	}
+	if err := state.Marking.Validate(true); err != nil {
+		return err
+	}
+	return s.capacity(ctx, tx, state)
+}
+
+func (s *Service) checkSubmission(ctx context.Context, tx ports.Tx, state promotion.CampaignState) error {
+	if s.config.Payments == nil {
+		return promotion.ErrPaymentDisabled
+	}
+	p, err := tx.Participants().Get(ctx, state.TenantID)
+	if err != nil {
+		return err
+	}
+	if !p.CardReady() {
+		return promotion.ErrCardNotReady
+	}
+	if state.Status != promotion.Draft {
+		return nil
+	}
+	if err := state.Period.ValidateStart(s.clock.Now(), s.config.Location); err != nil {
+		return err
+	}
+	_, listed, err := currentOffer(ctx, tx, state)
+	if err != nil {
+		return err
+	}
+	if !listed {
+		return promotion.ErrInvalid
+	}
+	return nil
+}
+
+// rule применяет решение к заявке; повтор решения возвращает nil.
+func (s *Service) rule(c *promotion.Campaign, access Access, command Command) (*transition, error) {
+	now, before := s.clock.Now().In(s.config.Location), c.State()
+	ruling := promotion.Ruling{
+		Note: command.Note,
+		ERID: command.ERID,
+		// Магазин, остановивший свою рекламу, денег не возвращает.
+		RefundUnused: command.RefundUnused && access.TenantID == "",
+	}
+	if ruling.ERID == "" {
+		ruling.ERID = before.Marking.ERID
+	}
+	if command.Action == promotion.Submit {
+		ruling.Hold = s.ids.NewUUID()
+	}
+	changed, err := c.Decide(command.Action, ruling, now)
+	if err != nil || !changed {
+		return nil, err
+	}
+	return &transition{
+		campaign: c,
+		before:   before.Status,
+		decision: promotion.Decision{
+			At:     now,
+			Actor:  access.Actor,
+			Action: command.Action,
+			Note:   command.Note,
+		},
+	}, nil
 }
 
 // ConfigurePlacement сериализует правку прайса с резервированием слотов.

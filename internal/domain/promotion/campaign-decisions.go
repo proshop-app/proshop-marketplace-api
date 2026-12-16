@@ -1,4 +1,3 @@
-// Package promotion содержит правила платного продвижения товаров.
 package promotion
 
 import (
@@ -7,117 +6,112 @@ import (
 )
 
 // Decide проверяет переход и фиксирует решение без повторного изменения состояния.
-func (c *Campaign) Decide(action Action, note, erid string, payment Payment, now time.Time) (bool, error) {
-	next := c.state.Status
+func (c *Campaign) Decide(action Action, ruling Ruling, now time.Time) (bool, error) {
+	var next Status
+	var transit func(Ruling, time.Time) error
 	switch action {
 	case Submit:
-		if next == Review {
-			return false, nil
-		}
-		if next != Draft {
-			return false, ErrConflict
-		}
-		if err := c.state.Marking.Validate(true); err != nil {
-			return false, err
-		}
-		next = Review
+		next, transit = Review, c.submit
 	case Approve:
-		if next == Approved {
-			return false, nil
-		}
-		if next != Review {
-			return false, ErrConflict
-		}
-		if err := c.state.Marking.Validate(true); err != nil {
-			return false, err
-		}
-		if strings.TrimSpace(erid) == "" {
-			return false, ErrERIDRequired
-		}
-		c.state.Marking.ERID = strings.TrimSpace(erid)
-		next = Approved
+		next, transit = Approved, c.approve
 	case Reject:
-		if next == Rejected {
-			return false, nil
-		}
-		if next != Review {
-			return false, ErrConflict
-		}
-		if strings.TrimSpace(note) == "" {
-			return false, ErrInvalid
-		}
-		c.state.RejectionReason = strings.TrimSpace(note)
-		next = Rejected
+		next, transit = Rejected, c.reject
 	case Revise:
-		if next == Draft {
-			return false, nil
-		}
-		if next != Rejected {
-			return false, ErrConflict
-		}
-		c.state.RejectionReason = ""
-		next = Draft
-	case Pay, Refund:
-		changed, err := c.applyPaymentDecision(action, payment)
-		if !changed || err != nil {
-			return false, err
-		}
+		next, transit = Draft, c.revise
 	case Stop:
-		if next == Stopped {
-			return false, nil
-		}
-		if next != Review && next != Approved && next != Active {
-			return false, ErrConflict
-		}
-		next = Stopped
+		next, transit = Stopped, c.stop
 	case Finish:
-		if next == Finished {
-			return false, nil
-		}
-		if next != Active || now.Format(time.DateOnly) <= c.state.Period.To {
-			return false, ErrConflict
-		}
-		next = Finished
+		next, transit = Finished, c.finish
 	default:
 		return false, ErrActionUnsupported
+	}
+	if c.state.Status == next {
+		return false, nil
+	}
+	if err := transit(ruling, now); err != nil {
+		return false, err
 	}
 	c.state.Status = next
 	c.changed(now)
 	return true, nil
 }
 
-func (c *Campaign) applyPaymentDecision(action Action, payment Payment) (bool, error) {
-	next := c.state.Status
-	if action == Refund {
-		if next != Stopped && next != Finished {
-			return false, ErrConflict
+func (c *Campaign) submit(ruling Ruling, _ time.Time) error {
+	if c.state.Status != Draft {
+		return ErrConflict
+	}
+	if err := c.state.Marking.Validate(true); err != nil {
+		return err
+	}
+	return c.reserve(ruling.Hold)
+}
+
+func (c *Campaign) approve(ruling Ruling, now time.Time) error {
+	if c.state.Status != Review {
+		return ErrConflict
+	}
+	if err := c.state.Marking.Validate(true); err != nil {
+		return err
+	}
+	erid := strings.TrimSpace(ruling.ERID)
+	if erid == "" {
+		return ErrERIDRequired
+	}
+	// Списывается вся сумма, поэтому начавшийся период одобрить нельзя.
+	if now.Format(time.DateOnly) > c.state.Period.From {
+		return ErrPeriodStarted
+	}
+	if c.state.Payment.Status != Held {
+		return ErrPaymentNotHeld
+	}
+	c.state.Marking.ERID = erid
+	c.state.Payment.Status = Charging
+	return nil
+}
+
+func (c *Campaign) reject(ruling Ruling, _ time.Time) error {
+	if c.state.Status != Review {
+		return ErrConflict
+	}
+	reason := strings.TrimSpace(ruling.Note)
+	if reason == "" {
+		return ErrInvalid
+	}
+	c.state.RejectionReason = reason
+	c.release()
+	return nil
+}
+
+func (c *Campaign) revise(Ruling, time.Time) error {
+	if c.state.Status != Rejected {
+		return ErrConflict
+	}
+	if c.state.Payment.Unsettled() {
+		return ErrPaymentUnsettled
+	}
+	c.state.RejectionReason = ""
+	c.state.Payment = Payment{Status: Pending}
+	return nil
+}
+
+func (c *Campaign) stop(ruling Ruling, now time.Time) error {
+	switch c.state.Status {
+	case Review:
+		c.release()
+		return nil
+	case Approved, Active:
+		if !ruling.RefundUnused {
+			return nil
 		}
-		r := payment.Refund
-		if r.Amount.Kopecks() <= 0 || r.Amount.Kopecks() > c.state.Payment.Amount.Kopecks() {
-			return false, ErrInvalid
-		}
-		if _, err := time.Parse(time.DateOnly, r.On); err != nil {
-			return false, ErrInvalid
-		}
-		if r == c.state.Payment.Refund {
-			return false, nil
-		}
-		c.state.Payment.Refund = r
-		return true, nil
+		return c.refundUnused(now)
+	default:
+		return ErrConflict
 	}
-	if next != Review && next != Approved && next != Active {
-		return false, ErrConflict
+}
+
+func (c *Campaign) finish(_ Ruling, now time.Time) error {
+	if c.state.Status != Active || now.Format(time.DateOnly) <= c.state.Period.To {
+		return ErrConflict
 	}
-	if payment.Amount.Kopecks() <= 0 || payment.Refund != (RefundRecord{}) {
-		return false, ErrInvalid
-	}
-	if _, err := time.Parse(time.DateOnly, payment.PaidOn); err != nil {
-		return false, ErrInvalid
-	}
-	payment.Status = Paid
-	if payment == c.state.Payment {
-		return false, nil
-	}
-	c.state.Payment = payment
-	return true, nil
+	return nil
 }

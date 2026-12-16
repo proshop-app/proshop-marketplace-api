@@ -1,7 +1,6 @@
 package promotion_test
 
 import (
-	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -42,29 +41,45 @@ func campaign(t *testing.T) *promotion.Campaign {
 func TestLifecycle(t *testing.T) {
 	c := campaign(t)
 	now := time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC)
-	changed, err := c.Decide(promotion.Submit, "", "", promotion.Payment{}, now)
+	changed, err := c.Decide(promotion.Submit, promotion.Ruling{Hold: "h1"}, now)
 	if err != nil || !changed {
 		t.Fatal(changed, err)
 	}
 	c.MarkSaved()
-	changed, err = c.Decide(promotion.Submit, "", "", promotion.Payment{}, now)
+	changed, err = c.Decide(promotion.Submit, promotion.Ruling{Hold: "h1"}, now)
 	if err != nil || changed {
 		t.Fatal(changed, err)
 	}
-	_, err = c.Decide(promotion.Approve, "", "", promotion.Payment{}, now)
+	_, err = c.Decide(promotion.Approve, promotion.Ruling{}, now)
 	if !errors.Is(err, promotion.ErrERIDRequired) {
 		t.Fatal(err)
 	}
-	if _, err := c.Decide(promotion.Approve, "", "erid", promotion.Payment{}, now); err != nil {
+	approval := promotion.Ruling{ERID: "erid"}
+	if _, err := c.Decide(promotion.Approve, approval, now); !errors.Is(err, promotion.ErrPaymentNotHeld) {
+		t.Fatal(err)
+	}
+	if !c.SettlePayment(now) || c.State().Payment.Status != promotion.Held {
+		t.Fatal(c.State().Payment)
+	}
+	c.MarkSaved()
+	if _, err := c.Decide(promotion.Approve, approval, now); err != nil {
 		t.Fatal(err)
 	}
 	c.MarkSaved()
 	if c.Tick(now, time.UTC) {
 		t.Fatal("без оплаты не активируется")
 	}
-	payment := promotion.Payment{Amount: money.FromKopecks(700), PaidOn: "2026-11-09"}
-	if _, err := c.Decide(promotion.Pay, "", "", payment, now); err != nil {
-		t.Fatal(err)
+	if !c.SettlePayment(now) || c.SettlePayment(now) {
+		t.Fatal("списание отмечается один раз")
+	}
+	want := promotion.Payment{
+		Status: promotion.Paid,
+		Hold:   "h1",
+		Amount: money.FromKopecks(700),
+		PaidOn: "2026-11-09",
+	}
+	if c.State().Payment != want {
+		t.Fatal(c.State().Payment)
 	}
 	c.MarkSaved()
 	if c.Tick(now.Add(-time.Second), time.UTC) {
@@ -90,7 +105,7 @@ func TestTerminalAndInvalidActions(t *testing.T) {
 		s := campaign(t).State()
 		s.Status = status
 		c := promotion.RestoreCampaign(s)
-		changed, err := c.Decide(promotion.Stop, "", "", promotion.Payment{}, time.Now())
+		changed, err := c.Decide(promotion.Stop, promotion.Ruling{}, time.Now())
 		if !changed || err != nil {
 			t.Fatal(changed, err)
 		}
@@ -98,20 +113,19 @@ func TestTerminalAndInvalidActions(t *testing.T) {
 		for _, action := range []promotion.Action{
 			promotion.Submit,
 			promotion.Approve,
-			promotion.Pay,
 			promotion.Finish,
 		} {
-			_, err := c.Decide(action, "", "erid", promotion.Payment{}, time.Now())
+			_, err := c.Decide(action, promotion.Ruling{ERID: "erid"}, time.Now())
 			if !errors.Is(err, promotion.ErrConflict) {
 				t.Fatal(action, err)
 			}
 		}
-		if changed, err := c.Decide(promotion.Stop, "", "", promotion.Payment{}, time.Now()); changed || err != nil {
+		if changed, err := c.Decide(promotion.Stop, promotion.Ruling{}, time.Now()); changed || err != nil {
 			t.Fatal(changed, err)
 		}
 	}
 	c := campaign(t)
-	_, err := c.Decide("pause", "", "", promotion.Payment{}, time.Now())
+	_, err := c.Decide("pause", promotion.Ruling{}, time.Now())
 	if !errors.Is(err, promotion.ErrActionUnsupported) {
 		t.Fatal(err)
 	}
@@ -249,7 +263,7 @@ func TestMarkingAndRevise(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := c.Decide(promotion.Submit, "", "", promotion.Payment{}, now); !errors.Is(
+		if _, err := c.Decide(promotion.Submit, promotion.Ruling{Hold: "h1"}, now); !errors.Is(
 			err,
 			promotion.ErrMarkingRequired,
 		) {
@@ -259,104 +273,27 @@ func TestMarkingAndRevise(t *testing.T) {
 	c := campaign(t)
 	for _, action := range []promotion.Action{promotion.Submit, promotion.Reject, promotion.Revise} {
 		before := c.State().Version
-		if changed, err := c.Decide(action, "Причина", "", promotion.Payment{}, now); !changed || err != nil {
+		ruling := promotion.Ruling{Note: "Причина", Hold: "h1"}
+		if changed, err := c.Decide(action, ruling, now); !changed || err != nil {
 			t.Fatal(action, changed, err)
 		}
 		if c.State().Version != before+1 {
 			t.Fatal(c.State())
+		}
+		// Освобождение денег подтверждает счёт, до этого новая отправка невозможна.
+		if action == promotion.Reject {
+			_, err := c.Decide(promotion.Revise, promotion.Ruling{}, now)
+			if !errors.Is(err, promotion.ErrPaymentUnsettled) {
+				t.Fatal(err)
+			}
+			c.SettlePayment(now)
 		}
 		c.MarkSaved()
 	}
 	if c.State().Status != promotion.Draft || c.State().RejectionReason != "" {
 		t.Fatal(c.State())
 	}
-	if changed, err := c.Decide(promotion.Revise, "", "", promotion.Payment{}, now); changed || err != nil {
+	if changed, err := c.Decide(promotion.Revise, promotion.Ruling{}, now); changed || err != nil {
 		t.Fatal(changed, err)
-	}
-}
-
-func TestRefund(t *testing.T) {
-	for _, status := range []promotion.Status{
-		promotion.Draft,
-		promotion.Review,
-		promotion.Approved,
-		promotion.Rejected,
-		promotion.Active,
-		promotion.Stopped,
-		promotion.Finished,
-	} {
-		s := campaign(t).State()
-		s.Status = status
-		s.Payment.Amount = money.FromKopecks(700)
-		for _, amount := range []int64{-1, 0, 701, 700, 300} {
-			c := promotion.RestoreCampaign(s)
-			payment := promotion.Payment{Refund: promotion.RefundRecord{
-				Amount:   money.FromKopecks(amount),
-				On:       "2026-11-06",
-				Document: "Документ",
-				Note:     "Решение оператора",
-			}}
-			changed, err := c.Decide(promotion.Refund, "", "", payment, time.Now())
-			valid := (status == promotion.Stopped || status == promotion.Finished) && amount > 0 && amount <= 700
-			if valid != changed || valid != (err == nil) {
-				t.Fatal(status, amount, changed, err)
-			}
-			if !valid {
-				if c.State() != s {
-					t.Fatal("ошибка изменила агрегат")
-				}
-				continue
-			}
-			c.MarkSaved()
-			if changed, err := c.Decide(promotion.Refund, "", "", payment, time.Now()); changed || err != nil {
-				t.Fatal(changed, err)
-			}
-			payment.Refund.On = "bad"
-			_, err = c.Decide(promotion.Refund, "", "", payment, time.Now())
-			if !errors.Is(err, promotion.ErrInvalid) {
-				t.Fatal(err)
-			}
-		}
-	}
-}
-
-func TestRefundStateJSON(t *testing.T) {
-	s := campaign(t).State()
-	s.Status = promotion.Finished
-	s.Payment = promotion.Payment{
-		Status: promotion.Paid,
-		Amount: money.FromKopecks(700),
-		Refund: promotion.RefundRecord{
-			Amount:   money.FromKopecks(300),
-			On:       "2026-11-06",
-			Document: "Документ",
-			Note:     "Возврат",
-		},
-	}
-	raw, err := json.Marshal(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var restored promotion.CampaignState
-	if err := json.Unmarshal(raw, &restored); err != nil {
-		t.Fatal(err)
-	}
-	if restored.Payment != s.Payment {
-		t.Fatal(restored.Payment)
-	}
-}
-
-func TestPayCannotRecordRefund(t *testing.T) {
-	s := campaign(t).State()
-	s.Status = promotion.Review
-	c := promotion.RestoreCampaign(s)
-	payment := promotion.Payment{
-		Amount: money.FromKopecks(700),
-		PaidOn: "2026-11-06",
-		Refund: promotion.RefundRecord{Amount: money.FromKopecks(300), On: "2026-11-06"},
-	}
-	_, err := c.Decide(promotion.Pay, "", "", payment, time.Now())
-	if !errors.Is(err, promotion.ErrInvalid) || c.State() != s {
-		t.Fatal(c.State(), err)
 	}
 }

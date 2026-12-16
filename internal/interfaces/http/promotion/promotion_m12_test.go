@@ -62,11 +62,13 @@ func promotionHTTPFixture() (*Handlers, *fake.Store, *fake.Clock) {
 		Active:       true,
 		Version:      1,
 	})
+	payments := app.PaymentsConfig{Account: fake.NewAdAccount(1_000_000), Location: time.UTC}
 	service := app.NewService(store, clock, &fake.IDs{}, fake.NewIndex(), app.Config{
 		Location:        time.UTC,
 		Random:          fake.Random{},
 		Limiter:         fake.NewLimiter(),
 		EventsPerMinute: 2,
+		Payments:        app.NewPayments(store, clock, payments),
 	})
 	return &Handlers{presentation: &appcatalog.TaxonomyPresentation{}, service: service}, store, clock
 }

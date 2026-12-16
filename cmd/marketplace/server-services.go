@@ -24,8 +24,10 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/searchfeedback"
 	appsynonyms "github.com/proshop-app/proshop-marketplace/internal/application/synonyms"
 	apptaxonomy "github.com/proshop-app/proshop-marketplace/internal/application/taxonomy"
+	"github.com/proshop-app/proshop-marketplace/internal/config"
 	"github.com/proshop-app/proshop-marketplace/internal/domain/operator"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/clock"
+	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/consoleapi"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/identitycache"
 	infrakafka "github.com/proshop-app/proshop-marketplace/internal/infrastructure/kafka"
 	"github.com/proshop-app/proshop-marketplace/internal/infrastructure/password"
@@ -73,8 +75,8 @@ func (s *server) services(ctx context.Context) (services, error) {
 	if err := s.buildModerationServices(deps, &app); err != nil {
 		return services{}, err
 	}
-	s.buildOutbox(deps, &app)
 	s.buildCatalogQueries(deps, &app)
+	s.buildOutbox(deps, &app)
 	return app, nil
 }
 
@@ -303,6 +305,8 @@ func (s *server) buildCatalogQueries(deps serviceDependencies, app *services) {
 	features := postgres.NewCatalogFeatures(readPool)
 	urls := postgres.NewOfferURLs(readPool)
 	queries := appcatalog.NewQueries(uow, s.store.index, resyncing, features, features, now, urls)
+	metrics := telemetry.NewPromotion(s.metrics)
+	app.promotionPayments = promotionPayments(cfg, uow, now, metrics)
 	promotions := apppromotion.NewService(uow, now, identities, s.store.index, apppromotion.Config{
 		Catalog:         queries,
 		Limiter:         redis.NewLimiter(s.cache, keyPrefix),
@@ -310,10 +314,29 @@ func (s *server) buildCatalogQueries(deps serviceDependencies, app *services) {
 		Location:        cfg.Promotion.Location,
 		SearchDepth:     cfg.Promotion.SearchRelevanceDepth,
 		Random:          promotionRandom{},
-		Metrics:         telemetry.NewPromotion(s.metrics),
+		Metrics:         metrics,
+		Payments:        app.promotionPayments,
 	})
 	app.queries = queries
 	app.promotion = promotions
+}
+
+// promotionPayments пуст, пока консоль не подключена: отправка заявок на рекламу закрыта.
+func promotionPayments(
+	cfg config.Config,
+	uow ports.UnitOfWork,
+	now ports.Clock,
+	metrics ports.PromotionMetrics,
+) *apppromotion.Payments {
+	if cfg.Promotion.ConsoleURL == "" {
+		return nil
+	}
+	account := consoleapi.New(consoleapi.Config{BaseURL: cfg.Promotion.ConsoleURL, Token: cfg.Platform.Token})
+	return apppromotion.NewPayments(uow, now, apppromotion.PaymentsConfig{
+		Account:  account,
+		Location: cfg.Promotion.Location,
+		Metrics:  metrics,
+	})
 }
 
 func (promotionRandom) IntN(n int) int {
