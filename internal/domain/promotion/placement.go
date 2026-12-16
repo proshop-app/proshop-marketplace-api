@@ -16,6 +16,12 @@ const (
 	Global   Scope = "global"
 )
 
+// Места товара в выдаче категории и поиска.
+const (
+	CategorySlot = "category_slot"
+	SearchSlot   = "search_slot"
+)
+
 // PlacementState снимок прайса; цены задаются оператором.
 type PlacementState struct {
 	Code           string

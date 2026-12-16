@@ -16,6 +16,11 @@ var (
 	ErrERIDRequired         = errs.New(errs.Invalid, "promotion.erid_required", "нужен erid")
 	ErrOfferWithoutCategory = errs.New(errs.Invalid, "promotion.offer_without_category", "нет категории площадки")
 	ErrNoCapacity           = errs.New(errs.Conflict, "promotion.no_capacity", "нет свободных слотов")
+	ErrAlreadyPromoted      = errs.New(
+		errs.Conflict,
+		"promotion.already_promoted",
+		"Товар уже продвигается на этом месте в выбранные недели",
+	)
 )
 
 // CapacityError возвращает занятые недели вместе со стабильным ключом конфликта.

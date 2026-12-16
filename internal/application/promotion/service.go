@@ -161,7 +161,35 @@ func (s *Service) capacity(ctx context.Context, tx ports.Tx, state promotion.Cam
 	if err != nil {
 		return err
 	}
-	return promotion.CheckCapacity(occupancy, p.State().SlotLimit)
+	if err := promotion.CheckCapacity(occupancy, p.State().SlotLimit); err != nil {
+		return err
+	}
+	return notPromotedYet(ctx, tx, state)
+}
+
+// notPromotedYet не даёт оплатить вторую позицию того же места одним товаром: на странице
+// он показывается один раз, и вторая позиция осталась бы без показов.
+func notPromotedYet(ctx context.Context, tx ports.Tx, state promotion.CampaignState) error {
+	same, err := tx.Promotion().Select(ctx, promotion.Selection{
+		Filter: promotion.Filter{
+			TenantID:      state.TenantID,
+			ProductID:     state.Target.OfferID.Product,
+			PlacementCode: state.PlacementCode,
+			From:          state.Period.From,
+			To:            state.Period.To,
+		},
+		Occupying: true,
+		Limit:     2,
+	})
+	if err != nil {
+		return err
+	}
+	for _, other := range same {
+		if other.ID != state.ID {
+			return promotion.ErrAlreadyPromoted
+		}
+	}
+	return nil
 }
 
 // Edit проверяет редактируемое состояние до изменения агрегата.

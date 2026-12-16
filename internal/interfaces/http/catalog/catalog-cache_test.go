@@ -12,6 +12,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
 	httppromotion "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/promotion"
 	"github.com/proshop-app/proshop-marketplace/internal/testutil/catalogfixture"
 	"github.com/proshop-app/proshop-marketplace/pkg/errs"
@@ -53,6 +54,13 @@ func (i *cacheTestIndex) Group(ctx context.Context, tenant, group string) (ports
 
 func TestCatalogPublicCacheOnlyOnSuccess(t *testing.T) {
 	store := fake.NewStore()
+	// Рекламный подбор обращается к поиску только при оплаченном размещении.
+	store.SeedPromotion(promotion.CampaignState{
+		ID:            "00000000-0000-0000-0000-000000000001",
+		Status:        promotion.Active,
+		PlacementCode: promotion.SearchSlot,
+		Period:        promotion.Period{From: "0001-01-01", To: "0001-01-07"},
+	})
 	index := &cacheTestIndex{Index: fake.NewIndex()}
 	if err := index.Put(context.Background(), []ports.OfferDocument{
 		{
@@ -72,7 +80,7 @@ func TestCatalogPublicCacheOnlyOnSuccess(t *testing.T) {
 		Location: time.UTC,
 		Random:   fake.Random{},
 	})
-	promotion := httppromotion.New(httppromotion.Dependencies{
+	sponsored := httppromotion.New(httppromotion.Dependencies{
 		Service:      service,
 		Presentation: queries,
 	})
@@ -85,7 +93,7 @@ func TestCatalogPublicCacheOnlyOnSuccess(t *testing.T) {
 		{"list", "/?q=item", "/?limit=invalid", catalog.List},
 		{"card", "/", "/", catalog.Card},
 		{"variants", "/", "/", catalog.variants},
-		{"sponsored", "/?q=item", "/?limit=invalid", promotion.Sponsored},
+		{"sponsored", "/?q=item", "/?limit=invalid", sponsored.Sponsored},
 		{"listIDs", "/?ids=t1~p1", "/?ids=invalid", catalog.List},
 	} {
 		t.Run(route.name, func(t *testing.T) {

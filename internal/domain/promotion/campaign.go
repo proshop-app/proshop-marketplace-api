@@ -137,7 +137,7 @@ func validateInput(s CampaignState, now time.Time, location *time.Location) erro
 	if s.Kind != SponsoredSlot {
 		return ErrKindUnsupported
 	}
-	if s.PlacementCode != "category_slot" && s.PlacementCode != "search_slot" {
+	if s.PlacementCode != CategorySlot && s.PlacementCode != SearchSlot {
 		return ErrInvalid
 	}
 	if s.TenantID == "" || s.Target.OfferID.Tenant != s.TenantID || s.Target.OfferID.Product == "" ||

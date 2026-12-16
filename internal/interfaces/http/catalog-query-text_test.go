@@ -18,6 +18,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/internal/application/fake"
 	"github.com/proshop-app/proshop-marketplace/internal/application/ports"
 	apppromotion "github.com/proshop-app/proshop-marketplace/internal/application/promotion"
+	"github.com/proshop-app/proshop-marketplace/internal/domain/promotion"
 	httpbuyer "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/buyer"
 	httpcatalog "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog"
 	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
@@ -55,6 +56,13 @@ func (i *queryTextIndex) Search(ctx context.Context, query ports.OfferQuery) (po
 
 func TestOfferSearchQueryTextHTTP(t *testing.T) {
 	store := &queryTextStore{Store: fake.NewStore()}
+	// Без оплаченного размещения рекламный подбор не обращается к поиску.
+	store.SeedPromotion(promotion.CampaignState{
+		ID:            "00000000-0000-0000-0000-000000000001",
+		Status:        promotion.Active,
+		PlacementCode: promotion.SearchSlot,
+		Period:        promotion.Period{From: "0001-01-01", To: "0001-01-07"},
+	})
 	index := &queryTextIndex{}
 	clock := fake.NewClock(time.Time{})
 	tokens := fake.NewIdentityTokens(clock)
