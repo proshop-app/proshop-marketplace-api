@@ -17,16 +17,7 @@ func campaignMoneyResponse(r *http.Request, state apppromotion.Campaign) any {
 		Status:       legacy.Payment.Status,
 		PaidOn:       legacy.Payment.PaidOn,
 		AmountRubles: httpkit.Rubles(legacy.Payment.AmountKopecks),
-		Document:     legacy.Payment.Document,
-		Note:         legacy.Payment.Note,
-	}
-	if refund := legacy.Payment.Refund; refund != nil {
-		payment.Refund = &promotionRefundRublesJSON{
-			AmountRubles: httpkit.Rubles(refund.AmountKopecks),
-			On:           refund.On,
-			Document:     refund.Document,
-			Note:         refund.Note,
-		}
+		RefundRubles: httpkit.Rubles(legacy.Payment.RefundKopecks),
 	}
 	return campaignRublesJSON{
 		Title:           legacy.Title,

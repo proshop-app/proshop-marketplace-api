@@ -38,12 +38,12 @@ type storedTarget struct {
 
 // storedPayment фиксирует формат jsonb независимо от домена.
 type storedPayment struct {
-	Refund   storedRefundRecord      `json:"refund"`
-	Status   promotion.PaymentStatus `json:"Status"`
-	PaidOn   string                  `json:"PaidOn"`
-	Amount   money.Money             `json:"Amount"`
-	Document string                  `json:"Document"`
-	Note     string                  `json:"Note"`
+	Status promotion.PaymentStatus `json:"Status"`
+	Hold   ids.UUID                `json:"Hold"`
+	Amount money.Money             `json:"Amount"`
+	PaidOn string                  `json:"PaidOn"`
+	// Прежнее поле refund хранило запись ручного возврата другого вида.
+	Refunded money.Money `json:"Refunded"`
 }
 
 // storedMarking фиксирует формат jsonb независимо от домена.
@@ -51,14 +51,6 @@ type storedMarking struct {
 	Advertiser string `json:"advertiser"`
 	INN        string `json:"inn,omitempty"`
 	ERID       string `json:"erid,omitempty"`
-}
-
-// storedRefundRecord фиксирует формат jsonb независимо от домена.
-type storedRefundRecord struct {
-	Amount   money.Money `json:"amount"`
-	On       string      `json:"on"`
-	Document string      `json:"document,omitempty"`
-	Note     string      `json:"note,omitempty"`
 }
 
 type storedOfferID struct {
@@ -98,17 +90,11 @@ func storageState(s promotion.CampaignState) storedCampaignState {
 			ERID:       s.Marking.ERID,
 		},
 		Payment: storedPayment{
-			Refund: storedRefundRecord{
-				Amount:   s.Payment.Refund.Amount,
-				On:       s.Payment.Refund.On,
-				Document: s.Payment.Refund.Document,
-				Note:     s.Payment.Refund.Note,
-			},
 			Status:   s.Payment.Status,
-			PaidOn:   s.Payment.PaidOn,
+			Hold:     s.Payment.Hold,
 			Amount:   s.Payment.Amount,
-			Document: s.Payment.Document,
-			Note:     s.Payment.Note,
+			PaidOn:   s.Payment.PaidOn,
+			Refunded: s.Payment.Refund,
 		},
 		Status:          s.Status,
 		Version:         s.Version,
@@ -146,17 +132,11 @@ func domainState(s storedCampaignState) promotion.CampaignState {
 			ERID:       s.Marking.ERID,
 		},
 		Payment: promotion.Payment{
-			Refund: promotion.RefundRecord{
-				Amount:   s.Payment.Refund.Amount,
-				On:       s.Payment.Refund.On,
-				Document: s.Payment.Refund.Document,
-				Note:     s.Payment.Refund.Note,
-			},
-			Status:   s.Payment.Status,
-			PaidOn:   s.Payment.PaidOn,
-			Amount:   s.Payment.Amount,
-			Document: s.Payment.Document,
-			Note:     s.Payment.Note,
+			Status: s.Payment.Status,
+			Hold:   s.Payment.Hold,
+			Amount: s.Payment.Amount,
+			PaidOn: s.Payment.PaidOn,
+			Refund: s.Payment.Refunded,
 		},
 		Status:          s.Status,
 		Version:         s.Version,

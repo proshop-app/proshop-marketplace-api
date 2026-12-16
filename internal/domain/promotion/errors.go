@@ -1,6 +1,9 @@
 package promotion
 
-import "github.com/proshop-app/proshop-marketplace/pkg/errs"
+import (
+	"github.com/proshop-app/proshop-marketplace/pkg/errs"
+	"github.com/proshop-app/proshop-marketplace/pkg/money"
+)
 
 // Значения контракта продвижения не зависят от конкретного магазина.
 var (
@@ -16,15 +19,54 @@ var (
 	ErrERIDRequired         = errs.New(errs.Invalid, "promotion.erid_required", "нужен erid")
 	ErrOfferWithoutCategory = errs.New(errs.Invalid, "promotion.offer_without_category", "нет категории площадки")
 	ErrNoCapacity           = errs.New(errs.Conflict, "promotion.no_capacity", "нет свободных слотов")
-	ErrAlreadyPromoted      = errs.New(
+	ErrPeriodStarted        = errs.New(
+		errs.Conflict,
+		"promotion.period_started",
+		"период показа уже начался: отклоните заявку, чтобы магазин выбрал новые недели",
+	)
+	ErrPaymentNotHeld = errs.New(
+		errs.Conflict,
+		"promotion.payment_not_held",
+		"деньги за заявку ещё не заморожены на лицевом счёте",
+	)
+	ErrPaymentUnsettled = errs.New(
+		errs.Conflict,
+		"promotion.payment_unsettled",
+		"деньги прошлой заявки ещё возвращаются на счёт, повторите через минуту",
+	)
+	ErrInsufficientFunds = errs.New(
+		errs.Conflict,
+		"promotion.insufficient_funds",
+		"На лицевом счёте не хватает денег",
+	)
+	ErrAccountMissing = errs.New(
+		errs.Conflict,
+		"promotion.account_missing",
+		"У магазина нет лицевого счёта в консоли",
+	)
+	ErrPaymentDisabled = errs.New(
+		errs.Unavailable,
+		"promotion.payment_disabled",
+		"оплата рекламы не подключена",
+	)
+	ErrAlreadyPromoted = errs.New(
 		errs.Conflict,
 		"promotion.already_promoted",
 		"Товар уже продвигается на этом месте в выбранные недели",
 	)
 )
 
+// FundsError называет сумму, которой не хватило на счёте.
+type FundsError struct{ Missing money.Money }
+
 // CapacityError возвращает занятые недели вместе со стабильным ключом конфликта.
 type CapacityError struct{ Weeks []string }
+
+// Error сохраняет контракт продвижения между слоями.
+func (e *FundsError) Error() string { return ErrInsufficientFunds.Error() }
+
+// Unwrap сохраняет контракт продвижения между слоями.
+func (e *FundsError) Unwrap() error { return ErrInsufficientFunds }
 
 // Error сохраняет контракт продвижения между слоями.
 func (e *CapacityError) Error() string { return ErrNoCapacity.Error() }

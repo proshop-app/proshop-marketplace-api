@@ -14,20 +14,11 @@ type promotionTargetJSON struct {
 	StoreID    string `json:"storeId,omitempty"`
 }
 
-type promotionRefundJSON struct {
-	AmountKopecks int64  `json:"amountKopecks"`
-	On            string `json:"on"`
-	Document      string `json:"document,omitempty"`
-	Note          string `json:"note,omitempty"`
-}
-
 type promotionPaymentJSON struct {
-	Refund        *promotionRefundJSON    `json:"refund,omitempty"`
 	Status        promotion.PaymentStatus `json:"status"`
 	PaidOn        string                  `json:"paidOn,omitempty"`
 	AmountKopecks int64                   `json:"amountKopecks,omitempty"`
-	Document      string                  `json:"document,omitempty"`
-	Note          string                  `json:"note,omitempty"`
+	RefundKopecks int64                   `json:"refundKopecks,omitempty"`
 }
 
 type campaignJSON struct {

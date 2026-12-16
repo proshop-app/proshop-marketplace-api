@@ -10,20 +10,11 @@ import (
 )
 
 // Отдельные DTO сохраняют служебный контракт магазина в целых копейках.
-type promotionRefundRublesJSON struct {
-	AmountRubles httpkit.Rubles `json:"amountRubles"`
-	On           string         `json:"on"`
-	Document     string         `json:"document,omitempty"`
-	Note         string         `json:"note,omitempty"`
-}
-
 type promotionPaymentRublesJSON struct {
-	Refund       *promotionRefundRublesJSON `json:"refund,omitempty"`
-	Status       promotion.PaymentStatus    `json:"status"`
-	PaidOn       string                     `json:"paidOn,omitempty"`
-	AmountRubles httpkit.Rubles             `json:"amountRubles,omitempty"`
-	Document     string                     `json:"document,omitempty"`
-	Note         string                     `json:"note,omitempty"`
+	Status       promotion.PaymentStatus `json:"status"`
+	PaidOn       string                  `json:"paidOn,omitempty"`
+	AmountRubles httpkit.Rubles          `json:"amountRubles,omitempty"`
+	RefundRubles httpkit.Rubles          `json:"refundRubles,omitempty"`
 }
 
 type campaignRublesJSON struct {
@@ -59,15 +50,6 @@ type promotionPlacementRublesJSON struct {
 	Scope              promotion.Scope        `json:"scope"`
 	Version            int64                  `json:"version"`
 	ExpectedVersion    int64                  `json:"expectedVersion,omitempty"`
-}
-
-type promotionDecisionRublesInput struct {
-	Refund          promotionRefundRublesJSON  `json:"refund"`
-	Action          promotion.Action           `json:"action"`
-	ExpectedVersion int64                      `json:"expectedVersion"`
-	Note            string                     `json:"note"`
-	ERID            string                     `json:"erid"`
-	Payment         promotionPaymentRublesJSON `json:"payment"`
 }
 
 type promotionRevenueDayJSON struct {

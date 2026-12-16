@@ -24,18 +24,6 @@ func placementResponse(p promotion.PlacementState) promotionPlacementJSON {
 	}
 }
 
-func refundResponse(r promotion.RefundRecord) *promotionRefundJSON {
-	if r.On == "" {
-		return nil
-	}
-	return &promotionRefundJSON{
-		AmountKopecks: r.Amount.Kopecks(),
-		On:            r.On,
-		Document:      r.Document,
-		Note:          r.Note,
-	}
-}
-
 func campaignResponse(s promotion.CampaignState) campaignJSON {
 	return campaignJSON{
 		Title:           s.Title,
@@ -54,12 +42,10 @@ func campaignResponse(s promotion.CampaignState) campaignJSON {
 		CreatedAt:       s.CreatedAt,
 		UpdatedAt:       s.UpdatedAt,
 		Payment: promotionPaymentJSON{
-			Refund:        refundResponse(s.Payment.Refund),
 			Status:        s.Payment.Status,
 			PaidOn:        s.Payment.PaidOn,
 			AmountKopecks: s.Payment.Amount.Kopecks(),
-			Document:      s.Payment.Document,
-			Note:          s.Payment.Note,
+			RefundKopecks: s.Payment.Refund.Kopecks(),
 		},
 	}
 }

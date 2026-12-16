@@ -94,7 +94,7 @@ func TestPromotionRepositories(t *testing.T) {
 		if read.State().Price.Kopecks() != 700 {
 			return fmt.Errorf("%+v", read.State())
 		}
-		if _, err := read.Decide(promotion.Submit, "", "", promotion.Payment{}, now.Add(time.Hour)); err != nil {
+		if _, err := read.Decide(promotion.Submit, promotion.Ruling{Hold: "h1"}, now.Add(time.Hour)); err != nil {
 			return err
 		}
 		if err := tx.Promotion().Save(ctx, read); err != nil {
@@ -107,7 +107,7 @@ func TestPromotionRepositories(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		if _, err := stale.Decide(promotion.Submit, "", "", promotion.Payment{}, now); err != nil {
+		if _, err := stale.Decide(promotion.Submit, promotion.Ruling{Hold: "h1"}, now); err != nil {
 			return err
 		}
 		return tx.Promotion().Save(ctx, stale)
@@ -303,7 +303,7 @@ func TestPromotionConcurrentCapacity(t *testing.T) {
 				if err := promotion.CheckCapacity(weeks, 1); err != nil {
 					return err
 				}
-				if _, err := c.Decide(promotion.Submit, "", "", promotion.Payment{}, now); err != nil {
+				if _, err := c.Decide(promotion.Submit, promotion.Ruling{Hold: "h1"}, now); err != nil {
 					return err
 				}
 				return tx.Promotion().Save(ctx, c)

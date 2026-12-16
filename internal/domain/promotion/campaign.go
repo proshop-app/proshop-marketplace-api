@@ -18,35 +18,29 @@ type Status string
 // Action отделяет решение от статуса оплаты.
 type Action string
 
-// PaymentStatus отделяет оплату от жизненного цикла.
-type PaymentStatus string
-
 // Значения контракта продвижения не зависят от конкретного магазина.
 const (
-	SponsoredSlot Kind          = "sponsored_slot"
-	Banner        Kind          = "banner"
-	Showcase      Kind          = "showcase"
-	Draft         Status        = "draft"
-	Review        Status        = "review"
-	Approved      Status        = "approved"
-	Rejected      Status        = "rejected"
-	Active        Status        = "active"
-	Finished      Status        = "finished"
-	Stopped       Status        = "stopped"
-	Submit        Action        = "submit"
-	Approve       Action        = "approve"
-	Reject        Action        = "reject"
-	Pay           Action        = "pay"
-	Finish        Action        = "finish"
-	Stop          Action        = "stop"
-	Revise        Action        = "revise"
-	Refund        Action        = "refund"
-	Pending       PaymentStatus = "pending"
-	Paid          PaymentStatus = "paid"
-	Activate      Action        = "activate"
-	ActorOperator               = "operator"
-	ActorTenant                 = "tenant"
-	ActorSystem                 = "system"
+	SponsoredSlot Kind   = "sponsored_slot"
+	Banner        Kind   = "banner"
+	Showcase      Kind   = "showcase"
+	Draft         Status = "draft"
+	Review        Status = "review"
+	Approved      Status = "approved"
+	Rejected      Status = "rejected"
+	Active        Status = "active"
+	Finished      Status = "finished"
+	Stopped       Status = "stopped"
+	Submit        Action = "submit"
+	Approve       Action = "approve"
+	Reject        Action = "reject"
+	Finish        Action = "finish"
+	Stop          Action = "stop"
+	Revise        Action = "revise"
+	Decline       Action = "decline"
+	Activate      Action = "activate"
+	ActorOperator        = "operator"
+	ActorTenant          = "tenant"
+	ActorSystem          = "system"
 )
 
 // Target сохраняет категорию площадки на момент заявки.
@@ -62,24 +56,6 @@ type Marking struct {
 	Advertiser string `json:"advertiser"`
 	INN        string `json:"inn,omitempty"`
 	ERID       string `json:"erid,omitempty"`
-}
-
-// RefundRecord хранит решение оператора о возврате без автоматического расчёта.
-type RefundRecord struct {
-	Amount   money.Money `json:"amount"`
-	On       string      `json:"on"`
-	Document string      `json:"document,omitempty"`
-	Note     string      `json:"note,omitempty"`
-}
-
-// Payment хранит оплату и ручной возврат.
-type Payment struct {
-	Refund   RefundRecord `json:"refund"`
-	Status   PaymentStatus
-	PaidOn   string
-	Amount   money.Money
-	Document string
-	Note     string
 }
 
 // CampaignState снимок размещения для сохранения и контроля конкурирующих изменений.
@@ -106,6 +82,15 @@ type CampaignState struct {
 type Campaign struct {
 	state  CampaignState
 	origin CampaignState
+}
+
+// Ruling — данные решения: примечание, метка рекламы, заморозка для отправки и возврат при остановке.
+type Ruling struct {
+	Note string
+	ERID string
+	Hold ids.UUID
+	// RefundUnused возвращает магазину недели, которые не показывались.
+	RefundUnused bool
 }
 
 // Decision неизменяемая запись журнала решений.

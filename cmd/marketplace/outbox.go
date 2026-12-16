@@ -38,24 +38,7 @@ func (s *server) buildOutbox(deps serviceDependencies, app *services) {
 			Lease:          cfg.Outbox.Lease,
 			HandlerTimeout: outboxHandlerTimeout,
 		},
-		map[string]messaging.Handler{
-			ports.TaskReevaluate:                  app.moderation.HandleTask,
-			appmoderation.TaskReevaluateAll:       app.moderation.HandleReevaluateAll,
-			ports.TaskAllowTrusted:                app.moderation.HandleTask,
-			messaging.TaskReplay:                  app.events.HandleTask,
-			ports.TaskSyncOffer:                   app.indexer.HandleTask,
-			ports.TaskSyncTenant:                  app.indexer.HandleTask,
-			ports.TaskShopVisibility:              app.indexer.PublishShopVisibility,
-			ports.TaskShopVisibilitySweep:         app.indexer.SweepShopVisibility,
-			ports.TaskSearchPurchase:              searchfeedback.NewPurchases(s.store.index, now).Deliver,
-			ports.TaskPurgeTenant:                 purger.HandleTask,
-			appparticipant.TaskSyncSettings:       app.settings.HandleTask,
-			ports.TaskStoreCard:                   app.participants.RefreshStoreCard,
-			appreference.TaskChanged:              app.reference.HandleTask,
-			appsynonyms.TaskChanged:               app.synonyms.HandleTask,
-			ports.TaskModerationOfferStatus:       app.statuses.HandleTask,
-			ports.TaskModerationParticipantStatus: app.statuses.HandleTask,
-		},
+		outboxHandlers(app, searchfeedback.NewPurchases(s.store.index, now), purger),
 	)
 	app.indexer.SetMaintenanceSignal(func() {
 		s.wake.Notify(ports.WorkHints{ports.IndexMaintenanceWork: {}})
@@ -75,4 +58,31 @@ func (s *server) buildOutbox(deps serviceDependencies, app *services) {
 	app.dispatcher = dispatcher
 	app.janitor = janitor
 	app.parker = messaging.NewParker(deps.uow)
+}
+
+// outboxHandlers перечисляет исполнителей точечных задач.
+func outboxHandlers(
+	app *services,
+	purchases *searchfeedback.Purchases,
+	purger *appparticipant.TenantPurger,
+) map[string]messaging.Handler {
+	return map[string]messaging.Handler{
+		ports.TaskReevaluate:                  app.moderation.HandleTask,
+		appmoderation.TaskReevaluateAll:       app.moderation.HandleReevaluateAll,
+		ports.TaskAllowTrusted:                app.moderation.HandleTask,
+		messaging.TaskReplay:                  app.events.HandleTask,
+		ports.TaskSyncOffer:                   app.indexer.HandleTask,
+		ports.TaskSyncTenant:                  app.indexer.HandleTask,
+		ports.TaskShopVisibility:              app.indexer.PublishShopVisibility,
+		ports.TaskShopVisibilitySweep:         app.indexer.SweepShopVisibility,
+		ports.TaskSearchPurchase:              purchases.Deliver,
+		ports.TaskPurgeTenant:                 purger.HandleTask,
+		appparticipant.TaskSyncSettings:       app.settings.HandleTask,
+		ports.TaskStoreCard:                   app.participants.RefreshStoreCard,
+		appreference.TaskChanged:              app.reference.HandleTask,
+		appsynonyms.TaskChanged:               app.synonyms.HandleTask,
+		ports.TaskPromotionPayment:            app.promotionPayments.HandleTask,
+		ports.TaskModerationOfferStatus:       app.statuses.HandleTask,
+		ports.TaskModerationParticipantStatus: app.statuses.HandleTask,
+	}
 }

@@ -7,7 +7,7 @@ lines cmd/marketplace/serve	47
 lines cmd/marketplace/server.buildBuyerServices	69
 lines cmd/marketplace/server.buildCatalogServices	54
 lines cmd/marketplace/server.buildModerationServices	57
-lines cmd/marketplace/server.buildOutbox	63
+lines cmd/marketplace/server.buildOutbox	46
 lines cmd/marketplace/server.workJobs	59
 lines cmd/migrate/run	41
 lines cmd/taxonomy/applyCommand	54
@@ -100,8 +100,6 @@ lines internal/application/participant/summarizeStore	58
 lines internal/application/promotion/Service.Availability	56
 lines internal/application/promotion/Service.Calendar	52
 lines internal/application/promotion/Service.Calendar/err/Do/func#1	44
-lines internal/application/promotion/Service.Decide	72
-lines internal/application/promotion/Service.Decide/err/Do/func#1	63
 lines internal/application/promotion/Service.Edit	47
 lines internal/application/promotion/Service.List	78
 lines internal/application/promotion/Service.Overview	41
@@ -148,7 +146,6 @@ lines internal/domain/checkout/Checkout.recount	46
 lines internal/domain/checkout/New	47
 lines internal/domain/delivery/PickupIndex.Area	46
 lines internal/domain/moneyrefund/Share.calculate	43
-lines internal/domain/promotion/Campaign.Decide	78
 lines internal/domain/reference/Change.Effects	49
 lines internal/domain/reference/Entry.AddAlias	41
 lines internal/domain/reference/NewEntry	45
@@ -183,7 +180,7 @@ lines internal/infrastructure/postgres/Registry.Save	41
 lines internal/infrastructure/postgres/StoreCards.Rollup	44
 lines internal/infrastructure/postgres/StoreCards.Save	52
 lines internal/infrastructure/postgres/claimOutboxTasks	56
-lines internal/infrastructure/postgres/domainState	47
+lines internal/infrastructure/postgres/domainState	41
 lines internal/infrastructure/postgres/groupRow.checkoutGroup	42
 lines internal/infrastructure/postgres/pgtest/Pool	48
 lines internal/infrastructure/postgres/queueAliases	41
@@ -192,7 +189,7 @@ lines internal/infrastructure/postgres/readItemDocument	48
 lines internal/infrastructure/postgres/refundWrites.SaveOperation	47
 lines internal/infrastructure/postgres/repairMigrationIndexes	52
 lines internal/infrastructure/postgres/scanParticipant	53
-lines internal/infrastructure/postgres/storageState	47
+lines internal/infrastructure/postgres/storageState	41
 lines internal/infrastructure/postgres/tenantDeleteQuery	46
 lines internal/infrastructure/redis/IdentityRefreshes.Claim	56
 lines internal/infrastructure/referencedata/Load	47
@@ -216,8 +213,6 @@ lines internal/interfaces/http/catalogitem/itemPageParams	48
 lines internal/interfaces/http/checkout/view/Group	65
 lines internal/interfaces/http/moderation/query/Filter	47
 lines internal/interfaces/http/participant/Handlers.list	45
-lines internal/interfaces/http/promotion/Handlers.decide	48
-lines internal/interfaces/http/promotion/campaignMoneyResponse	41
 lines internal/interfaces/http/promotion/decodePromotion	46
 lines internal/interfaces/http/promotion/promotionMarkingInput.UnmarshalJSON	41
 lines internal/interfaces/http/reference/Handlers.create	44
@@ -352,7 +347,6 @@ parameters internal/application/promotion/Service.ConfigurePlacement	7
 parameters internal/application/promotion/Service.Edit	5
 parameters internal/application/promotion/Service.EditCampaign	5
 parameters internal/application/promotion/Service.Stats	5
-parameters internal/application/promotion/Service.saveDecision	7
 parameters internal/application/promotion/sponsoredCandidates	5
 parameters internal/application/reference/CandidateIntake.resolveRequests	7
 parameters internal/application/reference/CandidateIntake.storeRequests	6
@@ -397,7 +391,6 @@ parameters internal/domain/moderation/Case.Decide	5
 parameters internal/domain/moderation/NewCase	6
 parameters internal/domain/moderation/Verdict.Evaluate	5
 parameters internal/domain/moneyrefund/NewOperation	5
-parameters internal/domain/promotion/Campaign.Decide	5
 parameters internal/domain/taxonomy/checkCategory	5
 parameters internal/infrastructure/identityhub/Client.request	6
 parameters internal/infrastructure/kafka/Reader.readPartition	6

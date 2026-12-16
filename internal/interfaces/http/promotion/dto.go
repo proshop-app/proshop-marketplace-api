@@ -7,12 +7,11 @@ import (
 )
 
 type promotionDecisionInput struct {
-	Refund          promotionRefundJSON  `json:"refund"`
-	Action          promotion.Action     `json:"action"`
-	ExpectedVersion int64                `json:"expectedVersion"`
-	Note            string               `json:"note"`
-	ERID            string               `json:"erid"`
-	Payment         promotionPaymentJSON `json:"payment"`
+	Action          promotion.Action `json:"action"`
+	ExpectedVersion int64            `json:"expectedVersion"`
+	Note            string           `json:"note"`
+	ERID            string           `json:"erid"`
+	RefundUnused    bool             `json:"refundUnused"`
 }
 
 type promotionPatch struct {

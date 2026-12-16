@@ -13,6 +13,8 @@ type Promotion struct {
 	ServerAPIToken       string
 	EventsPerMinute      int
 	TickInterval         time.Duration
+	// ConsoleURL — консоль с лицевым счётом; пусто — отправка заявок закрыта.
+	ConsoleURL string
 }
 
 func (r *reader) promotion() Promotion {
@@ -22,6 +24,9 @@ func (r *reader) promotion() Promotion {
 	}
 	timezone := r.required("PROMOTION_TIMEZONE")
 	p.SearchRelevanceDepth = r.positive("PROMOTION_SEARCH_RELEVANCE_DEPTH", 100)
+	if r.str("CONSOLE_API_URL", "") != "" {
+		p.ConsoleURL = r.httpURL("CONSOLE_API_URL")
+	}
 	p.ServerAPIToken = r.str("SERVER_API_TOKEN", "")
 	location, err := time.LoadLocation(timezone)
 	if err != nil || timezone == "" || timezone == "Local" {

@@ -327,34 +327,52 @@ func (s *Service) tickCampaign(
 	offer ports.OfferState,
 ) error {
 	now := s.clock.Now().In(s.config.Location)
-	expired := now.Format(time.DateOnly) > state.Period.To
 	campaign := promotion.RestoreCampaign(state)
-	action, note := promotion.Activate, ""
+	action, ruling := tickDecision(state, offer, now)
 	var changed bool
 	var err error
-	switch {
-	case expired && state.Status != promotion.Active:
-		action, note = promotion.Stop, "период прошёл без оплаты/решения"
-		changed, err = campaign.Decide(action, note, "", promotion.Payment{}, now)
-	case expired:
-		action = promotion.Finish
+	if action == promotion.Stop {
+		changed, err = campaign.Decide(action, ruling, now)
+	} else {
 		changed = campaign.Tick(now, s.config.Location)
-	default:
-		doc, listed := campaignOffer(offer, state)
-		if listed {
-			changed = campaign.Tick(now, s.config.Location)
-		} else {
-			action, note = promotion.Stop, "товар больше не опубликован"
-			if doc.CategoryID != "" && doc.CategoryID != state.Target.CategoryID {
-				note = "категория товара изменилась"
-			}
-			changed, err = campaign.Decide(action, note, "", promotion.Payment{}, now)
-		}
 	}
 	if err != nil || !changed {
 		return err
 	}
-	return s.saveDecision(ctx, tx, campaign, state.Status, promotion.ActorSystem, action, note)
+	return s.journal.save(ctx, tx, transition{
+		campaign: campaign,
+		before:   state.Status,
+		decision: promotion.Decision{
+			At:     now,
+			Actor:  promotion.ActorSystem,
+			Action: action,
+			Note:   ruling.Note,
+		},
+	})
+}
+
+// tickDecision выбирает переход по сроку. Снятый с продажи товар — решение магазина, поэтому
+// деньги не возвращаются; просроченная проверка и смена категории — не его вина.
+func tickDecision(
+	state promotion.CampaignState,
+	offer ports.OfferState,
+	now time.Time,
+) (promotion.Action, promotion.Ruling) {
+	if now.Format(time.DateOnly) > state.Period.To {
+		if state.Status == promotion.Active {
+			return promotion.Finish, promotion.Ruling{}
+		}
+		return promotion.Stop, promotion.Ruling{Note: "период прошёл без решения", RefundUnused: true}
+	}
+	doc, listed := campaignOffer(offer, state)
+	switch {
+	case listed:
+		return promotion.Activate, promotion.Ruling{}
+	case doc.CategoryID != "" && doc.CategoryID != state.Target.CategoryID:
+		return promotion.Stop, promotion.Ruling{Note: "категория товара изменилась", RefundUnused: true}
+	default:
+		return promotion.Stop, promotion.Ruling{Note: "товар больше не опубликован"}
+	}
 }
 
 func campaignOffers(
