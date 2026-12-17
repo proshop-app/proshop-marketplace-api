@@ -58,3 +58,22 @@ func eligible(group, shown []CampaignState) []CampaignState {
 	}
 	return rest
 }
+
+// PickStores выбирает не больше limit размещений в случайном порядке: ряд показывает магазин
+// один раз, а проданных мест может быть больше, чем карточек в ряду.
+func PickStores(candidates []CampaignState, limit int, random Random) []CampaignState {
+	pool := make([]CampaignState, 0, len(candidates))
+	seen := make(map[ids.TenantID]bool, len(candidates))
+	for _, candidate := range candidates {
+		if candidate.Status == Active && !seen[candidate.TenantID] {
+			seen[candidate.TenantID] = true
+			pool = append(pool, candidate)
+		}
+	}
+	limit = min(limit, len(pool))
+	for i := range limit {
+		chosen := i + random.IntN(len(pool)-i)
+		pool[i], pool[chosen] = pool[chosen], pool[i]
+	}
+	return pool[:limit]
+}

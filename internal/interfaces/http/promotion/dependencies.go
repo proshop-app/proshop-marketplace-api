@@ -15,6 +15,7 @@ import (
 // Dependencies содержит сценарии и настройки, нужные обработчикам контекста.
 type Dependencies struct {
 	Service        serviceScenarios
+	Stores         storeScenarios
 	TrustedProxies int
 	Presentation   catalogview.OfferPresentation
 }
@@ -22,8 +23,13 @@ type Dependencies struct {
 // Handlers обрабатывает HTTP-запросы контекста.
 type Handlers struct {
 	service        serviceScenarios
+	stores         storeScenarios
 	trustedProxies int
 	presentation   catalogview.OfferPresentation
+}
+
+type storeScenarios interface {
+	Sponsored(ctx context.Context) ([]apppromotion.SponsoredStore, error)
 }
 
 type serviceScenarios interface {
@@ -88,6 +94,7 @@ type serviceScenarios interface {
 func New(deps Dependencies) *Handlers {
 	return &Handlers{
 		service:        deps.Service,
+		stores:         deps.Stores,
 		trustedProxies: deps.TrustedProxies,
 		presentation:   deps.Presentation,
 	}

@@ -30,8 +30,9 @@ var httpContextImports = map[string]map[string]bool{
 		"checkout/view": true,
 	},
 	"promotion": {
-		"catalog/query": true,
-		"catalog/view":  true,
+		"catalog/query":    true,
+		"catalog/view":     true,
+		"participant/view": true,
 	},
 }
 

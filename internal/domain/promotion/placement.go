@@ -16,11 +16,15 @@ const (
 	Global   Scope = "global"
 )
 
-// Места товара в выдаче категории и поиска.
+// Места товара в выдаче категории и поиска, место магазина — ряд под «Топ магазинов» на главной.
 const (
 	CategorySlot = "category_slot"
 	SearchSlot   = "search_slot"
+	HomeStores   = "home_stores"
 )
+
+// HomeStoresRow — карточек в рекламном ряду главной, столько же в ряду «Топ магазинов».
+const HomeStoresRow = 5
 
 // PlacementState снимок прайса; цены задаются оператором.
 type PlacementState struct {
@@ -41,6 +45,9 @@ type Placement struct {
 	state  PlacementState
 	origin int64
 }
+
+// PromotesStore отличает места, где рекламируется сам магазин, а не его товар.
+func PromotesStore(code string) bool { return code == HomeStores }
 
 // RestorePlacement копирует изменяемые коллекции и сохраняет исходную версию.
 func RestorePlacement(s PlacementState) *Placement {

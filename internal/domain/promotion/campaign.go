@@ -101,6 +101,9 @@ type Decision struct {
 	Note   string    `json:"note,omitempty"`
 }
 
+// StoreTarget — реклама самого магазина: товара и категории у неё нет.
+func StoreTarget(tenant ids.TenantID) Target { return Target{StoreID: string(tenant)} }
+
 // NewCampaign создаёт черновик с новой версией и неоплаченным состоянием.
 func NewCampaign(s CampaignState, now time.Time, location *time.Location) (*Campaign, error) {
 	if _, err := ids.ParseUUID(string(s.ID)); err != nil {
@@ -122,20 +125,38 @@ func validateInput(s CampaignState, now time.Time, location *time.Location) erro
 	if s.Kind != SponsoredSlot {
 		return ErrKindUnsupported
 	}
-	if s.PlacementCode != CategorySlot && s.PlacementCode != SearchSlot {
+	if s.TenantID == "" || s.Position < 1 || s.Price.Kopecks() <= 0 {
 		return ErrInvalid
 	}
-	if s.TenantID == "" || s.Target.OfferID.Tenant != s.TenantID || s.Target.OfferID.Product == "" ||
-		s.Target.SaleID != "" || s.Target.StoreID != "" || s.Position < 1 || s.Price.Kopecks() <= 0 {
-		return ErrInvalid
-	}
-	if s.Target.CategoryID == "" {
-		return ErrOfferWithoutCategory
+	if err := validateTarget(s); err != nil {
+		return err
 	}
 	if err := s.Marking.Validate(false); err != nil {
 		return err
 	}
 	return s.Period.ValidateStart(now, location)
+}
+
+// validateTarget сверяет предмет рекламы с местом: в ряду магазинов — сам магазин, в выдаче — его товар.
+func validateTarget(s CampaignState) error {
+	switch s.PlacementCode {
+	case HomeStores:
+		if s.Target != StoreTarget(s.TenantID) {
+			return ErrInvalid
+		}
+		return nil
+	case CategorySlot, SearchSlot:
+		if s.Target.OfferID.Tenant != s.TenantID || s.Target.OfferID.Product == "" ||
+			s.Target.SaleID != "" || s.Target.StoreID != "" {
+			return ErrInvalid
+		}
+		if s.Target.CategoryID == "" {
+			return ErrOfferWithoutCategory
+		}
+		return nil
+	default:
+		return ErrInvalid
+	}
 }
 
 // RestoreCampaign восстанавливает исходный статус и версию для условного UPDATE.

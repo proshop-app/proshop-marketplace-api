@@ -69,6 +69,7 @@ type services struct {
 
 	promotion         *apppromotion.Service
 	promotionPayments *apppromotion.Payments
+	promotedStores    *apppromotion.StoreRow
 	moderationMetrics *jobs.ModerationMetrics
 	moderation        *appmoderation.Service
 	operatorUpdates   *appoperator.Updates

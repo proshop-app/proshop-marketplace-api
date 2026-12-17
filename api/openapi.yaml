@@ -6063,6 +6063,43 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/PromotionEvents"
+  /api/v1/promotion/shops:
+    get:
+      operationId: listSponsoredShops
+      summary: Рекламный ряд магазинов главной
+      description: >-
+        До пяти магазинов с действующим размещением home_stores в случайном порядке. Магазин,
+        который сейчас не виден покупателю, пропускается. Размещений нет — пустой список.
+      security: []
+      parameters:
+      - { $ref: "#/components/parameters/MoneyUnit" }
+      responses:
+        "409": { $ref: "#/components/responses/Error" }
+        '200':
+          description: Магазины рекламного ряда
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    maxItems: 5
+                    items:
+                      type: object
+                      required:
+                      - promotionId
+                      - erid
+                      - shop
+                      properties:
+                        promotionId:
+                          type: string
+                          format: uuid
+                        erid:
+                          type: string
+                        shop: { $ref: "#/components/schemas/ShopCard" }
   /api/v1/catalog/sponsored:
     get:
       summary: Спонсорские карточки первой страницы
@@ -8353,8 +8390,6 @@ components:
       - approve
       - reject
       - revise
-      - refund
-      - pay
       - finish
       - stop
     PromotionPeriod:
@@ -8371,8 +8406,9 @@ components:
           format: date
     PromotionTarget:
       type: object
-      required:
-      - offerId
+      description: >-
+        Предмет рекламы задаёт место: в category_slot и search_slot — товар (offerId),
+        в home_stores — сам магазин (storeId).
       properties:
         offerId:
           type: string
@@ -8394,38 +8430,29 @@ components:
           pattern: '^([0-9]{10}|[0-9]{12})$'
         erid:
           type: string
-    PromotionRefund:
-      type: object
-      required:
-      - amountRubles
-      - 'on'
-      description: Ручная запись возврата для stopped или finished; сумма не больше оплаты.
-      properties:
-        amountRubles:
-          type: number
-          minimum: 0.01
-          multipleOf: 0.01
-          maximum: 9999999999999.99
-          description: Сумма в рублях
-        'on':
-          type: string
-          format: date
-        document:
-          type: string
-        note:
-          type: string
     PromotionPayment:
       type: object
+      description: Деньги заявки на лицевом счёте консоли; оператор оплату не отмечает.
       required:
       - status
       properties:
-        refund:
-          $ref: '#/components/schemas/PromotionRefund'
         status:
           type: string
+          description: >-
+            pending — денег не занимала; insufficient — не хватило на отправку; reserving → held —
+            цена заморожена; charging → paid — списана при одобрении; releasing → released — заморозка
+            снята; refunding → refunded — возвращены неначавшиеся недели.
           enum:
           - pending
+          - insufficient
+          - reserving
+          - held
+          - charging
           - paid
+          - releasing
+          - released
+          - refunding
+          - refunded
         paidOn:
           type: string
           format: date
@@ -8434,11 +8461,13 @@ components:
           minimum: 0
           multipleOf: 0.01
           maximum: 9999999999999.99
-          description: Сумма в рублях
-        document:
-          type: string
-        note:
-          type: string
+          description: Списанная сумма в рублях
+        refundRubles:
+          type: number
+          minimum: 0
+          multipleOf: 0.01
+          maximum: 9999999999999.99
+          description: Возвращённая за неначавшиеся недели сумма в рублях
     PromotionStatsSummary:
       type: object
       required:
@@ -8501,11 +8530,10 @@ components:
           - approve
           - reject
           - revise
-          - refund
-          - pay
           - finish
           - stop
           - activate
+          - decline
         note:
           type: string
     PromotionDecisionInput:
@@ -8522,34 +8550,14 @@ components:
           type: string
         erid:
           type: string
-        refund:
-          $ref: '#/components/schemas/PromotionRefund'
-        payment:
-          type: object
-          required:
-          - amountRubles
-          - paidOn
-          properties:
-            amountRubles:
-              type: number
-              minimum: 0
-              multipleOf: 0.01
-              maximum: 9999999999999.99
-              description: Сумма в рублях
-            paidOn:
-              type: string
-              format: date
-            note:
-              type: string
-              description: Примечание к оплате.
-            document:
-              type: string
+        refundUnused:
+          type: boolean
+          description: При остановке одобренной или идущей рекламы вернуть деньги за неначавшиеся недели.
     PromotionTenantInput:
       type: object
       required:
       - placementCode
       - position
-      - offerId
       - from
       - weeks
       properties:
@@ -8569,6 +8577,7 @@ components:
           type: integer
         offerId:
           type: string
+          description: Обязателен для мест в выдаче; у home_stores товара нет — рекламируется сам магазин.
         from:
           type: string
           format: date
@@ -10194,6 +10203,13 @@ components:
           type: array
           description: Занятые понедельники при promotion.no_capacity.
           items: {type: string, format: date}
+        missingRubles:
+          type: number
+          description: Сколько не хватило на лицевом счёте при promotion.insufficient_funds.
+        missingKopecks:
+          type: integer
+          format: int64
+          description: То же в копейках — в служебном API магазина.
         checkout:
           $ref: "#/components/schemas/Checkout"
           description: Новый снимок при DELIVERY_CHANGED; требуется подтверждение.
@@ -12082,16 +12098,23 @@ components:
           type: integer
     InternalPromotionPayment:
       type: object
+      description: Деньги заявки на лицевом счёте консоли; состояния — как в PromotionPayment.
       required:
       - status
       properties:
-        refund:
-          $ref: '#/components/schemas/InternalPromotionRefund'
         status:
           type: string
           enum:
           - pending
+          - insufficient
+          - reserving
+          - held
+          - charging
           - paid
+          - releasing
+          - released
+          - refunding
+          - refunded
         paidOn:
           type: string
           format: date
@@ -12099,10 +12122,12 @@ components:
           type: integer
           format: int64
           minimum: 0
-        document:
-          type: string
-        note:
-          type: string
+          description: Списанная сумма
+        refundKopecks:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Возвращено за неначавшиеся недели
     InternalPromotionPlacement:
       type: object
       required:
@@ -12158,24 +12183,6 @@ components:
           - global
         version:
           type: integer
-    InternalPromotionRefund:
-      type: object
-      required:
-      - amountKopecks
-      - 'on'
-      description: Ручная запись возврата для stopped или finished; сумма не больше оплаты.
-      properties:
-        amountKopecks:
-          type: integer
-          format: int64
-          minimum: 1
-        'on':
-          type: string
-          format: date
-        document:
-          type: string
-        note:
-          type: string
     InternalQuote:
       type: object
       required:

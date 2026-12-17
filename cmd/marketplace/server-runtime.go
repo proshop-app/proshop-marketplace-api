@@ -268,6 +268,7 @@ func (s *server) bindCatalogHTTP(deps *transport.Deps) {
 	}
 	deps.Promotion = httppromotion.Dependencies{
 		Service:        s.app.promotion,
+		Stores:         s.app.promotedStores,
 		Presentation:   s.app.queries,
 		TrustedProxies: cfg.HTTP.TrustedProxies,
 	}
