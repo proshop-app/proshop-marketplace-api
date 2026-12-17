@@ -15,5 +15,7 @@ type promotionPlacementJSON struct {
 	Active              bool            `json:"active"`
 	Scope               promotion.Scope `json:"scope"`
 	Version             int64           `json:"version"`
-	ExpectedVersion     int64           `json:"expectedVersion,omitempty"`
+	// Banner — точные размеры картинок, если место продаёт баннер.
+	Banner          *promotion.BannerTemplate `json:"banner,omitempty"`
+	ExpectedVersion int64                     `json:"expectedVersion,omitempty"`
 }

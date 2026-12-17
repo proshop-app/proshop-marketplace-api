@@ -56,6 +56,30 @@ func (h *Handlers) SponsoredStores(w http.ResponseWriter, r *http.Request) {
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+// SponsoredBanners возвращает баннеры категории, а без категории — баннеры главной.
+func (h *Handlers) SponsoredBanners(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.banners.Sponsored(r.Context(), r.URL.Query().Get("category"))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	items := make([]sponsoredBannerJSON, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, sponsoredBannerResponse(row))
+	}
+	w.Header().Set("Cache-Control", httpkit.PublicCatalogCacheControl)
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handlers) shopCategories(w http.ResponseWriter, r *http.Request) {
+	items, err := h.banners.ShopCategories(r.Context(), promotionAccess(r).TenantID)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 func (h *Handlers) events(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Events []promotion.Beacon `json:"events"`

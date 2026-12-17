@@ -335,6 +335,7 @@ func (r promotionRepo) Select(ctx context.Context, q promotion.Selection) ([]pro
 	result := []promotion.CampaignState{}
 	for _, c := range all {
 		if (q.EndBefore != "" && c.Period.To >= q.EndBefore) || c.ID <= q.After ||
+			(q.Places != nil && !slices.Contains(q.Places, c.PlacementCode)) ||
 			(q.CategoryID != "" && c.Target.CategoryID != q.CategoryID) ||
 			(q.Occupying && !promotion.Occupies(c.Status)) {
 			continue

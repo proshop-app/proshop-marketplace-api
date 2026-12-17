@@ -7,19 +7,30 @@ import (
 
 // Значения контракта продвижения не зависят от конкретного магазина.
 var (
-	ErrCardNotReady         = errs.New(errs.Conflict, "promotion.card_not_ready", "карточка магазина не готова")
-	ErrRateLimited          = errs.New(errs.TooManyRequests, "promotion.rate_limited", "лимит маячков исчерпан")
-	ErrUnauthorized         = errs.New(errs.Unauthorized, "promotion.unauthorized", "нужен служебный токен")
-	ErrInvalid              = errs.New(errs.Invalid, "promotion.invalid", "некорректное размещение")
-	ErrNotFound             = errs.New(errs.NotFound, "promotion.not_found", "размещение не найдено")
-	ErrConflict             = errs.New(errs.Conflict, "promotion.conflict", "размещение изменено")
-	ErrKindUnsupported      = errs.New(errs.Invalid, "promotion.kind_unsupported", "вид продвижения не поддерживается")
-	ErrActionUnsupported    = errs.New(errs.Invalid, "promotion.action_unsupported", "действие не поддерживается")
-	ErrMarkingRequired      = errs.New(errs.Invalid, "promotion.marking_required", "нужны реквизиты рекламодателя")
-	ErrERIDRequired         = errs.New(errs.Invalid, "promotion.erid_required", "нужен erid")
-	ErrOfferWithoutCategory = errs.New(errs.Invalid, "promotion.offer_without_category", "нет категории площадки")
-	ErrNoCapacity           = errs.New(errs.Conflict, "promotion.no_capacity", "нет свободных слотов")
-	ErrPeriodStarted        = errs.New(
+	ErrCardNotReady           = errs.New(errs.Conflict, "promotion.card_not_ready", "карточка магазина не готова")
+	ErrRateLimited            = errs.New(errs.TooManyRequests, "promotion.rate_limited", "лимит маячков исчерпан")
+	ErrUnauthorized           = errs.New(errs.Unauthorized, "promotion.unauthorized", "нужен служебный токен")
+	ErrInvalid                = errs.New(errs.Invalid, "promotion.invalid", "некорректное размещение")
+	ErrNotFound               = errs.New(errs.NotFound, "promotion.not_found", "размещение не найдено")
+	ErrConflict               = errs.New(errs.Conflict, "promotion.conflict", "размещение изменено")
+	ErrKindUnsupported        = errs.New(errs.Invalid, "promotion.kind_unsupported", "вид продвижения не поддерживается")
+	ErrActionUnsupported      = errs.New(errs.Invalid, "promotion.action_unsupported", "действие не поддерживается")
+	ErrMarkingRequired        = errs.New(errs.Invalid, "promotion.marking_required", "нужны реквизиты рекламодателя")
+	ErrERIDRequired           = errs.New(errs.Invalid, "promotion.erid_required", "нужен erid")
+	ErrOfferWithoutCategory   = errs.New(errs.Invalid, "promotion.offer_without_category", "нет категории площадки")
+	ErrCreativeSize           = errs.New(errs.Invalid, "promotion.creative_size", "баннер не подходит по размеру")
+	ErrNoCapacity             = errs.New(errs.Conflict, "promotion.no_capacity", "нет свободных слотов")
+	ErrBannerCategoryRequired = errs.New(
+		errs.Invalid,
+		"promotion.banner_category_required",
+		"Выберите категорию, в которой показывать баннер",
+	)
+	ErrShopCategoryUnknown = errs.New(
+		errs.Conflict,
+		"promotion.shop_category_unknown",
+		"В этой категории у магазина нет товаров на площадке",
+	)
+	ErrPeriodStarted = errs.New(
 		errs.Conflict,
 		"promotion.period_started",
 		"период показа уже начался: отклоните заявку, чтобы магазин выбрал новые недели",

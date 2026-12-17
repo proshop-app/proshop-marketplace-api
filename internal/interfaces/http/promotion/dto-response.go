@@ -8,10 +8,11 @@ import (
 )
 
 type promotionTargetJSON struct {
-	OfferID    string `json:"offerId,omitempty"`
-	CategoryID string `json:"categoryId,omitempty"`
-	SaleID     string `json:"saleId,omitempty"`
-	StoreID    string `json:"storeId,omitempty"`
+	OfferID        string `json:"offerId,omitempty"`
+	CategoryID     string `json:"categoryId,omitempty"`
+	SaleID         string `json:"saleId,omitempty"`
+	StoreID        string `json:"storeId,omitempty"`
+	ShopCategoryID string `json:"shopCategoryId,omitempty"`
 }
 
 type promotionPaymentJSON struct {
@@ -28,6 +29,7 @@ type campaignJSON struct {
 	PlacementCode   string               `json:"placementCode"`
 	Position        int                  `json:"position"`
 	Target          promotionTargetJSON  `json:"target"`
+	Creative        *promotion.Creative  `json:"creative,omitempty"`
 	Period          promotion.Period     `json:"period"`
 	PriceKopecks    int64                `json:"priceKopecks"`
 	Marking         promotion.Marking    `json:"marking"`

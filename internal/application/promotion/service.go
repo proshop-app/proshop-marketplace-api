@@ -101,8 +101,18 @@ func (s *Service) prepare(ctx context.Context, tx ports.Tx, input *promotion.Cam
 }
 
 func prepareStore(ctx context.Context, tx ports.Tx, input *promotion.CampaignState) error {
+	requested := input.Target
 	input.Target = promotion.StoreTarget(input.TenantID)
-	return checkStoreShown(ctx, tx, input.TenantID)
+	if promotion.IsBanner(input.PlacementCode) {
+		input.Target.ShopCategoryID = requested.ShopCategoryID
+	}
+	if input.PlacementCode == promotion.CategoryBanner {
+		input.Target.CategoryID = requested.CategoryID
+	}
+	if err := checkStoreShown(ctx, tx, input.TenantID); err != nil {
+		return err
+	}
+	return checkShopCategories(ctx, tx, input.TenantID, input.Target)
 }
 
 func prepareOffer(ctx context.Context, tx ports.Tx, input *promotion.CampaignState) error {
@@ -199,7 +209,13 @@ func (s *Service) capacity(ctx context.Context, tx ports.Tx, state promotion.Cam
 // notPromotedYet не даёт оплатить то же место дважды одним товаром или магазином: на странице
 // он показывается один раз, и вторая оплата осталась бы без показов.
 func notPromotedYet(ctx context.Context, tx ports.Tx, state promotion.CampaignState) error {
+	category := ""
+	if promotion.PromotesStore(state.PlacementCode) {
+		// Баннер в другой категории — другое место.
+		category = state.Target.CategoryID
+	}
 	same, err := tx.Promotion().Select(ctx, promotion.Selection{
+		CategoryID: category,
 		Filter: promotion.Filter{
 			TenantID:      state.TenantID,
 			ProductID:     state.Target.OfferID.Product,

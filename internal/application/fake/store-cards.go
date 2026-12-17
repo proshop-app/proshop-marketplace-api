@@ -219,3 +219,20 @@ func (r storeCards) BatchPublic(_ context.Context, tenants []ids.TenantID) ([]po
 	}
 	return result, nil
 }
+
+// Categories возвращает непустые категории магазина, от крупных к мелким.
+func (r storeCards) Categories(_ context.Context, tenant ids.TenantID) ([]ports.StoreCategory, error) {
+	result := []ports.StoreCategory{}
+	for _, category := range r.d.storeCards[tenant].Summary.CategoryCounts {
+		if category.Count > 0 {
+			result = append(result, category)
+		}
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].Count != result[j].Count {
+			return result[i].Count > result[j].Count
+		}
+		return result[i].ID < result[j].ID
+	})
+	return result, nil
+}

@@ -20,23 +20,41 @@ func decodePromotion(raw []byte, p apppromotion.CampaignInput, tenant bool) (app
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if tenant {
-		body := promotionTenantInput{
-			Title:         p.Title,
-			PlacementCode: p.PlacementCode,
-			Position:      p.Position,
-			OfferID:       p.OfferID,
-			From:          p.From,
-			Weeks:         p.Weeks,
-			Marking:       promotionMarkingInput{Marking: p.Marking},
-		}
-		if err := decodeCampaignObject(decoder, &body); err != nil {
-			return p, err
-		}
-		p.Title, p.PlacementCode, p.Position = body.Title, body.PlacementCode, body.Position
-		p.OfferID, p.From, p.Weeks = body.OfferID, body.From, body.Weeks
-		p.Marking, p.ERIDSupplied = body.Marking.Marking, body.Marking.eridSupplied
-		return p, nil
+		return decodeTenantCampaign(decoder, p)
 	}
+	return decodeOperatorCampaign(decoder, p)
+}
+
+func decodeTenantCampaign(
+	decoder *json.Decoder,
+	p apppromotion.CampaignInput,
+) (apppromotion.CampaignInput, error) {
+	body := promotionTenantInput{
+		Title:          p.Title,
+		PlacementCode:  p.PlacementCode,
+		Position:       p.Position,
+		OfferID:        p.OfferID,
+		CategoryID:     p.CategoryID,
+		ShopCategoryID: p.ShopCategoryID,
+		Creative:       p.Creative,
+		From:           p.From,
+		Weeks:          p.Weeks,
+		Marking:        promotionMarkingInput{Marking: p.Marking},
+	}
+	if err := decodeCampaignObject(decoder, &body); err != nil {
+		return p, err
+	}
+	p.Title, p.PlacementCode, p.Position = body.Title, body.PlacementCode, body.Position
+	p.OfferID, p.From, p.Weeks = body.OfferID, body.From, body.Weeks
+	p.CategoryID, p.ShopCategoryID, p.Creative = body.CategoryID, body.ShopCategoryID, body.Creative
+	p.Marking, p.ERIDSupplied = body.Marking.Marking, body.Marking.eridSupplied
+	return p, nil
+}
+
+func decodeOperatorCampaign(
+	decoder *json.Decoder,
+	p apppromotion.CampaignInput,
+) (apppromotion.CampaignInput, error) {
 	body := promotionOperatorInput{
 		Title:         p.Title,
 		TenantID:      p.TenantID,
@@ -44,13 +62,15 @@ func decodePromotion(raw []byte, p apppromotion.CampaignInput, tenant bool) (app
 		PlacementCode: p.PlacementCode,
 		Position:      p.Position,
 		Target: promotionTargetJSON{
-			OfferID:    p.OfferID,
-			CategoryID: p.CategoryID,
-			SaleID:     p.SaleID,
-			StoreID:    p.StoreID,
+			OfferID:        p.OfferID,
+			CategoryID:     p.CategoryID,
+			SaleID:         p.SaleID,
+			StoreID:        p.StoreID,
+			ShopCategoryID: p.ShopCategoryID,
 		},
-		Period:  p.Period,
-		Marking: promotionMarkingInput{Marking: p.Marking},
+		Creative: p.Creative,
+		Period:   p.Period,
+		Marking:  promotionMarkingInput{Marking: p.Marking},
 	}
 	if err := decodeCampaignObject(decoder, &body); err != nil {
 		return p, err
@@ -59,6 +79,7 @@ func decodePromotion(raw []byte, p apppromotion.CampaignInput, tenant bool) (app
 	p.PlacementCode, p.Position = body.PlacementCode, body.Position
 	p.OfferID, p.CategoryID = body.Target.OfferID, body.Target.CategoryID
 	p.SaleID, p.StoreID = body.Target.SaleID, body.Target.StoreID
+	p.ShopCategoryID, p.Creative = body.Target.ShopCategoryID, body.Creative
 	p.Period, p.Marking, p.ERIDSupplied = body.Period, body.Marking.Marking, body.Marking.eridSupplied
 	return p, nil
 }

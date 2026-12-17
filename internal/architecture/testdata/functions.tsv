@@ -174,13 +174,11 @@ lines internal/infrastructure/postgres/Checkouts.ReconcileDue	42
 lines internal/infrastructure/postgres/ItemContentSource.CopyableVariants	48
 lines internal/infrastructure/postgres/ModerationCases.Save	55
 lines internal/infrastructure/postgres/Offers.tileRows	45
-lines internal/infrastructure/postgres/Promotions.Select	47
 lines internal/infrastructure/postgres/RefundQueries.Projection	43
 lines internal/infrastructure/postgres/Registry.Save	41
 lines internal/infrastructure/postgres/StoreCards.Rollup	44
 lines internal/infrastructure/postgres/StoreCards.Save	52
 lines internal/infrastructure/postgres/claimOutboxTasks	56
-lines internal/infrastructure/postgres/domainState	41
 lines internal/infrastructure/postgres/groupRow.checkoutGroup	42
 lines internal/infrastructure/postgres/pgtest/Pool	48
 lines internal/infrastructure/postgres/queueAliases	41
@@ -189,7 +187,6 @@ lines internal/infrastructure/postgres/readItemDocument	48
 lines internal/infrastructure/postgres/refundWrites.SaveOperation	47
 lines internal/infrastructure/postgres/repairMigrationIndexes	52
 lines internal/infrastructure/postgres/scanParticipant	53
-lines internal/infrastructure/postgres/storageState	41
 lines internal/infrastructure/postgres/tenantDeleteQuery	46
 lines internal/infrastructure/redis/IdentityRefreshes.Claim	56
 lines internal/infrastructure/referencedata/Load	47
@@ -213,7 +210,6 @@ lines internal/interfaces/http/catalogitem/itemPageParams	48
 lines internal/interfaces/http/checkout/view/Group	65
 lines internal/interfaces/http/moderation/query/Filter	47
 lines internal/interfaces/http/participant/Handlers.list	45
-lines internal/interfaces/http/promotion/decodePromotion	46
 lines internal/interfaces/http/promotion/promotionMarkingInput.UnmarshalJSON	41
 lines internal/interfaces/http/reference/Handlers.create	44
 lines internal/interfaces/http/reference/Handlers.resolve	42

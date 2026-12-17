@@ -18,11 +18,14 @@ type CampaignInput struct {
 	CategoryID    string
 	SaleID        string
 	StoreID       string
-	Period        promotion.Period
-	Marking       promotion.Marking
-	From          string
-	Weeks         int
-	ERIDSupplied  bool
+	// ShopCategoryID — категория страницы магазина, на которую ведёт баннер.
+	ShopCategoryID string
+	Creative       promotion.Creative
+	Period         promotion.Period
+	Marking        promotion.Marking
+	From           string
+	Weeks          int
+	ERIDSupplied   bool
 }
 
 // CampaignChanges декодирует поля поверх текущих значений после проверки доступа.
@@ -55,17 +58,7 @@ func (s *Service) EditCampaign(
 	if err != nil {
 		return Campaign{}, err
 	}
-	input := CampaignInput{
-		Title:         current.Title,
-		TenantID:      current.TenantID,
-		Kind:          current.Kind,
-		PlacementCode: current.PlacementCode,
-		Position:      current.Position,
-		OfferID:       OfferReference(current.Target),
-		CategoryID:    current.Target.CategoryID,
-		Period:        current.Period,
-		Marking:       current.Marking,
-	}
+	input := campaignInput(current)
 	tenant := access.TenantID != ""
 	if tenant {
 		input.From = current.Period.From
@@ -85,6 +78,22 @@ func (s *Service) EditCampaign(
 	return s.Edit(ctx, access, id, expectedVersion, state)
 }
 
+func campaignInput(current Campaign) CampaignInput {
+	return CampaignInput{
+		Title:          current.Title,
+		TenantID:       current.TenantID,
+		Kind:           current.Kind,
+		PlacementCode:  current.PlacementCode,
+		Position:       current.Position,
+		OfferID:        OfferReference(current.Target),
+		CategoryID:     current.Target.CategoryID,
+		ShopCategoryID: current.Target.ShopCategoryID,
+		Creative:       current.Creative,
+		Period:         current.Period,
+		Marking:        current.Marking,
+	}
+}
+
 func (s *Service) campaignState(input CampaignInput, tenant bool) (promotion.CampaignState, error) {
 	if (tenant && input.ERIDSupplied) || input.Position == 0 {
 		return promotion.CampaignState{}, promotion.ErrInvalid
@@ -94,11 +103,15 @@ func (s *Service) campaignState(input CampaignInput, tenant bool) (promotion.Cam
 		return promotion.CampaignState{}, err
 	}
 	if tenant {
-		input.Kind = promotion.SponsoredSlot
+		input.Kind = promotion.KindOf(input.PlacementCode)
 		input.Period, err = s.Period(input.From, input.Weeks)
 		if err != nil {
 			return promotion.CampaignState{}, err
 		}
+	}
+	if !promotion.IsBanner(input.PlacementCode) {
+		// Черновик перенесли с баннера на другое место: его картинки там не нужны.
+		input.Creative = promotion.Creative{}
 	}
 	return promotion.CampaignState{
 		Title:         input.Title,
@@ -107,6 +120,7 @@ func (s *Service) campaignState(input CampaignInput, tenant bool) (promotion.Cam
 		PlacementCode: input.PlacementCode,
 		Position:      input.Position,
 		Target:        target,
+		Creative:      input.Creative,
 		Period:        input.Period,
 		Marking:       input.Marking,
 	}, nil
@@ -116,7 +130,7 @@ func (s *Service) campaignState(input CampaignInput, tenant bool) (promotion.Cam
 // оставшийся в черновике от прежнего места, здесь отбрасывается.
 func campaignTarget(input CampaignInput) (promotion.Target, error) {
 	if promotion.PromotesStore(input.PlacementCode) {
-		return promotion.Target{}, nil
+		return promotion.Target{CategoryID: input.CategoryID, ShopCategoryID: input.ShopCategoryID}, nil
 	}
 	id, err := ids.ParseOfferID(input.OfferID)
 	return promotion.Target{

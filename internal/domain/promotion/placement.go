@@ -47,7 +47,7 @@ type Placement struct {
 }
 
 // PromotesStore отличает места, где рекламируется сам магазин, а не его товар.
-func PromotesStore(code string) bool { return code == HomeStores }
+func PromotesStore(code string) bool { return code == HomeStores || IsBanner(code) }
 
 // RestorePlacement копирует изменяемые коллекции и сохраняет исходную версию.
 func RestorePlacement(s PlacementState) *Placement {
