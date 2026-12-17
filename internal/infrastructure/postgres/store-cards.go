@@ -71,6 +71,8 @@ const (
 	deleteStoreCategories = `DELETE FROM store_card_categories WHERE tenant_id = $1`
 	insertStoreCategories = `INSERT INTO store_card_categories (category_id, tenant_id, name, count)
         SELECT id, $1, name, count FROM jsonb_to_recordset($2::jsonb) AS c(id text, name text, count integer)`
+	listStoreCategories = `SELECT category_id, name, count FROM store_card_categories
+		WHERE tenant_id = $1 AND count > 0 ORDER BY count DESC, name, category_id`
 	getStoreSummary = `SELECT summary, header, card, public, profile_version, page_public, sales
 		FROM store_cards WHERE tenant_id = $1`
 	getShopHeader = `SELECT header
@@ -341,6 +343,26 @@ func (r *StoreCards) BatchPublic(ctx context.Context, tenants []ids.TenantID) ([
 			return nil, err
 		}
 		result = append(result, card)
+	}
+	return result, rows.Err()
+}
+
+// Categories возвращает непустые категории магазина, от крупных к мелким.
+func (r *StoreCards) Categories(ctx context.Context, tenant ids.TenantID) ([]ports.StoreCategory, error) {
+	rows, err := core.RawSQL(ctx, r.db, listStoreCategories, string(tenant)).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		_ = rows.Close()
+	}()
+	result := []ports.StoreCategory{}
+	for rows.Next() {
+		var category ports.StoreCategory
+		if err := rows.Scan(&category.ID, &category.Name, &category.Count); err != nil {
+			return nil, err
+		}
+		result = append(result, category)
 	}
 	return result, rows.Err()
 }

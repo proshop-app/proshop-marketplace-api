@@ -26,6 +26,7 @@ func campaignMoneyResponse(r *http.Request, state apppromotion.Campaign) any {
 		PlacementCode:   legacy.PlacementCode,
 		Position:        legacy.Position,
 		Target:          legacy.Target,
+		Creative:        legacy.Creative,
 		Period:          legacy.Period,
 		PriceRubles:     httpkit.Rubles(legacy.PriceKopecks),
 		Marking:         legacy.Marking,
@@ -60,6 +61,7 @@ func placementMoneyResponse(r *http.Request, state promotion.PlacementState) any
 		Active:             state.Active,
 		Scope:              state.Scope,
 		Version:            state.Version,
+		Banner:             promotion.TemplateOf(state.Code),
 	}
 }
 

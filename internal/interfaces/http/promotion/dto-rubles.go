@@ -24,6 +24,7 @@ type campaignRublesJSON struct {
 	PlacementCode   string                     `json:"placementCode"`
 	Position        int                        `json:"position"`
 	Target          promotionTargetJSON        `json:"target"`
+	Creative        *promotion.Creative        `json:"creative,omitempty"`
 	Period          promotion.Period           `json:"period"`
 	PriceRubles     httpkit.Rubles             `json:"priceRubles"`
 	Marking         promotion.Marking          `json:"marking"`
@@ -39,17 +40,18 @@ type campaignRublesJSON struct {
 }
 
 type promotionPlacementRublesJSON struct {
-	Code               string                 `json:"code"`
-	Surface            string                 `json:"surface"`
-	Title              string                 `json:"title"`
-	Positions          []int                  `json:"positions"`
-	SlotLimit          int                    `json:"slotLimit"`
-	PositionPrices     map[int]httpkit.Rubles `json:"positionPrices"`
-	DefaultPriceRubles httpkit.Rubles         `json:"defaultPriceRubles"`
-	Active             bool                   `json:"active"`
-	Scope              promotion.Scope        `json:"scope"`
-	Version            int64                  `json:"version"`
-	ExpectedVersion    int64                  `json:"expectedVersion,omitempty"`
+	Code               string                    `json:"code"`
+	Surface            string                    `json:"surface"`
+	Title              string                    `json:"title"`
+	Positions          []int                     `json:"positions"`
+	SlotLimit          int                       `json:"slotLimit"`
+	PositionPrices     map[int]httpkit.Rubles    `json:"positionPrices"`
+	DefaultPriceRubles httpkit.Rubles            `json:"defaultPriceRubles"`
+	Active             bool                      `json:"active"`
+	Scope              promotion.Scope           `json:"scope"`
+	Version            int64                     `json:"version"`
+	Banner             *promotion.BannerTemplate `json:"banner,omitempty"`
+	ExpectedVersion    int64                     `json:"expectedVersion,omitempty"`
 }
 
 type promotionRevenueDayJSON struct {

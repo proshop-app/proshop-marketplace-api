@@ -16,6 +16,7 @@ import (
 type Dependencies struct {
 	Service        serviceScenarios
 	Stores         storeScenarios
+	Banners        bannerScenarios
 	TrustedProxies int
 	Presentation   catalogview.OfferPresentation
 }
@@ -24,12 +25,18 @@ type Dependencies struct {
 type Handlers struct {
 	service        serviceScenarios
 	stores         storeScenarios
+	banners        bannerScenarios
 	trustedProxies int
 	presentation   catalogview.OfferPresentation
 }
 
 type storeScenarios interface {
 	Sponsored(ctx context.Context) ([]apppromotion.SponsoredStore, error)
+}
+
+type bannerScenarios interface {
+	Sponsored(ctx context.Context, category string) ([]apppromotion.SponsoredBanner, error)
+	ShopCategories(ctx context.Context, tenant ids.TenantID) ([]ports.StoreCategory, error)
 }
 
 type serviceScenarios interface {
@@ -95,6 +102,7 @@ func New(deps Dependencies) *Handlers {
 	return &Handlers{
 		service:        deps.Service,
 		stores:         deps.Stores,
+		banners:        deps.Banners,
 		trustedProxies: deps.TrustedProxies,
 		presentation:   deps.Presentation,
 	}

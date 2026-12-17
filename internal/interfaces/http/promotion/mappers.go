@@ -21,6 +21,7 @@ func placementResponse(p promotion.PlacementState) promotionPlacementJSON {
 		Active:              p.Active,
 		Scope:               p.Scope,
 		Version:             p.Version,
+		Banner:              promotion.TemplateOf(p.Code),
 	}
 }
 
@@ -32,10 +33,12 @@ func campaignResponse(s promotion.CampaignState) campaignJSON {
 		PlacementCode: s.PlacementCode,
 		Position:      s.Position,
 		Target: promotionTargetJSON{
-			OfferID:    apppromotion.OfferReference(s.Target),
-			CategoryID: s.Target.CategoryID,
-			StoreID:    s.Target.StoreID,
+			OfferID:        apppromotion.OfferReference(s.Target),
+			CategoryID:     s.Target.CategoryID,
+			StoreID:        s.Target.StoreID,
+			ShopCategoryID: s.Target.ShopCategoryID,
 		},
+		Creative:        creativeResponse(s),
 		Period:          s.Period,
 		PriceKopecks:    s.Price.Kopecks(),
 		Marking:         s.Marking,
@@ -51,6 +54,24 @@ func campaignResponse(s promotion.CampaignState) campaignJSON {
 			AmountKopecks: s.Payment.Amount.Kopecks(),
 			RefundKopecks: s.Payment.Refund.Kopecks(),
 		},
+	}
+}
+
+func creativeResponse(s promotion.CampaignState) *promotion.Creative {
+	if !promotion.IsBanner(s.PlacementCode) {
+		return nil
+	}
+	return &s.Creative
+}
+
+func sponsoredBannerResponse(banner apppromotion.SponsoredBanner) sponsoredBannerJSON {
+	return sponsoredBannerJSON{
+		Place:          banner.Place,
+		PromotionID:    banner.PromotionID,
+		ERID:           banner.ERID,
+		Shop:           bannerShopJSON{Slug: banner.ShopSlug, Name: banner.ShopName},
+		ShopCategoryID: banner.ShopCategoryID,
+		Creative:       banner.Creative,
 	}
 }
 

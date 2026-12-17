@@ -16,6 +16,7 @@ type storedCampaignState struct {
 	PlacementCode   string           `json:"PlacementCode"`
 	Position        int              `json:"Position"`
 	Target          storedTarget     `json:"Target"`
+	Creative        storedCreative   `json:"Creative"`
 	Period          storedPeriod     `json:"Period"`
 	Price           money.Money      `json:"Price"`
 	Marking         storedMarking    `json:"Marking"`
@@ -30,10 +31,17 @@ type storedCampaignState struct {
 
 // storedTarget фиксирует формат jsonb независимо от домена.
 type storedTarget struct {
-	OfferID    storedOfferID `json:"OfferID"`
-	CategoryID string        `json:"CategoryID"`
-	SaleID     string        `json:"SaleID"`
-	StoreID    string        `json:"StoreID"`
+	OfferID        storedOfferID `json:"OfferID"`
+	CategoryID     string        `json:"CategoryID"`
+	SaleID         string        `json:"SaleID"`
+	StoreID        string        `json:"StoreID"`
+	ShopCategoryID string        `json:"ShopCategoryID,omitempty"`
+}
+
+// storedCreative фиксирует формат jsonb независимо от домена.
+type storedCreative struct {
+	Desktop string `json:"desktop,omitempty"`
+	Phone   string `json:"phone,omitempty"`
 }
 
 // storedPayment фиксирует формат jsonb независимо от домена.
@@ -70,15 +78,8 @@ func storageState(s promotion.CampaignState) storedCampaignState {
 		Kind:          s.Kind,
 		PlacementCode: s.PlacementCode,
 		Position:      s.Position,
-		Target: storedTarget{
-			OfferID: storedOfferID{
-				Tenant:  s.Target.OfferID.Tenant,
-				Product: s.Target.OfferID.Product,
-			},
-			CategoryID: s.Target.CategoryID,
-			SaleID:     s.Target.SaleID,
-			StoreID:    s.Target.StoreID,
-		},
+		Target:        storageTarget(s.Target),
+		Creative:      storedCreative(s.Creative),
 		Period: storedPeriod{
 			From: s.Period.From,
 			To:   s.Period.To,
@@ -112,15 +113,8 @@ func domainState(s storedCampaignState) promotion.CampaignState {
 		Kind:          s.Kind,
 		PlacementCode: s.PlacementCode,
 		Position:      s.Position,
-		Target: promotion.Target{
-			OfferID: ids.OfferID{
-				Tenant:  s.Target.OfferID.Tenant,
-				Product: s.Target.OfferID.Product,
-			},
-			CategoryID: s.Target.CategoryID,
-			SaleID:     s.Target.SaleID,
-			StoreID:    s.Target.StoreID,
-		},
+		Target:        domainTarget(s.Target),
+		Creative:      promotion.Creative(s.Creative),
 		Period: promotion.Period{
 			From: s.Period.From,
 			To:   s.Period.To,
@@ -144,5 +138,25 @@ func domainState(s storedCampaignState) promotion.CampaignState {
 		UpdatedAt:       s.UpdatedAt,
 		Title:           s.Title,
 		RejectionReason: s.RejectionReason,
+	}
+}
+
+func storageTarget(t promotion.Target) storedTarget {
+	return storedTarget{
+		OfferID:        storedOfferID{Tenant: t.OfferID.Tenant, Product: t.OfferID.Product},
+		CategoryID:     t.CategoryID,
+		SaleID:         t.SaleID,
+		StoreID:        t.StoreID,
+		ShopCategoryID: t.ShopCategoryID,
+	}
+}
+
+func domainTarget(t storedTarget) promotion.Target {
+	return promotion.Target{
+		OfferID:        ids.OfferID{Tenant: t.OfferID.Tenant, Product: t.OfferID.Product},
+		CategoryID:     t.CategoryID,
+		SaleID:         t.SaleID,
+		StoreID:        t.StoreID,
+		ShopCategoryID: t.ShopCategoryID,
 	}
 }

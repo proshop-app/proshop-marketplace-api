@@ -20,7 +20,9 @@ type Filter struct {
 }
 
 // Selection — внутренний отбор без COUNT и OFFSET; пустой список Offers исключает все товары.
+// Places заменяет одно место списком и вместе с Offers не используется.
 type Selection struct {
+	Places     []string
 	ByID       bool
 	EndBefore  string
 	Filter     Filter

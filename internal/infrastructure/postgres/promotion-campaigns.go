@@ -25,6 +25,7 @@ const (
  AND ($10='' OR id>NULLIF($10,'')::uuid) AND ($12='' OR date_to<NULLIF($12,'')::date)
  `
 	promotionSelectOffers = ` AND (tenant_id,product_id) IN (SELECT * FROM unnest($13::text[], $14::text[]))`
+	promotionSelectPlaces = ` AND placement_code = ANY($13::text[])`
 	promotionSelectOrder  = ` ORDER BY created_at DESC, id DESC LIMIT NULLIF($11,0)`
 	promotionSelectCursor = ` ORDER BY id LIMIT NULLIF($11,0)`
 	promotionTotal        = `SELECT count(*) FROM promotion_campaigns` + promotionWhere
@@ -190,36 +191,8 @@ func (r *Promotions) Occupancy(
 
 // Select отбирает кампании до чтения товаров и не считает ненужное общее число.
 func (r *Promotions) Select(ctx context.Context, q promotion.Selection) ([]promotion.CampaignState, error) {
-	f := q.Filter
-	args := []any{
-		f.Status,
-		f.Kind,
-		f.TenantID,
-		f.PlacementCode,
-		f.From,
-		f.To,
-		f.ProductID,
-		q.CategoryID,
-		q.Occupying,
-		q.After,
-		q.Limit,
-		q.EndBefore,
-	}
-	query := promotionSelection
-	if q.Offers != nil {
-		tenants, products := make([]string, len(q.Offers)), make([]string, len(q.Offers))
-		for i, offer := range q.Offers {
-			tenants[i], products[i] = string(offer.Tenant), string(offer.Product)
-		}
-		// Отдельная форма без OR позволяет построить индексный JOIN от выбранных товаров.
-		query += promotionSelectOffers
-		args = append(args, tenants, products)
-	}
-	order := promotionSelectOrder
-	if q.ByID {
-		order = promotionSelectCursor
-	}
-	rows, err := core.RawSQL(ctx, r.db, query+order, args...).Rows()
+	query, args := selectionQuery(q)
+	rows, err := core.RawSQL(ctx, r.db, query, args...).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -235,4 +208,39 @@ func (r *Promotions) Select(ctx context.Context, q promotion.Selection) ([]promo
 		result = append(result, c.State())
 	}
 	return result, rows.Err()
+}
+
+func selectionQuery(q promotion.Selection) (string, []any) {
+	f := q.Filter
+	query, args := promotionSelection, []any{
+		f.Status,
+		f.Kind,
+		f.TenantID,
+		f.PlacementCode,
+		f.From,
+		f.To,
+		f.ProductID,
+		q.CategoryID,
+		q.Occupying,
+		q.After,
+		q.Limit,
+		q.EndBefore,
+	}
+	switch {
+	case q.Offers != nil:
+		tenants, products := make([]string, len(q.Offers)), make([]string, len(q.Offers))
+		for i, offer := range q.Offers {
+			tenants[i], products[i] = string(offer.Tenant), string(offer.Product)
+		}
+		// Отдельная форма без OR позволяет построить индексный JOIN от выбранных товаров.
+		query += promotionSelectOffers
+		args = append(args, tenants, products)
+	case q.Places != nil:
+		query += promotionSelectPlaces
+		args = append(args, q.Places)
+	}
+	if q.ByID {
+		return query + promotionSelectCursor, args
+	}
+	return query + promotionSelectOrder, args
 }

@@ -152,6 +152,8 @@ type StoreCards interface {
 	CacheVersion(context.Context, ...ids.TenantID) (int64, error)
 	// BatchPublic возвращает только публичные карточки выбранных магазинов.
 	BatchPublic(context.Context, []ids.TenantID) ([]ShopCard, error)
+	// Categories возвращает категории, в которых у магазина есть товары, от крупных к мелким.
+	Categories(context.Context, ids.TenantID) ([]StoreCategory, error)
 	// UpdateProfile немедленно применяет постмодерацию к публичному снимку и hidden.
 	UpdateProfile(context.Context, *participant.Participant) error
 	// Lock сериализует только пересчёты, не блокируя строку участника.

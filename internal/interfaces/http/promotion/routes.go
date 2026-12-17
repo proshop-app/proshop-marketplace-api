@@ -25,6 +25,8 @@ const (
 	availabilityPath     = "/api/v1/internal/tenants/{tenantId}/promotion/availability"
 	sponsoredPath        = "/api/v1/catalog/sponsored"
 	sponsoredStoresPath  = "/api/v1/promotion/shops"
+	sponsoredBannersPath = "/api/v1/promotion/banners"
+	shopCategoriesPath   = "/api/v1/internal/tenants/{tenantId}/promotion/categories"
 	eventsPath           = "/api/v1/promotion/events"
 )
 
@@ -213,6 +215,19 @@ var endpoints = []httpkit.Endpoint[Handlers]{
 		Class:   httpkit.ReadRequest,
 		Handler: (*Handlers).SponsoredStores,
 		Money:   httpkit.RublesRequired,
+	},
+	{
+		Method:  http.MethodGet,
+		Path:    sponsoredBannersPath,
+		Class:   httpkit.ReadRequest,
+		Handler: (*Handlers).SponsoredBanners,
+	},
+	{
+		Method:     http.MethodGet,
+		Path:       shopCategoriesPath,
+		Class:      httpkit.ReadRequest,
+		Protection: httpkit.Machine,
+		Handler:    (*Handlers).shopCategories,
 	},
 	{Method: http.MethodPost, Path: eventsPath, Class: httpkit.WriteRequest, Handler: (*Handlers).events},
 }

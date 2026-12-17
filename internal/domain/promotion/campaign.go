@@ -9,7 +9,7 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/money"
 )
 
-// Kind перечисляет виды продвижения; M1 создаёт только товарный слот.
+// Kind перечисляет виды продвижения; вид определяет место.
 type Kind string
 
 // Status фиксирует жизненный цикл без возобновления остановленного размещения.
@@ -49,6 +49,8 @@ type Target struct {
 	CategoryID string
 	SaleID     string
 	StoreID    string
+	// ShopCategoryID — категория, с которой откроется страница магазина; пусто — вся витрина.
+	ShopCategoryID string
 }
 
 // Marking хранит реквизиты рекламодателя и обязательный при одобрении erid.
@@ -66,6 +68,7 @@ type CampaignState struct {
 	PlacementCode   string
 	Position        int
 	Target          Target
+	Creative        Creative
 	Period          Period
 	Price           money.Money
 	Marking         Marking
@@ -122,7 +125,7 @@ func NewCampaign(s CampaignState, now time.Time, location *time.Location) (*Camp
 }
 
 func validateInput(s CampaignState, now time.Time, location *time.Location) error {
-	if s.Kind != SponsoredSlot {
+	if s.Kind != KindOf(s.PlacementCode) {
 		return ErrKindUnsupported
 	}
 	if s.TenantID == "" || s.Position < 1 || s.Price.Kopecks() <= 0 {
@@ -131,13 +134,16 @@ func validateInput(s CampaignState, now time.Time, location *time.Location) erro
 	if err := validateTarget(s); err != nil {
 		return err
 	}
+	if err := s.Creative.Validate(s.PlacementCode); err != nil {
+		return err
+	}
 	if err := s.Marking.Validate(false); err != nil {
 		return err
 	}
 	return s.Period.ValidateStart(now, location)
 }
 
-// validateTarget сверяет предмет рекламы с местом: в ряду магазинов — сам магазин, в выдаче — его товар.
+// validateTarget сверяет предмет рекламы с местом: в ряду и на баннере — сам магазин, в выдаче — его товар.
 func validateTarget(s CampaignState) error {
 	switch s.PlacementCode {
 	case HomeStores:
@@ -145,9 +151,11 @@ func validateTarget(s CampaignState) error {
 			return ErrInvalid
 		}
 		return nil
+	case HomeTopBanner, HomeFeedBanner, CategoryBanner:
+		return validateBannerTarget(s)
 	case CategorySlot, SearchSlot:
 		if s.Target.OfferID.Tenant != s.TenantID || s.Target.OfferID.Product == "" ||
-			s.Target.SaleID != "" || s.Target.StoreID != "" {
+			s.Target.SaleID != "" || s.Target.StoreID != "" || s.Target.ShopCategoryID != "" {
 			return ErrInvalid
 		}
 		if s.Target.CategoryID == "" {
@@ -157,6 +165,23 @@ func validateTarget(s CampaignState) error {
 	default:
 		return ErrInvalid
 	}
+}
+
+// validateBannerTarget: баннер ведёт только на страницу своего магазина. Категория показа есть
+// лишь у баннера категории.
+func validateBannerTarget(s CampaignState) error {
+	target := StoreTarget(s.TenantID)
+	target.ShopCategoryID = s.Target.ShopCategoryID
+	if s.PlacementCode == CategoryBanner {
+		if s.Target.CategoryID == "" {
+			return ErrBannerCategoryRequired
+		}
+		target.CategoryID = s.Target.CategoryID
+	}
+	if s.Target != target {
+		return ErrInvalid
+	}
+	return nil
 }
 
 // RestoreCampaign восстанавливает исходный статус и версию для условного UPDATE.
@@ -177,7 +202,8 @@ func (c *Campaign) Edit(input CampaignState, now time.Time, location *time.Locat
 		return false, ErrConflict
 	}
 	if c.state.Status != Draft && (input.Period != c.state.Period ||
-		input.Position != c.state.Position || input.PlacementCode != c.state.PlacementCode) {
+		input.Position != c.state.Position || input.PlacementCode != c.state.PlacementCode ||
+		input.Creative != c.state.Creative) {
 		return false, ErrConflict
 	}
 	if c.state.Status != Draft {
@@ -196,9 +222,11 @@ func (c *Campaign) Edit(input CampaignState, now time.Time, location *time.Locat
 	}
 	next := c.state
 	next.Title = input.Title
+	next.Kind = input.Kind
 	next.PlacementCode = input.PlacementCode
 	next.Position = input.Position
 	next.Target = input.Target
+	next.Creative = input.Creative
 	next.Period = input.Period
 	next.Price = input.Price
 	next.Marking = input.Marking

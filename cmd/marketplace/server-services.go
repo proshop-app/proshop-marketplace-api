@@ -320,6 +320,7 @@ func (s *server) buildCatalogQueries(deps serviceDependencies, app *services) {
 	app.queries = queries
 	app.promotion = promotions
 	app.promotedStores = apppromotion.NewStoreRow(uow, now, promotionRandom{}, cfg.Promotion.Location)
+	app.promotedBanners = apppromotion.NewBannerBoard(uow, now, promotionRandom{}, cfg.Promotion.Location)
 }
 
 // promotionPayments пуст, пока консоль не подключена: отправка заявок на рекламу закрыта.

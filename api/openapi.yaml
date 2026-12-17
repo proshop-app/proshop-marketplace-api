@@ -5511,6 +5511,51 @@ paths:
         required: true
         schema:
           type: string
+  /api/v1/internal/tenants/{tenantId}/promotion/categories:
+    get:
+      summary: Категории магазина для баннера
+      description: >-
+        Категории всех уровней, в которых у магазина есть товары на площадке, от крупных к мелким.
+        Из них выбирают, где показать баннер категории и что открыть на странице магазина.
+      security:
+      - serverApiToken: []
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Успешно
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - id
+                      - name
+                      - count
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        count:
+                          type: integer
+        '401':
+          description: Нет доступа
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalError"
   /api/v1/internal/tenants/{tenantId}/promotion/availability:
     get:
       summary: 'Продвижение: availability'
@@ -6100,6 +6145,35 @@ paths:
                         erid:
                           type: string
                         shop: { $ref: "#/components/schemas/ShopCard" }
+  /api/v1/promotion/banners:
+    get:
+      operationId: listSponsoredBanners
+      summary: Рекламные баннеры магазинов
+      description: >-
+        Без category — баннеры главной, не больше одного на место (home_top_banner, home_feed_banner);
+        с category — баннер этой категории. Несколько действующих баннеров места сменяют друг друга
+        случайно. Магазин, который сейчас не виден покупателю, пропускается. Непроданного места в ответе нет.
+      security: []
+      parameters:
+      - name: category
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Баннеры
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    maxItems: 2
+                    items: { $ref: "#/components/schemas/SponsoredBanner" }
   /api/v1/catalog/sponsored:
     get:
       summary: Спонсорские карточки первой страницы
@@ -8408,15 +8482,90 @@ components:
       type: object
       description: >-
         Предмет рекламы задаёт место: в category_slot и search_slot — товар (offerId),
-        в home_stores — сам магазин (storeId).
+        в home_stores и на баннерах — сам магазин (storeId). Баннер ведёт только на страницу
+        магазина на площадке.
       properties:
         offerId:
           type: string
         categoryId:
           type: string
+          description: Категория показа; у category_banner её выбирает магазин.
         saleId:
           type: string
         storeId:
+          type: string
+        shopCategoryId:
+          type: string
+          description: Категория, с которой баннер открывает страницу магазина. Пусто — вся витрина.
+    SponsoredBanner:
+      type: object
+      required:
+      - place
+      - promotionId
+      - erid
+      - shop
+      - creative
+      properties:
+        place:
+          type: string
+          enum:
+          - home_top_banner
+          - home_feed_banner
+          - category_banner
+        promotionId:
+          type: string
+          format: uuid
+        erid:
+          type: string
+        shop:
+          type: object
+          description: Магазин, страницу которого открывает баннер.
+          required:
+          - slug
+          - name
+          properties:
+            slug:
+              type: string
+            name:
+              type: string
+        shopCategoryId:
+          type: string
+          description: Категория на странице магазина; нет поля — открывается вся витрина.
+        creative:
+          $ref: '#/components/schemas/PromotionCreative'
+    PromotionBannerSize:
+      type: object
+      required:
+      - width
+      - height
+      properties:
+        width:
+          type: integer
+        height:
+          type: integer
+    PromotionBannerTemplate:
+      type: object
+      description: Точные размеры картинок баннера в пикселях; другой размер не принимается.
+      required:
+      - desktop
+      - phone
+      properties:
+        desktop:
+          $ref: '#/components/schemas/PromotionBannerSize'
+        phone:
+          $ref: '#/components/schemas/PromotionBannerSize'
+    PromotionCreative:
+      type: object
+      description: >-
+        Ключи готовых картинок баннера. Обязательны на местах баннеров, на остальных не хранятся.
+        Вне черновика не меняются; неточный размер — promotion.creative_size.
+      required:
+      - desktop
+      - phone
+      properties:
+        desktop:
+          type: string
+        phone:
           type: string
     PromotionMarking:
       type: object
@@ -8577,7 +8726,16 @@ components:
           type: integer
         offerId:
           type: string
-          description: Обязателен для мест в выдаче; у home_stores товара нет — рекламируется сам магазин.
+          description: >-
+            Обязателен для мест в выдаче; у home_stores и баннеров товара нет — рекламируется сам магазин.
+        categoryId:
+          type: string
+          description: Категория показа, обязательна для category_banner; у товара берётся из карточки.
+        shopCategoryId:
+          type: string
+          description: Категория, с которой баннер откроет страницу магазина.
+        creative:
+          $ref: '#/components/schemas/PromotionCreative'
         from:
           type: string
           format: date
@@ -8655,6 +8813,8 @@ components:
           - global
         version:
           type: integer
+        banner:
+          $ref: '#/components/schemas/PromotionBannerTemplate'
     PromotionPlacementInput:
       type: object
       required:
@@ -8840,6 +9000,8 @@ components:
           type: integer
         target:
           $ref: "#/components/schemas/PromotionTarget"
+        creative:
+          $ref: '#/components/schemas/PromotionCreative'
         period:
           $ref: "#/components/schemas/PromotionPeriod"
         marking:
@@ -8880,6 +9042,8 @@ components:
           type: integer
         target:
           $ref: '#/components/schemas/PromotionTarget'
+        creative:
+          $ref: '#/components/schemas/PromotionCreative'
         period:
           $ref: '#/components/schemas/PromotionPeriod'
         priceRubles:
@@ -8955,6 +9119,8 @@ components:
               type: integer
             target:
               $ref: "#/components/schemas/PromotionTarget"
+            creative:
+              $ref: '#/components/schemas/PromotionCreative'
             period:
               $ref: "#/components/schemas/PromotionPeriod"
             marking:
@@ -12047,6 +12213,8 @@ components:
           type: integer
         target:
           $ref: '#/components/schemas/PromotionTarget'
+        creative:
+          $ref: '#/components/schemas/PromotionCreative'
         period:
           $ref: '#/components/schemas/PromotionPeriod'
         priceKopecks:
@@ -12183,6 +12351,8 @@ components:
           - global
         version:
           type: integer
+        banner:
+          $ref: '#/components/schemas/PromotionBannerTemplate'
     InternalQuote:
       type: object
       required:
