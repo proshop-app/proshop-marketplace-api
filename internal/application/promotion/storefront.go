@@ -15,8 +15,6 @@ import (
 	"github.com/proshop-app/proshop-marketplace/pkg/ids"
 )
 
-const promotionTickBatch = 200
-
 // Sponsored содержит выбранную карточку и обязательную маркировку.
 type Sponsored struct {
 	Position    int
@@ -263,118 +261,6 @@ func (s *Service) Events(ctx context.Context, events []Event) error {
 	})
 }
 
-// Tick выбирает только живые размещения; просроченная очередь освобождает резерв.
-func (s *Service) Tick(ctx context.Context) error {
-	day := s.clock.Now().In(s.config.Location).Format(time.DateOnly)
-	for _, status := range []promotion.Status{promotion.Active, promotion.Approved, promotion.Review} {
-		selection := promotion.Selection{
-			Filter: promotion.Filter{Status: status},
-			Limit:  promotionTickBatch,
-			ByID:   true,
-		}
-		if status == promotion.Review {
-			selection.EndBefore = day
-		}
-		for {
-			next, err := s.tickPage(ctx, selection)
-			if err != nil {
-				return err
-			}
-			if next == "" {
-				break
-			}
-			selection.After = next
-		}
-	}
-	return nil
-}
-
-func (s *Service) tickPage(ctx context.Context, selection promotion.Selection) (ids.UUID, error) {
-	var next ids.UUID
-	err := s.uow.Do(ctx, func(ctx context.Context, tx ports.Tx) error {
-		all, err := tx.Promotion().Select(ctx, selection)
-		if err != nil {
-			return err
-		}
-		current := make([]promotion.CampaignState, 0, len(all))
-		day := s.clock.Now().In(s.config.Location).Format(time.DateOnly)
-		for _, state := range all {
-			if state.Period.To >= day {
-				current = append(current, state)
-			}
-		}
-		offers, err := campaignOffers(ctx, tx, current)
-		if err != nil {
-			return err
-		}
-		for _, state := range all {
-			if err := s.tickCampaign(ctx, tx, state, offers[state.Target.OfferID]); err != nil {
-				return err
-			}
-		}
-		if len(all) == selection.Limit {
-			next = all[len(all)-1].ID
-		}
-		return nil
-	})
-	return next, err
-}
-
-func (s *Service) tickCampaign(
-	ctx context.Context,
-	tx ports.Tx,
-	state promotion.CampaignState,
-	offer ports.OfferState,
-) error {
-	now := s.clock.Now().In(s.config.Location)
-	campaign := promotion.RestoreCampaign(state)
-	action, ruling := tickDecision(state, offer, now)
-	var changed bool
-	var err error
-	if action == promotion.Stop {
-		changed, err = campaign.Decide(action, ruling, now)
-	} else {
-		changed = campaign.Tick(now, s.config.Location)
-	}
-	if err != nil || !changed {
-		return err
-	}
-	return s.journal.save(ctx, tx, transition{
-		campaign: campaign,
-		before:   state.Status,
-		decision: promotion.Decision{
-			At:     now,
-			Actor:  promotion.ActorSystem,
-			Action: action,
-			Note:   ruling.Note,
-		},
-	})
-}
-
-// tickDecision выбирает переход по сроку. Снятый с продажи товар — решение магазина, поэтому
-// деньги не возвращаются; просроченная проверка и смена категории — не его вина.
-func tickDecision(
-	state promotion.CampaignState,
-	offer ports.OfferState,
-	now time.Time,
-) (promotion.Action, promotion.Ruling) {
-	if now.Format(time.DateOnly) > state.Period.To {
-		if state.Status == promotion.Active {
-			return promotion.Finish, promotion.Ruling{}
-		}
-		return promotion.Stop, promotion.Ruling{Note: "период прошёл без решения", RefundUnused: true}
-	}
-	doc, listed := campaignOffer(offer, state)
-	switch {
-	case listed:
-		return promotion.Activate, promotion.Ruling{}
-	case doc.CategoryID != "" && doc.CategoryID != state.Target.CategoryID:
-		return promotion.Stop, promotion.Ruling{Note: "категория товара изменилась", RefundUnused: true}
-	default:
-		return promotion.Stop, promotion.Ruling{Note: "товар больше не опубликован"}
-	}
-}
-
 func campaignOffers(
 	ctx context.Context,
 	tx ports.Tx,
@@ -383,7 +269,7 @@ func campaignOffers(
 	keys := make([]ids.OfferID, 0, len(campaigns))
 	seen := map[ids.OfferID]bool{}
 	for _, c := range campaigns {
-		if !seen[c.Target.OfferID] {
+		if !promotion.PromotesStore(c.PlacementCode) && !seen[c.Target.OfferID] {
 			keys = append(keys, c.Target.OfferID)
 			seen[c.Target.OfferID] = true
 		}

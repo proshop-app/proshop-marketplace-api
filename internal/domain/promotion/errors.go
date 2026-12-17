@@ -49,6 +49,11 @@ var (
 		"promotion.payment_disabled",
 		"оплата рекламы не подключена",
 	)
+	ErrStoreNotShown = errs.New(
+		errs.Conflict,
+		"promotion.store_not_shown",
+		"Магазин ещё не показывается на площадке: рекламировать можно подключённый магазин с опубликованными товарами",
+	)
 	ErrAlreadyPromoted = errs.New(
 		errs.Conflict,
 		"promotion.already_promoted",

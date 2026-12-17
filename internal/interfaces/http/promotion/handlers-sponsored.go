@@ -7,6 +7,7 @@ import (
 	catalogquery "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog/query"
 	catalogview "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/catalog/view"
 	"github.com/proshop-app/proshop-marketplace/internal/interfaces/http/httpkit"
+	participantview "github.com/proshop-app/proshop-marketplace/internal/interfaces/http/participant/view"
 )
 
 // Sponsored возвращает рекламные предложения.
@@ -30,6 +31,25 @@ func (h *Handlers) Sponsored(w http.ResponseWriter, r *http.Request) {
 			PromotionID: row.PromotionID,
 			ERID:        row.ERID,
 			Offer:       offer,
+		})
+	}
+	w.Header().Set("Cache-Control", httpkit.PublicCatalogCacheControl)
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// SponsoredStores возвращает рекламный ряд магазинов главной.
+func (h *Handlers) SponsoredStores(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.stores.Sponsored(r.Context())
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	items := make([]sponsoredStoreJSON, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, sponsoredStoreJSON{
+			PromotionID: row.PromotionID,
+			ERID:        row.ERID,
+			Shop:        participantview.ShopCard(row.Shop),
 		})
 	}
 	w.Header().Set("Cache-Control", httpkit.PublicCatalogCacheControl)

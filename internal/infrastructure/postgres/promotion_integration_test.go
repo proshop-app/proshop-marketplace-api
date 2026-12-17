@@ -66,7 +66,11 @@ func TestPromotionRepositories(t *testing.T) {
 			return fmt.Errorf("%+v", all)
 		}
 		for _, p := range all {
-			if p.Active || p.DefaultPrice.Kopecks() != 0 || p.SlotLimit != 1 {
+			limit := 1
+			if p.Code == promotion.HomeStores {
+				limit = promotion.HomeStoresRow
+			}
+			if p.Active || p.DefaultPrice.Kopecks() != 0 || p.SlotLimit != limit {
 				return fmt.Errorf("%+v", p)
 			}
 		}

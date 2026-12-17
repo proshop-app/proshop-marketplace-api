@@ -76,7 +76,36 @@ func NewService(
 	}
 }
 
+// prepare подставляет предмет рекламы и цену из прайса до проверки заявки.
 func (s *Service) prepare(ctx context.Context, tx ports.Tx, input *promotion.CampaignState) error {
+	target := prepareOffer
+	if promotion.PromotesStore(input.PlacementCode) {
+		target = prepareStore
+	}
+	if err := target(ctx, tx, input); err != nil {
+		return err
+	}
+	if input.Status != "" && input.Status != promotion.Draft {
+		return nil
+	}
+	p, err := tx.Promotion().Placement(ctx, input.PlacementCode)
+	if err != nil {
+		return err
+	}
+	weeks, err := input.Period.Weeks(s.config.Location)
+	if err != nil {
+		return err
+	}
+	input.Price, err = p.Quote(input.Position, len(weeks))
+	return err
+}
+
+func prepareStore(ctx context.Context, tx ports.Tx, input *promotion.CampaignState) error {
+	input.Target = promotion.StoreTarget(input.TenantID)
+	return checkStoreShown(ctx, tx, input.TenantID)
+}
+
+func prepareOffer(ctx context.Context, tx ports.Tx, input *promotion.CampaignState) error {
 	if input.Target.OfferID.Tenant != input.TenantID {
 		return promotion.ErrNotFound
 	}
@@ -96,19 +125,7 @@ func (s *Service) prepare(ctx context.Context, tx ports.Tx, input *promotion.Cam
 		return promotion.ErrOfferWithoutCategory
 	}
 	input.Target.CategoryID = card.CategoryID
-	if input.Status != "" && input.Status != promotion.Draft {
-		return nil
-	}
-	p, err := tx.Promotion().Placement(ctx, input.PlacementCode)
-	if err != nil {
-		return err
-	}
-	weeks, err := input.Period.Weeks(s.config.Location)
-	if err != nil {
-		return err
-	}
-	input.Price, err = p.Quote(input.Position, len(weeks))
-	return err
+	return nil
 }
 
 // Create проверяет публикацию и фиксирует цену из прайса в черновике.
@@ -179,8 +196,8 @@ func (s *Service) capacity(ctx context.Context, tx ports.Tx, state promotion.Cam
 	return notPromotedYet(ctx, tx, state)
 }
 
-// notPromotedYet не даёт оплатить вторую позицию того же места одним товаром: на странице
-// он показывается один раз, и вторая позиция осталась бы без показов.
+// notPromotedYet не даёт оплатить то же место дважды одним товаром или магазином: на странице
+// он показывается один раз, и вторая оплата осталась бы без показов.
 func notPromotedYet(ctx context.Context, tx ports.Tx, state promotion.CampaignState) error {
 	same, err := tx.Promotion().Select(ctx, promotion.Selection{
 		Filter: promotion.Filter{
@@ -197,9 +214,13 @@ func notPromotedYet(ctx context.Context, tx ports.Tx, state promotion.CampaignSt
 		return err
 	}
 	for _, other := range same {
-		if other.ID != state.ID {
-			return promotion.ErrAlreadyPromoted
+		if other.ID == state.ID {
+			continue
 		}
+		if promotion.PromotesStore(state.PlacementCode) {
+			return promotion.ErrAlreadyPromoted.WithMessage("Магазин уже продвигается на этом месте в выбранные недели")
+		}
+		return promotion.ErrAlreadyPromoted
 	}
 	return nil
 }
@@ -338,6 +359,9 @@ func (s *Service) checkSubmission(ctx context.Context, tx ports.Tx, state promot
 	}
 	if err := state.Period.ValidateStart(s.clock.Now(), s.config.Location); err != nil {
 		return err
+	}
+	if promotion.PromotesStore(state.PlacementCode) {
+		return checkStoreShown(ctx, tx, state.TenantID)
 	}
 	_, listed, err := currentOffer(ctx, tx, state)
 	if err != nil {

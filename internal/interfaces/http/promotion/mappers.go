@@ -26,12 +26,16 @@ func placementResponse(p promotion.PlacementState) promotionPlacementJSON {
 
 func campaignResponse(s promotion.CampaignState) campaignJSON {
 	return campaignJSON{
-		Title:           s.Title,
-		TenantID:        s.TenantID,
-		Kind:            s.Kind,
-		PlacementCode:   s.PlacementCode,
-		Position:        s.Position,
-		Target:          promotionTargetJSON{OfferID: s.Target.OfferID.String(), CategoryID: s.Target.CategoryID},
+		Title:         s.Title,
+		TenantID:      s.TenantID,
+		Kind:          s.Kind,
+		PlacementCode: s.PlacementCode,
+		Position:      s.Position,
+		Target: promotionTargetJSON{
+			OfferID:    apppromotion.OfferReference(s.Target),
+			CategoryID: s.Target.CategoryID,
+			StoreID:    s.Target.StoreID,
+		},
 		Period:          s.Period,
 		PriceKopecks:    s.Price.Kopecks(),
 		Marking:         s.Marking,

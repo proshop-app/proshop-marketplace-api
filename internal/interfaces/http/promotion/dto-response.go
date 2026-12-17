@@ -8,7 +8,7 @@ import (
 )
 
 type promotionTargetJSON struct {
-	OfferID    string `json:"offerId"`
+	OfferID    string `json:"offerId,omitempty"`
 	CategoryID string `json:"categoryId,omitempty"`
 	SaleID     string `json:"saleId,omitempty"`
 	StoreID    string `json:"storeId,omitempty"`

@@ -95,6 +95,7 @@ GET	/api/v1/operator/updates	background	operator
 GET	/api/v1/operator/updates/arrivals	background	operator
 GET	/api/v1/orders	read	private-cache+buyer
 GET	/api/v1/payment-stub/{checkoutId}	checkout	payment-browser+buyer
+GET	/api/v1/promotion/shops	read	-
 GET	/api/v1/recommendations	read	optional-buyer
 GET	/api/v1/region	read	optional-buyer
 GET	/api/v1/shops	read	-

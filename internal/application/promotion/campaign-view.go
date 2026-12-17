@@ -61,7 +61,7 @@ func (s *Service) EditCampaign(
 		Kind:          current.Kind,
 		PlacementCode: current.PlacementCode,
 		Position:      current.Position,
-		OfferID:       current.Target.OfferID.String(),
+		OfferID:       OfferReference(current.Target),
 		CategoryID:    current.Target.CategoryID,
 		Period:        current.Period,
 		Marking:       current.Marking,
@@ -89,7 +89,7 @@ func (s *Service) campaignState(input CampaignInput, tenant bool) (promotion.Cam
 	if (tenant && input.ERIDSupplied) || input.Position == 0 {
 		return promotion.CampaignState{}, promotion.ErrInvalid
 	}
-	id, err := ids.ParseOfferID(input.OfferID)
+	target, err := campaignTarget(input)
 	if err != nil {
 		return promotion.CampaignState{}, err
 	}
@@ -106,15 +106,33 @@ func (s *Service) campaignState(input CampaignInput, tenant bool) (promotion.Cam
 		Kind:          input.Kind,
 		PlacementCode: input.PlacementCode,
 		Position:      input.Position,
-		Target: promotion.Target{
-			OfferID:    id,
-			CategoryID: input.CategoryID,
-			SaleID:     input.SaleID,
-			StoreID:    input.StoreID,
-		},
-		Period:  input.Period,
-		Marking: input.Marking,
+		Target:        target,
+		Period:        input.Period,
+		Marking:       input.Marking,
 	}, nil
+}
+
+// campaignTarget: предмет рекламы задаёт место. Магазин подставит prepare, поэтому товар,
+// оставшийся в черновике от прежнего места, здесь отбрасывается.
+func campaignTarget(input CampaignInput) (promotion.Target, error) {
+	if promotion.PromotesStore(input.PlacementCode) {
+		return promotion.Target{}, nil
+	}
+	id, err := ids.ParseOfferID(input.OfferID)
+	return promotion.Target{
+		OfferID:    id,
+		CategoryID: input.CategoryID,
+		SaleID:     input.SaleID,
+		StoreID:    input.StoreID,
+	}, err
+}
+
+// OfferReference возвращает ключ товара для ответа; у рекламы магазина он пуст.
+func OfferReference(target promotion.Target) string {
+	if target.StoreID != "" {
+		return ""
+	}
+	return target.OfferID.String()
 }
 
 // RecordEvents проверяет лимит пачки перед учётом маячков.
